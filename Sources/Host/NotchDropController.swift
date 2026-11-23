@@ -184,8 +184,11 @@ final class NotchDropController {
     }
 
     private func dismissFromKeyboard() {
+        let previous = applicationBeforeKeyboardShelf
         ignoreTriggerUntilExit = true
-        hideShelf(animated: true, restoreApplication: true)
+        hideShelf(animated: true)
+        // Hover may reverse the visual close, but keyboard ownership ends here.
+        restoreApplicationAfterKeyboardShelf(previous)
     }
 
     func showFeedback(_ message: String, page: NotchShelfPage? = nil) {
@@ -524,11 +527,11 @@ final class NotchDropController {
         shelfView.update(state: state, page: shelfPage, feedback: feedback, animated: animated)
     }
 
-    private func hideShelf(animated: Bool = false, restoreApplication: Bool = false) {
+    private func hideShelf(animated: Bool = false) {
         if animated, isShelfClosing { return }
         dismissShelfPopover()
         keyboardSession = false
-        if !restoreApplication { applicationBeforeKeyboardShelf = nil }
+        applicationBeforeKeyboardShelf = nil
         hoverStarted = nil
         outsideSince = nil
         shelfHoldTask?.cancel()
@@ -540,14 +543,12 @@ final class NotchDropController {
             guard let self else { return }
             shelfPanel.orderOut(nil)
             isShelfClosing = false
-            if restoreApplication { restoreApplicationAfterKeyboardShelf() }
         }
     }
 
-    private func restoreApplicationAfterKeyboardShelf() {
-        let previous = applicationBeforeKeyboardShelf
-        applicationBeforeKeyboardShelf = nil
-        guard let previous, !previous.isTerminated, NSApp.isActive, NSApp.keyWindow == nil,
+    private func restoreApplicationAfterKeyboardShelf(_ previous: NSRunningApplication?) {
+        let keyWindow = NSApp.keyWindow
+        guard let previous, !previous.isTerminated, NSApp.isActive, keyWindow == nil || keyWindow === shelfPanel,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == NSRunningApplication.current.processIdentifier else { return }
         previous.activate()
     }

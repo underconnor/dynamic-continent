@@ -43,6 +43,7 @@ panels = replace(panels, "center = (left.maxX + right.minX) / 2", "center = (lef
 controller = (host / "NotchDropController.swift").read_text()
 for original, fixture in [
     ("NSApp.isActive", "NotchPickerChecks.keyboardAppIsActive"),
+    ("NSApp.keyWindow", "NotchPickerChecks.keyWindow"),
     ("NSApp.activate()", "NotchPickerChecks.requestActivation()"),
     ("NSWorkspace.shared.frontmostApplication", "NotchPickerChecks.frontmostApplication"),
     ("previous.activate()", "NotchPickerChecks.restoreApplication(previous)"),

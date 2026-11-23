@@ -32,7 +32,9 @@ enum NotchPickerChecks {
     static var fixtureLeft = false
     static var fixtureOption = false
     static var frontmostApplication: NSRunningApplication?
+    static var keyWindow: NSWindow?
     private static var activationRequests = 0
+    private static var restorationRequests = 0
     private static var restoredApplication: NSRunningApplication?
 
     static func requestActivation() {
@@ -42,6 +44,7 @@ enum NotchPickerChecks {
     }
 
     static func restoreApplication(_ previous: NSRunningApplication) {
+        restorationRequests += 1
         restoredApplication = previous
         frontmostApplication = previous
         keyboardAppIsActive = false
@@ -215,11 +218,40 @@ enum NotchPickerChecks {
         fixtureMouse = .zero
         controller.showShelf(page: .tray)
         controller.settleForCheck()
-        window.sendEvent(key("\u{1B}", code: 53, to: window))
         frontmostApplication = priorApp
         keyboardAppIsActive = false
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
         await finishKeyboardDismissal(controller)
-        check(restoredApplication == nil, "closing never reactivates an app after the user switches away")
+        check(restoredApplication == nil, "dismissal never reactivates an app after the user switches away")
+
+        controller.showShelf(page: .tray)
+        controller.settleForCheck()
+        keyWindow = window
+        let priorRestorationRequests = restorationRequests
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        fixtureMouse = .zero
+        controller.recheckForCheck()
+        try? await Task.sleep(for: .milliseconds(62))
+        controller.stepShelfMotionForCheck()
+        let trigger = geometry.trigger(for: .belowMenuBar)
+        fixtureMouse = NSPoint(x: trigger.midX, y: trigger.midY)
+        controller.recheckForCheck()
+        check(controller.isShelfVisible && !controller.isKeyboardSession, "pointer reentry reverses the Escape close as a passive shelf")
+        check(restoredApplication == priorApp && restorationRequests == priorRestorationRequests + 1,
+              "passive reopening cannot cancel or duplicate the previous app's focus restoration")
+        fixtureMouse = .zero
+
+        controller.showShelf(page: .tray)
+        controller.settleForCheck()
+        try? await Task.sleep(for: .milliseconds(220))
+        check(controller.isKeyboardSession && frontmostApplication == .current && restorationRequests == priorRestorationRequests + 1,
+              "a later explicit reopening keeps its new keyboard session")
+
+        keyWindow = makeFixtureWindow(body)
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        await finishKeyboardDismissal(controller)
+        check(restorationRequests == priorRestorationRequests + 1, "dismissal does not steal focus from another host window")
+        keyWindow = nil
     }
 
     private static func finishKeyboardDismissal(_ controller: NotchDropController) async {

@@ -65,7 +65,7 @@ DEVELOPER_DIR=/Applications/Xcode-27.3-beta-2.app/Contents/Developer CONFIGURATI
 
 개인 기기용 개발 서명을 적용하려면 위 명령에 `DEVELOPMENT_TEAM` 환경 변수로 본인의 Apple Developer 팀 ID를 전달한다. 키체인에 해당 팀의 Apple Development 인증서와 개인 키가 있어야 한다. 팀을 지정하지 않으면 로컬 실행용 ad hoc 서명을 사용한다.
 
-[NotchNook Pro·boring.notch 기능 비교](docs/feature-coverage.md) · [Claude 시각·코드 검토](docs/review-v3.md) · [이전 버전 검토 기록](docs/review-rounds.md)
+[NotchNook Pro·boring.notch 기능 비교](docs/feature-coverage.md) · [Claude 시각·코드 검토](docs/review-v3.md) · 독립 QA [1차](docs/independent-v3-r1.md), [2차](docs/independent-v3-r2.md), [3차](docs/independent-v3-r3.md), [4차](docs/independent-v3-r4.md) · [이전 버전 검토 기록](docs/review-rounds.md)
 
 ## Live Activity와 노치 드롭
 

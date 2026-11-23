@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import Darwin
 import ScreenCaptureKit
 
 @main
@@ -126,18 +127,23 @@ private enum NotchNextUI {
         print("qa_status_rect=\(bounds) ax_hit_owner=\(knownOwner) ax_hit_result=\(result.rawValue) qa_status_windows=\(matchingOwnerWindows.count)")
     }
 
-    private static func finderFixtureIsFront(_ path: String, besideHost hostPath: String) -> Bool {
+    private static func finderFixtureOwner(_ path: String, besideHost hostPath: String, mustBeFront: Bool = true) -> pid_t? {
         let fixture = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let parent = URL(fileURLWithPath: hostPath).resolvingSymlinksInPath().deletingLastPathComponent()
         guard fixture.deletingLastPathComponent() == parent,
               fixture.lastPathComponent.hasPrefix("dynamic-continent-notch-qa."),
               FileManager.default.fileExists(atPath: fixture.appending(path: "01-anchor.txt").path),
-              let finder = NSWorkspace.shared.frontmostApplication, finder.bundleIdentifier == "com.apple.finder" else {
-            return false
+              let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            return nil
         }
+        let isFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier
+        guard isFront || !mustBeFront else { return nil }
         let root = AXUIElementCreateApplication(finder.processIdentifier)
-        guard let window = element(attr(root, kAXFocusedWindowAttribute)) else { return false }
-        return attr(window, kAXTitleAttribute) as? String == fixture.lastPathComponent
+        AXUIElementSetMessagingTimeout(root, 2)
+        let window = element(attr(root, kAXFocusedWindowAttribute))
+            ?? (mustBeFront ? nil : element(attr(root, kAXMainWindowAttribute)))
+        guard let window, attr(window, kAXTitleAttribute) as? String == fixture.lastPathComponent else { return nil }
+        return finder.processIdentifier
     }
 
     private static func click(_ target: AXUIElement, owner: pid_t) throws {
@@ -188,6 +194,103 @@ private enum NotchNextUI {
                 if down { Thread.sleep(forTimeInterval: 0.025) }
             }
         }
+    }
+
+    private static func escapeRace(owner: pid_t, finder: pid_t, leaveMS: UInt64, reenterMS: UInt64) throws {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == owner,
+              CGPreflightPostEventAccess(),
+              !CGEventSource.buttonState(.combinedSessionState, button: .left),
+              let source = CGEventSource(stateID: .hidSystemState),
+              let screen = NSScreen.screens.first(where: {
+                  guard let id = ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else {
+                      return false
+                  }
+                  return CGDisplayIsBuiltin(id) != 0
+              }), let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+              let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea else {
+            throw Failure.focus
+        }
+        try describeFocus(owner)
+        let display = CGDisplayBounds(id)
+        let x = (left.maxX + right.minX) / 2 - screen.frame.minX + display.minX
+        let band = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        let trigger = CGPoint(x: x, y: display.minY + band + 9)
+        let away = CGPoint(x: x, y: display.minY + 410)
+        guard let current = CGEvent(source: nil)?.location, hypot(current.x - trigger.x, current.y - trigger.y) < 2,
+              display.contains(away) else { throw Failure.action }
+        var timebase = mach_timebase_info_data_t()
+        guard mach_timebase_info(&timebase) == KERN_SUCCESS, timebase.numer > 0 else { throw Failure.action }
+        func ticks(_ milliseconds: UInt64) -> UInt64 {
+            milliseconds * 1_000_000 * UInt64(timebase.denom) / UInt64(timebase.numer)
+        }
+        func escape(_ down: Bool) throws -> CGEvent {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: down) else {
+                throw Failure.action
+            }
+            var character: UniChar = 27
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
+            return event
+        }
+        func move(_ to: CGPoint) throws {
+            guard !CGEventSource.buttonState(.combinedSessionState, button: .left),
+                  let event = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left),
+                  CGWarpMouseCursorPosition(to) == .success else { throw Failure.action }
+            event.post(tap: .cghidEventTap)
+        }
+        var foreground = owner
+        var samples = ["race_timebase=\(timebase.numer)/\(timebase.denom)", "race_mach_time,step,front"]
+        func mark(_ step: String, at time: UInt64 = mach_absolute_time()) {
+            samples.append("\(time),\(step),\(foreground == owner ? "qa_host" : "finder")")
+        }
+        func observe(until deadline: UInt64) throws {
+            while true {
+                guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid == owner || pid == finder else {
+                    throw Failure.focus
+                }
+                if pid != foreground {
+                    foreground = pid
+                    mark("front_change")
+                }
+                let now = mach_absolute_time()
+                if now >= deadline { return }
+                let next = min(deadline, now + ticks(4))
+                let seconds = Double(next - now) * Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
+                // NSWorkspace updates foreground state on the run loop while the Mach clock schedules input.
+                CFRunLoopRunInMode(.defaultMode, seconds, false)
+                if mach_absolute_time() < next { mach_wait_until(next) }
+            }
+        }
+        defer { for row in samples { print(row) } }
+        let keyDown = try escape(true)
+        let keyUp = try escape(false)
+        var released = false
+        defer { if !released { keyUp.post(tap: .cghidEventTap) } }
+        func releaseEscape() {
+            keyUp.post(tap: .cghidEventTap)
+            released = true
+            mark("escape_up")
+        }
+        let started = mach_absolute_time()
+        keyDown.post(tap: .cghidEventTap)
+        mark("escape_down", at: started)
+        if leaveMS >= 25 {
+            try observe(until: started + ticks(25))
+            releaseEscape()
+        }
+        try observe(until: started + ticks(leaveMS))
+        try move(away)
+        mark("trigger_exit")
+        if !released {
+            try observe(until: started + ticks(25))
+            releaseEscape()
+        }
+        try observe(until: started + ticks(reenterMS))
+        try move(trigger)
+        mark("trigger_reenter")
+        try observe(until: started + ticks(750))
+        mark("settled")
+        guard foreground == finder else { throw Failure.focus }
     }
 
     private static func statusCommand(_ name: String, root: AXUIElement, owner: pid_t, physical: Bool) throws {
@@ -358,6 +461,11 @@ private enum NotchNextUI {
                 let matches = contents.filter { labels($0).contains(args[2]) && pressable($0) }
                 guard matches.count == 1, let control = matches.first else { throw Failure.match }
                 try press(control)
+            case ("click-shelf-tab", 3):
+                guard ["파일 보관함", "도구"].contains(args[2]) else { throw Failure.arguments }
+                let matches = contents.filter { labels($0).contains(args[2]) && pressable($0) }
+                guard matches.count == 1, let control = matches.first else { throw Failure.match }
+                try click(control, owner: pid)
             case ("gated-press", 4):
                 guard ["거울", "캘린더", "미리 알림"].contains(args[2]) else { throw Failure.arguments }
                 let probe = try String(contentsOfFile: args[3], encoding: .utf8)
@@ -454,12 +562,19 @@ private enum NotchNextUI {
             case ("tab", 2): try describeFocus(pid, send: 48)
             case ("shift-tab", 2): try describeFocus(pid, send: 48, backwards: true)
             case ("fixture-focus", 3), ("fixture-escape", 3), ("fixture-tab", 3), ("fixture-shift-tab", 3):
-                let fixtureFront = finderFixtureIsFront(args[2], besideHost: args[0])
+                let fixtureFront = finderFixtureOwner(args[2], besideHost: args[0]) != nil
                 guard fixtureFront || NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
                     throw Failure.focus
                 }
                 let key: CGKeyCode? = args[1] == "fixture-focus" ? nil : args[1] == "fixture-escape" ? 53 : 48
                 try describeFocus(pid, send: key, backwards: args[1] == "fixture-shift-tab", guardedFinderFixture: fixtureFront)
+            case ("fixture-escape-race", 5):
+                guard let finder = finderFixtureOwner(args[2], besideHost: args[0], mustBeFront: false),
+                      let leave = UInt64(args[3]), let reenter = UInt64(args[4]),
+                      (19...80).contains(leave), (40...160).contains(reenter), reenter >= leave + 35 else {
+                    throw Failure.arguments
+                }
+                try escapeRace(owner: pid, finder: finder, leaveMS: leave, reenterMS: reenter)
             case ("escape-targeted", 2): try describeFocus(pid, send: 53, targetProcess: true)
             case ("tab-targeted", 2): try describeFocus(pid, send: 48, targetProcess: true)
             case ("capture-settings", 3): try captureSettings(pid, to: args[2])
