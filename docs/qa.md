@@ -4,7 +4,7 @@
 
 2026-11-23, MacBook Pro `Mac17,12` (Apple M5 Pro, 내장 PROLED XDR), macOS `27.2.1 (26B8132)`, Xcode `27.2 (27B52)`, arm64, macOS SDK `27.2`.
 
-- **G0 환경 일부 통과.** 로컬 GUI 세션에서 Finder와 AirDrop 서비스를 사용할 수 있었다. Wi-Fi 연결, Bluetooth 켜짐, QA 실행 문맥의 접근성 권한을 확인했다. 페어링되거나 발견된 기기의 이름과 주소는 수집하지 않았다. 승인된 테스트 수신기는 확인되지 않았다.
+- **G0 환경 일부 통과.** 로컬 GUI 세션에서 Finder와 AirDrop 서비스를 사용할 수 있었다. Wi-Fi 연결, Bluetooth 켜짐, QA 실행 문맥의 접근성 권한을 확인했다. 페어링되거나 발견된 기기의 이름과 주소는 수집하지 않았다. 초기 점검에서는 승인된 테스트 수신기가 없었다.
 - **G1·G2·G3 네이티브 경로 환경 차단.** 최초 27.2 SDK의 `Activity`와 `ActivityAttributes`는 macOS에서 `unavailable`이었다. 추가 설치된 Xcode 27.3 Beta 2 `27C5035i`에서 SDK 27.3을 확인했다. 설치된 macOS는 계속 27.2.1이므로 Mac 앱의 기본 Dynamic Island 실기는 대기한다. [Apple WidgetKit 전략](https://developer.apple.com/documentation/widgetkit/developing-a-widgetkit-strategy)
 - **G4 시스템 동작 2회 재현.** 설치된 OS에서 단독 AppKit 프로브가 합성 파일 2개로 `.sendViaAirDrop`을 호출했다. `canPerform`은 `true`였고 `willShareItems(2)` 직후 시스템 `AirDrop` 창이 관찰됐다. 수신자에게 동작을 보내지 않고 해당 창의 접근성 버튼 `Cancel`만 눌렀다(`AXPress` 성공). 직후 `didShareItems(2)`가 도착했다. 두 번째 실행 후 합성 원본 6개의 SHA-256이 일치했다. [Apple 공유 서비스 delegate](https://developer.apple.com/documentation/appkit/nssharingservicedelegate)
 - **Finder 서비스와 콜드 시작 통과.** 제품 번들 ID와 별도 QA 샌드박스에서 실제 Finder 메뉴로 합성 TXT·PNG를 추가하고 원본과 임시 사본의 SHA-256을 비교했다. 종료 상태에서 메뉴를 호출하자 호스트가 시작되고 두 항목이 표시됐다. 파일 선택창 취소 후 0개, 중복 요청 후 2개가 유지됐다. Finder 다중 선택으로 빈 TXT, 한글·공백 이름의 TXT, ZIP도 추가했다.
@@ -16,6 +16,19 @@
 `willShareItems`는 수신자 선택 전에 발생했다. `didShareItems` 이후 다른 수신 결과를 확인하려면 승인된 기기에서 실제 수신을 별도로 검증해야 한다.
 
 추가 호스트 실기는 같은 OS에서 다시 빌드한 Debug dylib `eb87f10079b9`와 독립 샌드박스에서 진행했다. H1·H2·H3·F1에는 실제 표준 파일 선택창과 Finder 메뉴를 사용했다. 누락 파일은 실기 후 복원했고 두 합성 입력 세트의 SHA-256을 확인했다. QA 프로세스, Finder 테스트 창, 합성 입력, 저장 상태와 테스트 앱 등록을 정리했다.
+
+## 지정 기기 AirDrop 실기
+
+2026-11-23, 최종 호스트 소스 `9f40cd2`의 Debug 빌드(`0b255c1e84ac`), macOS 27.2.1. 제품 번들 ID에서 Finder 서비스로 합성 원본 두 개만 추가했다. 호스트의 AirDrop 버튼으로 시스템 창을 열고 준비된 두 사본의 바이트 수와 SHA-256을 원본과 대조했다. Mac의 Wi-Fi와 Bluetooth는 켜져 있었다.
+
+| 승인 파일 | 크기 | SHA-256 |
+|---|---:|---|
+| `sample.txt` | 33바이트 | `96d3154f0b4893cdaea12b1966064f9bc585022c8f2b715b44ffddb33d8d2162` |
+| `pixel.png` | 67바이트 | `dacfa1ab8d2ee0be11f17b421a0759abcade3651fb32cf1b204981b0e3d93fc3` |
+
+- **탐색** — 여러 차례 확인한 시스템 창에서 사용자 지정 Galaxy S26 Ultra가 발견되지 않았다. 수신기의 Quick Share 설정 상태는 확인되지 않았다. [Samsung Quick Share 설정](https://www.samsung.com/us/support/troubleshoot/TSG10010537/)
+- **발신** — 수신기 선택과 전송 실행은 0회였다. 시스템 창을 취소한 뒤 임시 사본이 정리됐고 합성 원본 해시도 일치했다. 시험 세션과 합성 입력을 정리했다.
+- **수신** — 수신 알림, 수락, 저장 및 수신 측 해시 확인은 미실행이다.
 
 ## 격리된 재현
 
@@ -51,7 +64,7 @@ Finder의 실제 메뉴 노출은 `$QA_ROOT/intake`를 Finder에서 열고 합�
 | A1 | 합성 파일 2개를 호스트에서 AirDrop. 시스템 창이 뜨면 수신자 선택 없이 취소 | 앱이 완료를 표시하지 않고 초안을 보존. 파일 해시 유지 | 수정 빌드에서 두 번 통과. 결과 미확인, 초안·원본 보존, staging 정리 |
 | A2 | AirDrop 버튼을 연속 실행하고, 창을 닫은 뒤 다시 시도 | 한 번에 시스템 창 하나. 이전 콜백이 새 시도를 종료시키지 않음 | 중복 클릭에서 기존 시도 유지. 취소 직후 새 요청 ID로 재시도 통과. 실제 지연 콜백 삽입은 코어 테스트 적용 |
 | A3 | 격리된 호스트를 공유 창이 열린 상태에서 강제 종료하고 재실행 | 전송 성공으로 복구하거나 자동 재전송하지 않음. 초안·원본 보존 | 확인. 결과 미확인, 초안·staging 보존, 재실행에서 시스템 창 자동 재표시 없음 |
-| R1 | 지정 수신기에 단일·복수 파일 전달. 별도 시도에서 수신 거절·무응답·연결 단절 | 수신 측 해시를 비교하고 표시 상태·콜백을 각각 기록. 프로그램이 수신자나 기기 이름을 로그에 남기지 않음 | 수신자 선택과 전송 승인 후 수동 실기 |
+| R1 | 지정 수신기에 합성 파일 전달. 별도 시도에서 수신 거절·무응답·연결 단절 | 수신 측 해시를 비교하고 표시 상태·콜백을 각각 기록 | 실제 Finder 입력, 준비된 두 파일의 해시 및 발신 창 검증. 사용자 지정 Galaxy S26 Ultra 미발견으로 기기 선택·전송·수락·저장은 미실행 |
 | N1 | 27.3 이상 대상 Mac에서 활동 생성·갱신·축소·확장·닫기. 호스트 실행·백그라운드·종료에서 액션 실행 | 실제 기본 Dynamic Island에서 활동과 버튼 표시. 현재 초안으로 연결하고 닫힌 활동을 임의로 재생성하지 않음 | 실행 OS 27.2.1로 차단 |
 | N2 | idle·compact·expanded에서 단일·복수 합성 파일의 드롭, 외부 화면/전체 화면/잠자기 복구, 기본 시스템 활동 공존과 VoiceOver | 표현별 입력 전달 근거와 지원 범위 기록. 시스템 표시·키보드 탐색·복구 검증 | 실행 OS 27.2.1로 차단 |
 
