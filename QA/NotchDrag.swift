@@ -436,7 +436,10 @@ private enum NotchQA {
             case "hover":
                 guard arguments.count == 2, CGPreflightPostEventAccess(),
                       !CGEventSource.buttonState(.combinedSessionState, button: .left) else { throw NotchQAError.arguments }
-                let point = try Display.builtIn().point(at: arguments[1])
+                let display = try Display.builtIn()
+                let point = arguments[1] == "away"
+                    ? CGPoint(x: display.bounds.midX, y: display.bounds.midY)
+                    : try display.point(at: arguments[1])
                 guard CGWarpMouseCursorPosition(point) == .success else { throw NotchQAError.mouse }
                 try postMouse(.mouseMoved, point, option: false)
             case "observe", "cancel":
@@ -447,7 +450,7 @@ private enum NotchQA {
             }
         } catch {
             fputs("Notch QA: \(error)\n", stderr)
-            fputs("Usage: display | probe FIXTURE_FOLDER | drag FIXTURE_FOLDER notch|below|probe|DEPTH APP|probe:PID HOLD_SECONDS FILE... [--option] [--proof RECEIPT] | hover notch|below|DEPTH | observe APP | cancel APP\n", stderr)
+            fputs("Usage: display | probe FIXTURE_FOLDER | drag FIXTURE_FOLDER notch|below|probe|DEPTH APP|probe:PID HOLD_SECONDS FILE... [--option] [--proof RECEIPT] | hover notch|below|away|DEPTH | observe APP | cancel APP\n", stderr)
             exit(2)
         }
     }

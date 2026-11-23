@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import IslandCore
 import SwiftUI
 
@@ -17,6 +18,10 @@ enum DynamicContinentApp {
 @MainActor
 final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = HostSessionModel()
+    private let usage = CodexUsageStore()
+    private var usageObservation: AnyCancellable?
+    private var usageTick: Timer?
+    private var notePopover: NSPopover?
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
@@ -32,9 +37,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return "보관함을 열 수 없습니다." }
             return model.add(urls)
         },
-        onTray: { [weak self] in self?.showTray() },
-        onTimer: { [weak self] in self?.toggleTimer() },
-        onSettings: { [weak self] in self?.showSettings() }
+        shelfState: { [weak self] in self?.makeShelfState() ?? NotchShelfState() },
+        onShelfAction: { [weak self] action in self?.perform(action) },
+        onShelfPresented: { [weak self] in self?.usage.refreshIfNeeded() }
     )
 
     override init() {
@@ -64,6 +69,18 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installApplicationMenu()
         notch.start()
         model.onDropFeedback = { [weak self] message in self?.notch.showFeedback(message) }
+        usageObservation = usage.$state.sink { [weak self] _ in
+            Task { @MainActor in self?.notch.refresh() }
+        }
+        let tick = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.notch.isShelfVisible else { return }
+                self.usage.refreshIfNeeded()
+            }
+        }
+        tick.tolerance = 8
+        RunLoop.main.add(tick, forMode: .common)
+        usageTick = tick
         restoreTimer()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(restoreTimer),
             name: NSWorkspace.didWakeNotification, object: nil)
@@ -78,7 +95,13 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showSettings()
+        if let settingsWindow, settingsWindow.isVisible {
+            showSettings()
+        } else if NSScreen.screens.isEmpty {
+            showSettings()
+        } else {
+            notch.showShelf()
+        }
         return false
     }
 
@@ -113,7 +136,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tray = NSMenuItem(title: "보관함 (\(model.session?.files.count ?? 0))", action: nil, keyEquivalent: "")
         tray.submenu = makeTrayMenu()
         menu.addItem(tray)
-        add(timerEnd == nil ? "5분 타이머 시작" : "타이머 취소", #selector(toggleTimer), to: menu)
+        add("Codex 사용량 보기", #selector(showCodex), to: menu)
+        add("빠른 메모", #selector(showQuickNote), to: menu)
+        add("시계 열기", #selector(openClock), to: menu)
+        if timerEnd != nil { add("이전 타이머 취소", #selector(cancelLegacyTimer), to: menu) }
         menu.addItem(.separator())
         add("설정…", #selector(showSettings), to: menu, key: ",")
         add("종료", #selector(NSApplication.terminate(_:)), to: menu, target: NSApp, key: "q")
@@ -134,6 +160,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let label = names[file.name, default: []].count > 1 ? "\(file.name) — \(file.selectedFolder)" : file.name
                 let entry = NSMenuItem(title: label, action: nil, keyEquivalent: "")
                 let actions = NSMenu()
+                add("Finder에서 보기", #selector(revealFile(_:)), to: actions).representedObject = file.id
+                add("파일 이름 복사", #selector(copyFileName(_:)), to: actions).representedObject = file.name
+                actions.addItem(.separator())
                 add("보관함에서 제거", #selector(removeFile(_:)), to: actions).representedObject = file.id
                 entry.submenu = actions
                 menu.addItem(entry)
@@ -141,8 +170,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         add("파일 선택해 담기…", #selector(chooseFiles), to: menu).isEnabled = model.session != nil
+        add("복사한 파일 담기", #selector(storeClipboardFiles), to: menu).isEnabled = model.session != nil
         add("보관함 파일 AirDrop…", #selector(shareTray), to: menu).isEnabled = model.canShare
         if !files.isEmpty {
+            add("파일 이름 목록 복사", #selector(copyAllNames), to: menu)
             add("보관함 비우기", #selector(clearTray), to: menu)
         }
         if model.session?.activityHidden == true && UserDefaults.standard.bool(forKey: "nativeActivityEnabled") {
@@ -220,9 +251,109 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func makeShelfState() -> NotchShelfState {
+        var state = NotchShelfState()
+        switch usage.state {
+        case .disconnected: state.codex = .disconnected
+        case .loading: state.codex = .loading
+        case .unavailable: state.codex = .unavailable
+        case .available(let snapshot):
+            state.codex = .ready(
+                fiveHourRemaining: snapshot.fiveHour.map { Int($0.remainingPercent.rounded()) },
+                weeklyRemaining: snapshot.weekly.map { Int($0.remainingPercent.rounded()) },
+                observedAt: snapshot.observedAt, isStale: snapshot.isStale
+            )
+        }
+        state.usageSource = usage.sourceDescription
+        state.trayCount = model.session?.files.count ?? 0
+        state.canStoreClipboardFiles = model.session != nil
+        state.note = UserDefaults.standard.string(forKey: "shelfQuickNote") ?? ""
+        return state
+    }
+
+    private func perform(_ action: NotchShelfAction) {
+        switch action {
+        case .openTray: showTray()
+        case .openSettings: showSettings()
+        case .openClock: openClock()
+        case .openQuickNote: showQuickNote()
+        case .connectCodex:
+            if usage.hasLiveHelper { usage.setLiveEnabled(true) } else { usage.chooseSessionsFolder() }
+        case .refreshCodex: usage.refresh()
+        case .storeClipboardFiles: storeClipboardFiles()
+        }
+    }
+
+    @objc private func showCodex() { notch.showShelf(page: .codex) }
+
+    @objc private func openClock() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.clock") else {
+            notch.showFeedback("시계 앱을 찾을 수 없습니다.")
+            return
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
+            if error != nil { Task { @MainActor in self?.notch.showFeedback("시계 앱을 열 수 없습니다.") } }
+        }
+    }
+
+    @objc private func storeClipboardFiles() {
+        let board = NSPasteboard.general
+        guard let items = board.pasteboardItems, !items.isEmpty,
+              items.allSatisfy({ $0.types.contains(.fileURL) }),
+              let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              urls.count == items.count else {
+            notch.showFeedback("Finder에서 파일을 복사한 뒤 다시 시도하세요.", page: .tray)
+            return
+        }
+        let before = model.session?.files.count ?? 0
+        let rejection = model.add(urls)
+        let added = (model.session?.files.count ?? before) - before
+        notch.showFeedback(rejection ?? model.feedback ?? "파일 \(added)개를 담았습니다.", page: .tray)
+    }
+
+    @objc private func revealFile(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID else { return }
+        do { try model.revealOriginal(id) }
+        catch { notch.showFeedback(error.localizedDescription, page: .tray) }
+    }
+
+    @objc private func copyFileName(_ item: NSMenuItem) {
+        if let name = item.representedObject as? String { copyNames([name]) }
+    }
+
+    @objc private func copyAllNames() {
+        copyNames(model.session?.files.map(\.name) ?? [])
+    }
+
+    private func copyNames(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        let copied = board.setString(names.joined(separator: "\n"), forType: .string)
+        notch.showFeedback(copied ? "파일 이름을 복사했습니다." : "파일 이름을 복사하지 못했습니다.", page: .tray)
+    }
+
+    @objc private func showQuickNote() {
+        if let notePopover, notePopover.isShown {
+            notePopover.contentViewController?.view.window?.makeKey()
+            return
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: ShelfQuickNote { [weak popover] in
+            popover?.performClose(nil)
+        })
+        notePopover = popover
+        NSApp.activate()
+        if !notch.showPopover(popover), let button = statusItem?.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
     @objc private func showSettings() {
         if settingsWindow == nil {
-            let view = HostSettingsView(model: model, refreshDrop: { [weak self] in self?.notch.refresh() })
+            let view = HostSettingsView(model: model, usage: usage, refreshDrop: { [weak self] in self?.notch.refresh() })
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)
             window.title = "Dynamic Continent 설정"
@@ -239,26 +370,20 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var timerEnd: Date? { UserDefaults.standard.object(forKey: timerKey) as? Date }
 
-    @objc private func toggleTimer() {
-        if let end = timerEnd, end > Date.now {
-            clearTimer()
-            notch.showFeedback("타이머를 취소했습니다.")
-        } else {
-            UserDefaults.standard.set(Date.now.addingTimeInterval(300), forKey: timerKey)
-            restoreTimer()
-        }
+    @objc private func cancelLegacyTimer() {
+        clearTimer()
+        notch.showFeedback("이전 타이머를 취소했습니다.")
     }
 
     @objc private func restoreTimer() {
         focusTimer?.invalidate()
         focusTimer = nil
-        guard let end = timerEnd else { notch.setTimerEnd(nil); return }
+        guard let end = timerEnd else { return }
         guard end > Date.now else {
             clearTimer()
             notch.showFeedback("5분 타이머가 끝났습니다.")
             return
         }
-        notch.setTimerEnd(end)
         let timer = Timer(fireAt: end, interval: 0, target: self, selector: #selector(restoreTimer), userInfo: nil, repeats: false)
         RunLoop.main.add(timer, forMode: .common)
         focusTimer = timer
@@ -268,6 +393,5 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         focusTimer?.invalidate()
         focusTimer = nil
         UserDefaults.standard.removeObject(forKey: timerKey)
-        notch.setTimerEnd(nil)
     }
 }

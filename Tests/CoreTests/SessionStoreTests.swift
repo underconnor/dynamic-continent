@@ -257,6 +257,9 @@ struct SessionStoreTests {
         let reopened = try SessionStore(directory: fixture.store)
         let attempt = try #require(try reopened.beginShare())
         let stage = try reopened.vault.stage(attempt)
+        let selectedFile = try #require(reopened.session.files.first)
+        let revealed = try reopened.vault.withOriginalURL(of: selectedFile) { $0 }
+        #expect(revealed.lastPathComponent == moved.lastPathComponent)
         #expect(stage.urls[0].lastPathComponent == moved.lastPathComponent)
         #expect(try Data(contentsOf: stage.urls[0]) == updated)
         #expect(try Data(contentsOf: moved) == updated)
@@ -286,6 +289,9 @@ struct SessionStoreTests {
         #expect(try Data(contentsOf: selected) == replacement)
 
         let oldEntry = try #require(store.session.files.first { $0.name == "selected.txt" })
+        #expect(throws: FileVaultError.replacedFile) {
+            try store.vault.withOriginalURL(of: oldEntry) { _ in Issue.record("Unexpected replacement was revealed.") }
+        }
         try store.remove([oldEntry.id])
         #expect(try store.add([selected]).added == 1)
         let retry = try #require(try store.beginShare())

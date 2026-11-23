@@ -208,7 +208,16 @@ public struct FileVault: Sendable {
         available -= used
     }
 
-    private func copy(_ source: URL, selection: SessionFile, to output: URL, available: inout Int64) throws {
+    /// Resolve the current original while its bookmark and verified descriptor are held.
+    public func withOriginalURL<T>(of file: SessionFile, _ action: (URL) throws -> T) throws -> T {
+        let url = try resolve(file).url
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try withOriginalDescriptor(url, selection: file) { _, _ in try action(url) }
+    }
+
+    private func withOriginalDescriptor<T>(_ source: URL, selection: SessionFile,
+                                           _ action: (Int32, stat) throws -> T) throws -> T {
         _ = try Self.inspect(source)
         let input = open(source.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard input >= 0 else { throw FileVaultError.unavailable }
@@ -223,6 +232,17 @@ public struct FileVault: Sendable {
         } else if info.st_dev != selection.identity.device {
             throw FileVaultError.replacedFile
         }
+        return try action(input, info)
+    }
+
+    private func copy(_ source: URL, selection: SessionFile, to output: URL, available: inout Int64) throws {
+        try withOriginalDescriptor(source, selection: selection) { input, info in
+            try copyContents(input, metadata: info, to: output, available: &available)
+        }
+    }
+
+    private func copyContents(_ input: Int32, metadata: stat, to output: URL, available: inout Int64) throws {
+        var info = metadata
         var preflight = available
         try consume(info, from: &preflight)
 

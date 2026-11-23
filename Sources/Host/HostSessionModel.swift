@@ -77,6 +77,15 @@ final class HostSessionModel {
         return saved ? rejection : feedback
     }
 
+    func revealOriginal(_ id: UUID) throws {
+        guard let store, let file = store.session.files.first(where: { $0.id == id }) else {
+            throw FileVaultError.unavailable
+        }
+        try store.vault.withOriginalURL(of: file) { url in
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
     func remove(_ ids: Set<UUID>) {
         guard let store else { return }
         withStore {

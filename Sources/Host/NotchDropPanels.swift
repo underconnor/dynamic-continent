@@ -46,13 +46,19 @@ struct NotchDropGeometry {
         approachFrame = dropFrame.insetBy(dx: -46, dy: -38).intersection(frame)
     }
 
-    func shelfFrame(showsFeedback: Bool) -> NSRect {
-        let height: CGFloat = showsFeedback ? 78 : 58
-        return NSRect(x: dropFrame.minX, y: shelfTop - height, width: dropFrame.width, height: height)
+    static let shelfFeedbackHeight: CGFloat = 20
+
+    func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136)) -> NSRect {
+        let height = size.height + (showsFeedback ? Self.shelfFeedbackHeight : 0)
+        return NSRect(x: dropFrame.midX - size.width / 2, y: shelfTop - height,
+                      width: size.width, height: height)
     }
 
-    func keepsShelfOpen(at point: NSPoint) -> Bool {
-        shelfFrame(showsFeedback: true).union(hoverFrame).insetBy(dx: -8, dy: -7).contains(point)
+    func keepsShelfOpen(at point: NSPoint, size: NSSize, showsFeedback: Bool) -> Bool {
+        let shelf = shelfFrame(showsFeedback: showsFeedback, size: size)
+        let approach = hoverFrame.union(NSRect(x: hoverFrame.minX, y: shelf.maxY - 10,
+                                              width: hoverFrame.width, height: 10))
+        return approach.contains(point) || shelf.insetBy(dx: -8, dy: -7).contains(point)
     }
 
     static func capsulePath(in bounds: NSRect) -> CGPath {
@@ -84,142 +90,6 @@ final class NotchPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
-}
-
-@MainActor
-final class NotchShelfView: NSView {
-    private let glass = NSGlassEffectView()
-    private let capsuleMask = CAShapeLayer()
-    private let timerButton: NotchShelfButton
-    private let feedback = NSTextField(labelWithString: "")
-    private let onTray: () -> Void
-    private let onTimer: () -> Void
-    private let onSettings: () -> Void
-
-    init(onTray: @escaping () -> Void, onTimer: @escaping () -> Void, onSettings: @escaping () -> Void) {
-        self.onTray = onTray
-        self.onTimer = onTimer
-        self.onSettings = onSettings
-        timerButton = NotchShelfButton(title: "5분 타이머", icon: "timer")
-        super.init(frame: .zero)
-        wantsLayer = true
-        capsuleMask.fillColor = NSColor.black.cgColor
-        layer?.mask = capsuleMask
-        glass.style = .regular
-        glass.effectIsInteractive = true
-        glass.tintColor = .black
-        glass.wantsLayer = true
-        glass.layer?.backgroundColor = NSColor.black.cgColor
-        glass.layer?.masksToBounds = true
-        addSubview(glass)
-        let content = NSView()
-        content.wantsLayer = true
-        content.layer?.backgroundColor = NSColor.black.cgColor
-        glass.contentView = content
-
-        let tray = NotchShelfButton(title: "보관함", icon: "tray")
-        let settings = NotchShelfButton(title: "설정", icon: "gearshape")
-        tray.target = self
-        tray.action = #selector(openTray)
-        timerButton.target = self
-        timerButton.action = #selector(toggleTimer)
-        settings.target = self
-        settings.action = #selector(openSettings)
-
-        let controls = NSStackView(views: [tray, timerButton, settings])
-        controls.spacing = 8
-        controls.alignment = .centerY
-        controls.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(controls)
-
-        feedback.textColor = .secondaryLabelColor
-        feedback.font = .preferredFont(forTextStyle: .caption1, options: [:])
-        feedback.lineBreakMode = .byTruncatingTail
-        feedback.maximumNumberOfLines = 1
-        feedback.isHidden = true
-        feedback.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(feedback)
-
-        NSLayoutConstraint.activate([
-            controls.topAnchor.constraint(equalTo: content.topAnchor, constant: 7),
-            controls.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            tray.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            timerButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            settings.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            feedback.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 5),
-            feedback.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
-            feedback.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
-        ])
-        updateAccessibilityAppearance()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layout() {
-        super.layout()
-        glass.frame = bounds
-        glass.cornerRadius = bounds.height / 2
-        glass.layer?.cornerRadius = glass.cornerRadius
-        glass.contentView?.layer?.cornerRadius = glass.cornerRadius
-        glass.contentView?.layer?.masksToBounds = true
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        capsuleMask.frame = bounds
-        capsuleMask.path = NotchDropGeometry.capsulePath(in: bounds)
-        CATransaction.commit()
-    }
-
-    @discardableResult
-    func setExpanded(_ expanded: Bool, animated: Bool) -> TimeInterval {
-        layoutSubtreeIfNeeded()
-        guard let layer = glass.layer else { return 0 }
-        return NotchExpansion.set(layer, expanded: expanded, animated: animated)
-    }
-
-    func updateAccessibilityAppearance() {
-        let workspace = NSWorkspace.shared
-        appearance = NSAppearance(named: workspace.accessibilityDisplayShouldIncreaseContrast
-                                  ? .accessibilityHighContrastDarkAqua : .darkAqua)
-    }
-
-    func update(timerEnd: Date?, feedback message: String?) {
-        if let timerEnd, timerEnd > .now {
-            let seconds = Int(ceil(timerEnd.timeIntervalSinceNow))
-            timerButton.title = String(format: "%d:%02d", seconds / 60, seconds % 60)
-            timerButton.setAccessibilityLabel("타이머 취소. \(seconds / 60)분 \(seconds % 60)초 남음")
-            timerButton.toolTip = "타이머 취소"
-        } else {
-            timerButton.title = "5분 타이머"
-            timerButton.setAccessibilityLabel("5분 타이머 시작")
-            timerButton.toolTip = "5분 타이머 시작"
-        }
-        feedback.stringValue = message ?? ""
-        feedback.toolTip = message
-        feedback.isHidden = message == nil
-    }
-
-    @objc private func openTray() { onTray() }
-    @objc private func toggleTimer() { onTimer() }
-    @objc private func openSettings() { onSettings() }
-}
-
-@MainActor
-private final class NotchShelfButton: NSButton {
-    init(title: String, icon: String) {
-        super.init(frame: .zero)
-        self.title = title
-        image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-        imagePosition = .imageLeading
-        toolTip = title
-        bezelStyle = .rounded
-        controlSize = .small
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 @MainActor
@@ -386,12 +256,9 @@ final class NotchFileDropView: NSView {
 
     func setGuideVisible(_ visible: Bool, animated: Bool = true) {
         guard visible != guideVisible || !animated, let layer = surface.layer else { return }
-        let firstOpening = visible && !guideVisible && layer.opacity == 0 && layer.animation(forKey: "notchSize") == nil
         guideVisible = visible
-        if firstOpening {
-            NotchExpansion.set(layer, expanded: false, animated: false)
-        }
-        NotchExpansion.set(layer, expanded: visible, animated: animated)
+        let topCenter = surface.convertToLayer(NSPoint(x: surface.bounds.midX, y: surface.bounds.maxY))
+        NotchExpansion.set(layer, topCenter: topCenter, expanded: visible, animated: animated)
     }
 
     func configure(stores: Bool) {
@@ -564,14 +431,29 @@ private final class NotchDropSurface: NSView {
 
 @MainActor
 private enum NotchExpansion {
-    @discardableResult
-    static func set(_ layer: CALayer, expanded: Bool, animated: Bool) -> TimeInterval {
+    static func set(_ layer: CALayer, topCenter: CGPoint, expanded: Bool, animated: Bool) {
         let displayed = layer.presentation() ?? layer
-        let oldTransform = displayed.transform
-        let oldOpacity = displayed.opacity
-        var collapsed = CATransform3DMakeScale(0.42, 0.24, 1)
-        collapsed.m42 = (layer.bounds.maxY - layer.bounds.midY) * (1 - 0.24)
-        let targetTransform = expanded ? CATransform3DIdentity : collapsed
+        let hasHiddenEndpoint = layer.opacity == 0
+            && layer.animation(forKey: "notchSize") == nil
+            && layer.animation(forKey: "notchOpacity") == nil
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+        let horizontalScale: CGFloat = 0.28
+        let verticalScale: CGFloat = 0.012
+        let bounds = layer.bounds
+        let anchor = CGPoint(x: bounds.minX + bounds.width * layer.anchorPoint.x,
+                             y: bounds.minY + bounds.height * layer.anchorPoint.y)
+        var collapsed = CATransform3DMakeScale(horizontalScale, verticalScale, 1)
+        // AppKit configures the backing layer's anchor. Compensate in layer coordinates
+        // so the top center stays fixed while every other point scales around it.
+        collapsed.m41 = (topCenter.x - anchor.x) * (1 - horizontalScale)
+        collapsed.m42 = (topCenter.y - anchor.y) * (1 - verticalScale)
+
+        // A newly armed destination may be ordered while its guide is still hidden.
+        // Use the collapsed endpoint until the compositor has a visible state to preserve.
+        let oldTransform = hasHiddenEndpoint ? collapsed : displayed.transform
+        let oldOpacity = hasHiddenEndpoint ? 0 : displayed.opacity
+        let targetTransform = expanded || reduceMotion ? CATransform3DIdentity : collapsed
         let targetOpacity: Float = expanded ? 1 : 0
         layer.removeAnimation(forKey: "notchSize")
         layer.removeAnimation(forKey: "notchOpacity")
@@ -580,7 +462,17 @@ private enum NotchExpansion {
         layer.transform = targetTransform
         layer.opacity = targetOpacity
         CATransaction.commit()
-        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return 0 }
+        guard animated else { return }
+
+        if reduceMotion {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = oldOpacity
+            fade.toValue = targetOpacity
+            fade.duration = 0.12 * Double(abs(oldOpacity - targetOpacity))
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "notchOpacity")
+            return
+        }
 
         let size = CASpringAnimation(keyPath: "transform")
         size.mass = 1
@@ -591,12 +483,12 @@ private enum NotchExpansion {
         size.duration = size.settlingDuration
         layer.add(size, forKey: "notchSize")
 
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = oldOpacity
-        fade.toValue = targetOpacity
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        fade.duration = min(size.duration, expanded ? 0.16 : 0.20)
-        layer.add(fade, forKey: "notchOpacity")
-        return size.duration
+        if !expanded {
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [oldOpacity, oldOpacity, targetOpacity]
+            fade.keyTimes = [0, 0.80, 1]
+            fade.duration = size.duration
+            layer.add(fade, forKey: "notchOpacity")
+        }
     }
 }

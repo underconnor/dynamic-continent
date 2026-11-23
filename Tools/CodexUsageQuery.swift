@@ -1,0 +1,133 @@
+// Installed as an optional user script. Its only protocol operation after
+// initialization reads the current account's Codex rate-limit windows.
+import Darwin
+import Foundation
+
+private enum QueryError: Error { case unavailable, invalidResponse, signedOut }
+
+private struct Limit: Decodable {
+    let usedPercent: Double
+    let windowDurationMins: Int?
+    let resetsAt: Int64?
+}
+
+private struct Bucket: Decodable {
+    let limitId: String?
+    let primary: Limit?
+    let secondary: Limit?
+}
+
+private struct RPCResult: Decodable {
+    let rateLimits: Bucket?
+    let rateLimitsByLimitId: [String: Bucket]?
+}
+
+private struct Window: Encodable {
+    let usedPercent: Double
+    let resetsAt: Int64?
+}
+
+private struct Summary: Encodable {
+    let observedAt: Int64
+    let fiveHour: Window?
+    let weekly: Window?
+}
+
+private struct Responses {
+    let fd: Int32
+    let deadline: TimeInterval
+    private var bytes = Data()
+    private var total = 0
+
+    init(fd: Int32) {
+        self.fd = fd
+        deadline = ProcessInfo.processInfo.systemUptime + 10
+    }
+
+    mutating func result(for id: Int) throws -> Data {
+        while true {
+            if let end = bytes.firstIndex(of: 10) {
+                let line = Data(bytes[..<end])
+                bytes.removeSubrange(...end)
+                guard let envelope = try JSONSerialization.jsonObject(with: line) as? [String: Any],
+                      envelope["id"] as? Int == id else { continue }
+                if id == 2, let error = envelope["error"] as? [String: Any],
+                   error["code"] as? Int == -32600,
+                   error["message"] as? String == "codex account authentication required to read rate limits" {
+                    throw QueryError.signedOut
+                }
+                guard let result = envelope["result"] as? [String: Any] else { throw QueryError.unavailable }
+                return try JSONSerialization.data(withJSONObject: result)
+            }
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0, total < 256 * 1024 else { throw QueryError.invalidResponse }
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let polled = poll(&descriptor, 1, Int32(ceil(remaining * 1000)))
+            if polled < 0 && errno == EINTR { continue }
+            guard polled > 0 else { throw QueryError.unavailable }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            let count = read(fd, &chunk, chunk.count)
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { throw QueryError.unavailable }
+            bytes.append(contentsOf: chunk.prefix(count))
+            total += count
+        }
+    }
+}
+
+private func query() throws -> Summary {
+    let fm = FileManager.default
+    let candidates = [
+        fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path,
+        "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/Applications/Codex.app/Contents/Resources/codex"
+    ]
+    guard let executable = candidates.first(where: fm.isExecutableFile(atPath:)) else { throw QueryError.unavailable }
+    let child = Process(), input = Pipe(), output = Pipe()
+    child.executableURL = URL(fileURLWithPath: executable)
+    child.arguments = ["app-server", "--listen", "stdio://"]
+    child.currentDirectoryURL = fm.temporaryDirectory
+    child.standardInput = input
+    child.standardOutput = output
+    child.standardError = FileHandle.nullDevice
+    try child.run()
+    defer {
+        try? input.fileHandleForWriting.close()
+        if child.isRunning { child.terminate() }
+        for _ in 0..<12 where child.isRunning { usleep(10_000) }
+        if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+        child.waitUntilExit()
+    }
+    func send(_ line: String) throws {
+        try input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+    }
+    var replies = Responses(fd: output.fileHandleForReading.fileDescriptor)
+    try send(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"dynamic_continent_usage","version":"1"}}}"#)
+    _ = try replies.result(for: 1)
+    try send(#"{"method":"initialized","params":{}}"#)
+    try send(#"{"id":2,"method":"account/rateLimits/read","params":{}}"#)
+    let result = try JSONDecoder().decode(RPCResult.self, from: replies.result(for: 2))
+    guard let bucket = result.rateLimitsByLimitId?["codex"] ?? result.rateLimits,
+          bucket.limitId == nil || bucket.limitId == "codex" else { throw QueryError.unavailable }
+    let limits = [bucket.primary, bucket.secondary].compactMap { $0 }
+    func window(minutes: Int) -> Window? {
+        guard let limit = limits.first(where: { $0.windowDurationMins == minutes }),
+              limit.usedPercent.isFinite, (0...100).contains(limit.usedPercent) else { return nil }
+        return Window(usedPercent: limit.usedPercent, resetsAt: limit.resetsAt)
+    }
+    let summary = Summary(observedAt: Int64(Date().timeIntervalSince1970),
+                          fiveHour: window(minutes: 300), weekly: window(minutes: 10080))
+    return summary
+}
+
+signal(SIGPIPE, SIG_IGN)
+do {
+    guard CommandLine.arguments.count == 1 else { throw QueryError.unavailable }
+    var bytes = try JSONEncoder().encode(query())
+    bytes.append(10)
+    try FileHandle.standardOutput.write(contentsOf: bytes)
+} catch QueryError.signedOut {
+    let timestamp = Int64(Date().timeIntervalSince1970)
+    FileHandle.standardOutput.write(Data("{\"observedAt\":\(timestamp),\"requiresSignIn\":true}\n".utf8))
+} catch {
+    exit(EXIT_FAILURE)
+}

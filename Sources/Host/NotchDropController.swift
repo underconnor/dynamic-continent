@@ -6,9 +6,9 @@ final class NotchDropController {
 
     private let onDrop: ([URL], NSWindow) -> String?
     private let onStore: ([URL]) -> String?
-    private let onTray: () -> Void
-    private let onTimer: () -> Void
-    private let onSettings: () -> Void
+    private let shelfState: () -> NotchShelfState
+    private let onShelfAction: (NotchShelfAction) -> Void
+    private let onShelfPresented: () -> Void
     private let dragPasteboard = NSPasteboard(name: .drag)
 
     private var started = false
@@ -23,15 +23,15 @@ final class NotchDropController {
     private var hoverTimer: Timer?
     private var dragHideTask: Task<Void, Never>?
     private var shelfHoldTask: Task<Void, Never>?
-    private var shelfDismissTask: Task<Void, Never>?
-    private var clockTimer: Timer?
-    private var timerEnd: Date?
+    private var shelfPage = NotchShelfPage.codex
+    private var isShelfClosing = false
+    private var shelfPopover: NSPopover?
+    private var popoverCloseObservation: (any NSObjectProtocol)?
     private var feedback: String?
 
     private lazy var shelfView = NotchShelfView(
-        onTray: { [weak self] in self?.openShelfAction { $0.onTray() } },
-        onTimer: { [weak self] in self?.onTimer() },
-        onSettings: { [weak self] in self?.openShelfAction { $0.onSettings() } }
+        onAction: { [weak self] in self?.performShelfAction($0) },
+        onPage: { [weak self] in self?.selectShelfPage($0) }
     )
     private lazy var shelfPanel = NotchPanel(content: shelfView, level: .floating)
     private lazy var dropView = NotchFileDropView(
@@ -45,15 +45,15 @@ final class NotchDropController {
     init(
         onDrop: @escaping ([URL], NSWindow) -> String?,
         onStore: @escaping ([URL]) -> String?,
-        onTray: @escaping () -> Void,
-        onTimer: @escaping () -> Void,
-        onSettings: @escaping () -> Void
+        shelfState: @escaping () -> NotchShelfState,
+        onShelfAction: @escaping (NotchShelfAction) -> Void,
+        onShelfPresented: @escaping () -> Void = {}
     ) {
         self.onDrop = onDrop
         self.onStore = onStore
-        self.onTray = onTray
-        self.onTimer = onTimer
-        self.onSettings = onSettings
+        self.shelfState = shelfState
+        self.onShelfAction = onShelfAction
+        self.onShelfPresented = onShelfPresented
         UserDefaults.standard.register(defaults: [Self.enabledDefaultsKey: true])
     }
 
@@ -62,10 +62,9 @@ final class NotchDropController {
         for (center, observation) in observations { center.removeObserver(observation) }
         pressTimer?.invalidate()
         hoverTimer?.invalidate()
-        clockTimer?.invalidate()
+        if let popoverCloseObservation { NotificationCenter.default.removeObserver(popoverCloseObservation) }
         dragHideTask?.cancel()
         shelfHoldTask?.cancel()
-        shelfDismissTask?.cancel()
     }
 
     private var dropEnabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey) }
@@ -103,13 +102,6 @@ final class NotchDropController {
         observe(NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, in: workspace) {
             $0.dropView.updateAccessibilityAppearance()
             $0.shelfView.updateAccessibilityAppearance()
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, $0.shelfPanel.isVisible {
-                if $0.shelfDismissTask == nil {
-                    $0.shelfView.setExpanded(true, animated: false)
-                } else {
-                    $0.hideShelf()
-                }
-            }
         }
         updateHoverSampling()
     }
@@ -117,29 +109,47 @@ final class NotchDropController {
     func refresh() {
         geometry = NotchDropGeometry.current()
         updateHoverSampling()
-        guard available, geometry != nil, dropEnabled else {
+        guard available, geometry != nil else {
             cancelInteraction()
             return
         }
         if shelfPanel.isVisible { updateShelf() }
-        if pressDragChangeCount != nil { samplePress() }
+        if !dropEnabled {
+            finishPress(allowDrop: false)
+        } else if pressDragChangeCount != nil {
+            samplePress()
+        }
     }
 
-    func showShelf() {
+    var isShelfVisible: Bool { shelfPanel.isVisible && !isShelfClosing }
+
+    func showShelf(page: NotchShelfPage? = nil) {
+        if let page { shelfPage = page }
         showShelfTemporarily(for: .seconds(4))
     }
 
-    func showFeedback(_ message: String) {
+    func showFeedback(_ message: String, page: NotchShelfPage? = nil) {
+        if let page { shelfPage = page }
         feedback = message
         showShelfTemporarily(for: .seconds(5))
     }
 
-    func setTimerEnd(_ date: Date?) {
-        timerEnd = date
-        if shelfPanel.isVisible {
-            updateShelf()
-            updateClock()
+    func showPopover(_ popover: NSPopover) -> Bool {
+        guard shelfPanel.isVisible, !isShelfClosing else { return false }
+        dismissShelfPopover()
+        shelfPopover = popover
+        popoverCloseObservation = NotificationCenter.default.addObserver(
+            forName: NSPopover.didCloseNotification, object: popover, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.clearShelfPopover()
+                self?.updateShelf()
+                self?.sampleHover()
+            }
         }
+        popover.show(relativeTo: shelfView.popoverAnchor, of: shelfView, preferredEdge: .minY)
+        if !popover.isShown { clearShelfPopover() }
+        return popover.isShown
     }
 
     private func handle(_ event: NSEvent) {
@@ -168,30 +178,39 @@ final class NotchDropController {
     }
 
     private func updateHoverSampling() {
-        guard started, available, dropEnabled, geometry != nil else {
+        guard started, available, geometry != nil else {
             hoverTimer?.invalidate()
             hoverTimer = nil
             return
         }
         guard hoverTimer == nil else { return }
         // System chrome may not deliver mouse-moved events to the monitor.
-        let timer = Timer(timeInterval: 0.16, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sampleHover() }
         }
-        timer.tolerance = 0.035
+        timer.tolerance = 0.008
         RunLoop.main.add(timer, forMode: .common)
         hoverTimer = timer
     }
 
     private func sampleHover() {
-        guard available, dropEnabled, let geometry,
+        guard available, let geometry, shelfPopover == nil,
               !leftButtonDown, pressDragChangeCount == nil, dragHideTask == nil else { return }
         let mouse = NSEvent.mouseLocation
-        if geometry.hoverFrame.contains(mouse), !shelfPanel.isVisible || shelfDismissTask != nil {
-            presentShelf()
-        } else if shelfPanel.isVisible, shelfHoldTask == nil, !geometry.keepsShelfOpen(at: mouse) {
+        let inTrigger = geometry.hoverFrame.contains(mouse)
+        let location = shelfView.convert(shelfPanel.convertPoint(fromScreen: mouse), from: nil)
+        if !shelfPanel.isVisible {
+            if inTrigger { presentShelf() }
+        } else if isShelfClosing {
+            if inTrigger || shelfView.containsPresentedPoint(location) { presentShelf() }
+        } else if shelfHoldTask == nil, !shelfView.containsPresentedPoint(location),
+                  !keepsShelfOpen(at: mouse, geometry: geometry) {
             hideShelf(animated: true)
         }
+    }
+
+    private func keepsShelfOpen(at point: NSPoint, geometry: NotchDropGeometry) -> Bool {
+        geometry.keepsShelfOpen(at: point, size: shelfView.bodySize, showsFeedback: feedback != nil)
     }
 
     private func beginPress(baseline: Int) {
@@ -270,7 +289,7 @@ final class NotchDropController {
             showFeedback(error)
             return false
         }
-        if store { showFeedback("보관함에 담았습니다.") }
+        if store { showFeedback("보관함에 담았습니다.", page: .tray) }
         return true
     }
 
@@ -282,8 +301,11 @@ final class NotchDropController {
             do { try await Task.sleep(for: duration) } catch { return }
             guard let self else { return }
             shelfHoldTask = nil
+            let keepVisible = shelfPopover != nil || geometry.map {
+                keepsShelfOpen(at: NSEvent.mouseLocation, geometry: $0)
+            } == true
             feedback = nil
-            if dropEnabled, geometry?.keepsShelfOpen(at: NSEvent.mouseLocation) == true {
+            if keepVisible {
                 updateShelf()
             } else {
                 hideShelf(animated: true)
@@ -293,73 +315,67 @@ final class NotchDropController {
 
     private func presentShelf() {
         guard geometry != nil, !dropPanel.isVisible else { return }
-        let reopening = shelfDismissTask != nil
-        shelfDismissTask?.cancel()
-        shelfDismissTask = nil
-        updateShelf()
-        if !shelfPanel.isVisible {
+        let firstOpening = !shelfPanel.isVisible
+        let reopening = isShelfClosing
+        isShelfClosing = false
+        updateShelf(animated: !firstOpening)
+        if firstOpening {
             shelfView.setExpanded(false, animated: false)
             shelfPanel.orderFrontRegardless()
-            shelfView.setExpanded(true, animated: true)
-        } else if reopening {
-            shelfView.setExpanded(true, animated: true)
         }
-        updateClock()
+        if firstOpening || reopening {
+            shelfView.setExpanded(true, animated: true)
+            onShelfPresented()
+        }
     }
 
-    private func updateShelf() {
+    private func updateShelf(animated: Bool = true) {
         guard let geometry else { return }
-        shelfView.update(timerEnd: timerEnd, feedback: feedback)
-        let frame = geometry.shelfFrame(showsFeedback: feedback != nil)
+        let frame = geometry.shelfFrame(showsFeedback: false, size: NotchShelfView.panelSize)
         if shelfPanel.frame != frame { shelfPanel.setFrame(frame, display: true) }
+        shelfView.update(state: shelfState(), page: shelfPage, feedback: feedback, animated: animated)
     }
 
     private func hideShelf(animated: Bool = false) {
-        if animated, shelfDismissTask != nil { return }
-        shelfDismissTask?.cancel()
-        shelfDismissTask = nil
-        if shelfPanel.isVisible {
-            let duration = shelfView.setExpanded(false, animated: animated)
-            if duration > 0 {
-                shelfDismissTask = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(duration)) } catch { return }
-                    self?.shelfPanel.orderOut(nil)
-                    self?.shelfDismissTask = nil
-                }
-            } else {
-                shelfPanel.orderOut(nil)
-            }
-        }
-        clockTimer?.invalidate()
-        clockTimer = nil
+        if animated, isShelfClosing { return }
+        dismissShelfPopover()
         shelfHoldTask?.cancel()
         shelfHoldTask = nil
         feedback = nil
+        guard shelfPanel.isVisible else { return }
+        isShelfClosing = true
+        shelfView.setExpanded(false, animated: animated) { [weak self] in
+            self?.shelfPanel.orderOut(nil)
+            self?.isShelfClosing = false
+        }
     }
 
-    private func updateClock() {
-        guard let timerEnd, timerEnd > .now else {
-            clockTimer?.invalidate()
-            clockTimer = nil
-            return
-        }
-        guard clockTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tickClock() }
-        }
-        timer.tolerance = 0.15
-        RunLoop.main.add(timer, forMode: .common)
-        clockTimer = timer
+    private func clearShelfPopover() {
+        if let popoverCloseObservation { NotificationCenter.default.removeObserver(popoverCloseObservation) }
+        popoverCloseObservation = nil
+        shelfPopover = nil
     }
 
-    private func tickClock() {
+    private func dismissShelfPopover() {
+        let popover = shelfPopover
+        clearShelfPopover()
+        popover?.close()
+    }
+
+    private func selectShelfPage(_ page: NotchShelfPage) {
+        guard shelfPage != page else { return }
+        shelfPage = page
         updateShelf()
-        updateClock()
     }
 
-    private func openShelfAction(_ action: (NotchDropController) -> Void) {
-        hideShelf()
-        action(self)
+    private func performShelfAction(_ action: NotchShelfAction) {
+        switch action {
+        case .openTray, .openSettings, .openClock:
+            hideShelf()
+        case .connectCodex, .refreshCodex, .storeClipboardFiles, .openQuickNote:
+            break
+        }
+        onShelfAction(action)
     }
 
     private func observe(

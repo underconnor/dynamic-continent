@@ -20,8 +20,17 @@ private enum NotchBackdrop {
             return CGDisplayIsBuiltin(id) != 0
         }) else { exit(2) }
 
-        let width: CGFloat = 416
-        let height: CGFloat = 168
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        let motion = arguments.first == "--motion"
+        var width: CGFloat = 416
+        var height: CGFloat = 168
+        if motion {
+            guard arguments.count == 3, let requestedWidth = Int(arguments[1]),
+                  (340...720).contains(requestedWidth), let requestedHeight = Int(arguments[2]),
+                  (140...480).contains(requestedHeight) else { exit(2) }
+            width = CGFloat(requestedWidth)
+            height = CGFloat(requestedHeight)
+        }
         let frame = NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height,
                            width: width, height: height)
         let panel = BackdropPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -35,7 +44,9 @@ private enum NotchBackdrop {
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
-        panel.backgroundColor = .windowBackgroundColor
+        panel.backgroundColor = motion
+            ? NSColor(srgbRed: 0.52, green: 0.54, blue: 0.56, alpha: 1)
+            : .windowBackgroundColor
         panel.title = "Notch QA neutral backdrop"
         DispatchQueue.main.async {
             panel.orderFrontRegardless()

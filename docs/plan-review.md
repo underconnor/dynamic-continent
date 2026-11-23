@@ -19,7 +19,7 @@
 
 | 공식 기능 | 사용자가 하는 조작 | 이번 범위 |
 | --- | --- | --- |
-| Nook | 포인터를 상단에 대면 Nook이 열린다. | 포인터를 올리면 보관함·타이머·설정이 열린다. 파일을 끌어오면 AirDrop 드롭 위치를 표시한다. [제품 데모](https://getnotchnook.com/) |
+| Nook | 포인터를 상단에 대면 Nook이 열린다. | 포인터를 올리면 Codex 남은 한도와 파일 보관함을 볼 수 있다. 보관함에서 메모를 쓰거나 macOS 시계를 열 수 있고, 파일을 끌어오면 AirDrop 드롭 위치가 나타난다. [제품 데모](https://getnotchnook.com/) |
 | Drop Area | 노치로 끌어온 파일을 보관하거나 AirDrop·변환한다. | AirDrop 한 가지 동작에 직접 연결한다. [공식 기능표](https://getnotchnook.com/changelog) |
 | Tray·Pocket | 화면 상단에 파일을 보관하거나 드래그 중 포인터를 흔들어 임시 보관함을 연다. | ⌥ 키를 누르고 놓으면 보관함에 담는다. 흔들기 제스처는 후속 범위다. [공식 기능표](https://getnotchnook.com/changelog) |
 
