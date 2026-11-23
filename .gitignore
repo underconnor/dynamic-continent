@@ -3,6 +3,7 @@
 .swiftpm/
 build/
 QA/.product.*/
+QA/.notch-run.*/
 QA/.host-cases.*/
 QA/.release-install.*/
 QA/dynamic-continent-qa.*/

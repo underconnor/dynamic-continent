@@ -13,6 +13,18 @@ public enum SessionStoreError: LocalizedError {
     }
 }
 
+public enum DroppedShareError: LocalizedError, Equatable {
+    case empty, alreadySharing, duplicateFile
+
+    public var errorDescription: String? {
+        switch self {
+        case .empty: "드롭한 파일이 없습니다."
+        case .alreadySharing: "진행 중인 AirDrop이 끝난 뒤 다시 시도하세요."
+        case .duplicateFile: "이번 드롭에 같은 파일이 여러 번 들어 있습니다. 한 번씩 선택해 다시 시도하세요."
+        }
+    }
+}
+
 public struct ImportReport: Sendable {
     public let added: Int
     public let duplicates: Int
@@ -23,9 +35,16 @@ public struct ImportReport: Sendable {
 public final class SessionStore {
     private static let stageRetentionInterval: TimeInterval = 7 * 24 * 60 * 60
 
+    private struct PendingDrop: Codable {
+        let id: UUID
+        var phase: SharePhase = .preparing
+    }
+
     private struct State: Codable {
         var schemaVersion = 1
         var session = ShareSession()
+        var pendingDrop: PendingDrop?
+        var lastDropOutcome: ShareOutcome?
         var retainedStages: Set<UUID> = []
         var retentionDates: [UUID: Date]?
 
@@ -50,8 +69,12 @@ public final class SessionStore {
     private let clock: () -> Date
 
     public var session: ShareSession { state.session }
+    public var droppedAttemptID: UUID? { state.pendingDrop?.id }
+    public var lastDropOutcome: ShareOutcome? { state.lastDropOutcome }
+    public private(set) var recoveredInterruptedDrop = false
+    public var isSharing: Bool { session.attempt != nil || droppedAttemptID != nil }
 
-    public var canPurgePreviousStages: Bool { !inheritedStages.isEmpty && session.attempt == nil }
+    public var canPurgePreviousStages: Bool { !inheritedStages.isEmpty && !isSharing }
 
     public convenience init(directory: URL) throws {
         try self.init(directory: directory, clock: { .now })
@@ -88,6 +111,16 @@ public final class SessionStore {
                 }
                 next.session.end(.unknown)
             }
+        }
+        if let interrupted = state.pendingDrop {
+            try updateDrop { next in
+                if interrupted.phase != .preparing {
+                    next.retain(interrupted.id, since: clock())
+                }
+                next.pendingDrop = nil
+                next.lastDropOutcome = .unknown
+            }
+            recoveredInterruptedDrop = true
         }
         let now = clock()
         var recovered = state
@@ -147,15 +180,41 @@ public final class SessionStore {
     }
 
     public func beginShare() throws -> ShareAttempt? {
-        guard session.attempt == nil, !session.files.isEmpty else { return nil }
+        guard !isSharing, !session.files.isEmpty else { return nil }
         var next = state
         let attempt = next.session.start()
         try commit(next)
         return attempt
     }
 
+    public func beginDrop(_ urls: [URL]) throws -> DroppedSharePreparation {
+        guard !isSharing else { throw DroppedShareError.alreadySharing }
+        guard !urls.isEmpty else { throw DroppedShareError.empty }
+        guard urls.count <= FileVault.maximumFiles else { throw FileVaultError.tooManyFiles }
+        let selection = DropFileSelection(urls)
+        var paths: Set<URL> = []
+        var identities: Set<FileIdentity> = []
+        let files = try selection.urls.map { url in
+            let file = try FileVault.reference(to: url, recordBookmark: false)
+            guard paths.insert(file.url).inserted, identities.insert(file.identity).inserted else {
+                throw DroppedShareError.duplicateFile
+            }
+            return file
+        }
+        let attempt = ShareAttempt(id: UUID(), files: files)
+        try updateDrop { next in
+            next.pendingDrop = PendingDrop(id: attempt.id)
+            next.lastDropOutcome = nil
+        }
+        return DroppedSharePreparation(attempt: attempt, selection: selection)
+    }
+
     @discardableResult
     public func markPresenting(_ batch: StagedBatch) throws -> Bool {
+        if droppedAttemptID == batch.attemptID, state.pendingDrop?.phase == .preparing {
+            try updateDrop { $0.pendingDrop?.phase = .presentingShareUI }
+            return true
+        }
         guard session.attempt?.id == batch.attemptID, session.phase == .preparing else { return false }
         try update { $0.session.present(bookmarks: batch.refreshedBookmarks) }
         return true
@@ -163,6 +222,10 @@ public final class SessionStore {
 
     @discardableResult
     public func markWillShare(_ id: UUID) throws -> Bool {
+        if droppedAttemptID == id, state.pendingDrop?.phase == .presentingShareUI {
+            try updateDrop { $0.pendingDrop?.phase = .serviceWillShare }
+            return true
+        }
         guard session.attempt?.id == id, session.phase == .presentingShareUI else { return false }
         try update { $0.session.willShare() }
         return true
@@ -170,6 +233,11 @@ public final class SessionStore {
 
     @discardableResult
     public func preparationFailed(_ id: UUID) throws -> Bool {
+        if droppedAttemptID == id, state.pendingDrop?.phase == .preparing {
+            try finishDrop(id, as: .failed)
+            vault.discard(id)
+            return true
+        }
         guard session.attempt?.id == id, session.phase == .preparing else { return false }
         try update { $0.session.end(.failed) }
         vault.discard(id)
@@ -178,7 +246,10 @@ public final class SessionStore {
 
     @discardableResult
     public func finish(_ id: UUID, as outcome: ShareOutcome) throws -> Bool {
-        if session.attempt?.id == id, session.phase == .presentingShareUI || session.phase == .serviceWillShare {
+        if droppedAttemptID == id,
+           state.pendingDrop?.phase == .presentingShareUI || state.pendingDrop?.phase == .serviceWillShare {
+            try finishDrop(id, as: outcome)
+        } else if session.attempt?.id == id, session.phase == .presentingShareUI || session.phase == .serviceWillShare {
             try update { next in
                 if outcome == .unknown { next.retain(id, since: clock()) }
                 next.session.end(outcome)
@@ -208,6 +279,21 @@ public final class SessionStore {
         for id in ids { vault.discard(id) }
     }
 
+    private func finishDrop(_ id: UUID, as outcome: ShareOutcome) throws {
+        try updateDrop { next in
+            if outcome == .unknown { next.retain(id, since: clock()) }
+            next.pendingDrop = nil
+            next.lastDropOutcome = outcome
+        }
+    }
+
+    private func updateDrop(_ change: (inout State) -> Void) throws {
+        var next = state
+        change(&next)
+        try save(next)
+        state = next
+    }
+
     private func update(_ change: (inout State) -> Void) throws {
         var next = state
         change(&next)
@@ -233,6 +319,12 @@ public final class SessionStore {
               Set(session.files.map(\.url)).count == session.files.count,
               !session.activityHidden || !session.files.isEmpty
         else { throw SessionStoreError.invalidState }
+        if let pending = state.pendingDrop {
+            guard session.attempt == nil,
+                  [.preparing, .presentingShareUI, .serviceWillShare].contains(pending.phase),
+                  !state.retainedStages.contains(pending.id)
+            else { throw SessionStoreError.invalidState }
+        }
         switch session.phase {
         case .preparing, .presentingShareUI, .serviceWillShare:
             guard let attempt = session.attempt,

@@ -405,6 +405,166 @@ struct SessionStoreTests {
         #expect(try Data(contentsOf: original) == Data("fixture".utf8))
     }
 
+    @Test
+    func dropStagesOnlyThisSelectionAndLeavesTheDraftAndItsPriorResultIntact() throws {
+        let fixture = try Fixture()
+        let first = try fixture.makeFile("prior-only.txt")
+        let selectedAgain = try fixture.makeFile("selected-again.txt")
+        let newFile = try fixture.makeFile("new-drop.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([first, selectedAgain])
+        let prior = try #require(try store.beginShare())
+        let priorBatch = try store.vault.stage(prior)
+        try store.markPresenting(priorBatch)
+        try store.finish(prior.id, as: .cancelled)
+        let unchangedDraft = store.session
+
+        let drop = try store.beginDrop([selectedAgain, newFile])
+        #expect(store.session == unchangedDraft)
+        #expect(try store.beginShare() == nil)
+        #expect(throws: DroppedShareError.alreadySharing) { try store.beginDrop([first]) }
+        let batch = try store.vault.stage(drop)
+        #expect(batch.urls.map(\.lastPathComponent) == ["selected-again.txt", "new-drop.txt"])
+        #expect(try store.markPresenting(batch))
+        #expect(try store.markWillShare(drop.id))
+        #expect(try store.finish(drop.id, as: .serviceEnded))
+
+        #expect(store.session == unchangedDraft)
+        #expect(store.lastDropOutcome == .serviceEnded)
+        #expect(!store.isSharing)
+        #expect(!fixture.exists(fixture.stage(drop.id)))
+        #expect([first, selectedAgain, newFile].allSatisfy(fixture.exists))
+        let data = try String(contentsOf: fixture.store.appendingPathComponent("session.json"), encoding: .utf8)
+        #expect(!data.contains("new-drop.txt"))
+    }
+
+    @Test
+    func externalIntakeRemainsIndependentWhileADropIsBeingPrepared() throws {
+        let fixture = try Fixture()
+        let external = try fixture.makeFile("external-input.txt")
+        let selected = try fixture.makeFile("selected.txt")
+        let store = try SessionStore(directory: fixture.store)
+        let drop = try store.beginDrop([selected])
+        try store.add([external])
+        #expect(store.isSharing)
+        let externalDraft = store.session
+        let batch = try store.vault.stage(drop)
+        #expect(batch.urls.map(\.lastPathComponent) == ["selected.txt"])
+
+        try store.markPresenting(batch)
+        #expect(try store.finish(drop.id, as: .cancelled))
+        #expect(store.session == externalDraft)
+        #expect(store.session.files.map(\.name) == ["external-input.txt"])
+    }
+
+    @Test
+    func emptyDuplicateAndMixedInvalidDropsDoNotReserveOrChangeTheDraft() throws {
+        let fixture = try Fixture()
+        let valid = try fixture.makeFile("valid.txt")
+        let hardLink = fixture.root.appendingPathComponent("alias-of-valid.txt")
+        try FileManager.default.linkItem(at: valid, to: hardLink)
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([valid])
+        let unchangedDraft = store.session
+
+        #expect(throws: DroppedShareError.empty) { try store.beginDrop([]) }
+        #expect(throws: DroppedShareError.duplicateFile) { try store.beginDrop([valid, valid]) }
+        #expect(throws: DroppedShareError.duplicateFile) { try store.beginDrop([valid, hardLink]) }
+        #expect(throws: FileVaultError.unsupportedFile) { try store.beginDrop([valid, fixture.root]) }
+        #expect(store.session == unchangedDraft)
+        #expect(!store.isSharing)
+
+        let normal = try #require(try store.beginShare())
+        #expect(throws: DroppedShareError.alreadySharing) { try store.beginDrop([valid]) }
+        #expect(store.session.attempt?.id == normal.id)
+    }
+
+    @Test
+    func fileLostAfterDropIntakeDiscardsPartialStagingInBackground() async throws {
+        let fixture = try Fixture()
+        let valid = try fixture.makeFile("valid.txt")
+        let lost = try fixture.makeFile("lost.txt")
+        let store = try SessionStore(directory: fixture.store)
+        let unchangedDraft = store.session
+        let drop = try store.beginDrop([valid, lost])
+        try FileManager.default.removeItem(at: lost)
+
+        let vault = store.vault
+        let task = Task.detached { try vault.stage(drop) }
+        await #expect(throws: FileVaultError.unavailable) { try await task.value }
+        #expect(try store.preparationFailed(drop.id))
+        #expect(store.session == unchangedDraft)
+        #expect(store.lastDropOutcome == .failed)
+        #expect(!fixture.exists(fixture.stage(drop.id)))
+        #expect(fixture.exists(valid))
+
+        let nextOnly = try fixture.makeFile("next-only.txt")
+        let next = try store.beginDrop([nextOnly])
+        let newBatch = try store.vault.stage(next)
+        #expect(newBatch.urls.map(\.lastPathComponent) == ["next-only.txt"])
+        try store.markPresenting(newBatch)
+        #expect(try store.finish(next.id, as: .cancelled))
+        #expect(store.lastDropOutcome == .cancelled)
+        #expect(!fixture.exists(fixture.stage(next.id)))
+    }
+
+    @Test
+    func interruptedDropRetainsOnlyCopiesThatMayBeInUseAndRestoresTheDraft() throws {
+        let fixture = try Fixture()
+        let earlier = try fixture.makeFile("existing-draft.txt")
+        let selected = try fixture.makeFile("drop.txt")
+        var store: SessionStore? = try SessionStore(directory: fixture.store)
+        try store?.add([earlier])
+        let expected = try #require(store?.session)
+        let preparing = try #require(try store?.beginDrop([selected]))
+        let first = try #require(store).vault.stage(preparing)
+        store = nil
+
+        store = try SessionStore(directory: fixture.store)
+        #expect(store?.recoveredInterruptedDrop == true)
+        #expect(store?.lastDropOutcome == .unknown)
+        #expect(store?.session == expected)
+        #expect(!fixture.exists(first.urls[0]))
+        let presenting = try #require(try store?.beginDrop([selected]))
+        let second = try #require(store).vault.stage(presenting)
+        try store?.markPresenting(second)
+        store = nil
+
+        store = try SessionStore(directory: fixture.store)
+        #expect(store?.recoveredInterruptedDrop == true)
+        #expect(store?.lastDropOutcome == .unknown)
+        #expect(store?.session == expected)
+        #expect(store?.isSharing == false)
+        #expect(store?.canPurgePreviousStages == true)
+        #expect(fixture.exists(second.urls[0]))
+        try store?.purgePreviousStages()
+        #expect(!fixture.exists(second.urls[0]))
+        #expect(fixture.exists(selected))
+    }
+
+    @Test
+    func timedOutDropCallbackCanOnlyCleanItsOwnFilesDuringTheNextDrop() throws {
+        let fixture = try Fixture()
+        let first = try fixture.makeFile("first.txt")
+        let second = try fixture.makeFile("second.txt")
+        let store = try SessionStore(directory: fixture.store)
+        let drop = try store.beginDrop([first])
+        let batch = try store.vault.stage(drop)
+        try store.markPresenting(batch)
+        #expect(try store.finish(drop.id, as: .unknown))
+        #expect(fixture.exists(batch.urls[0]))
+
+        let next = try store.beginDrop([second])
+        let nextBatch = try store.vault.stage(next)
+        try store.markPresenting(nextBatch)
+        #expect(try store.finish(drop.id, as: .serviceEnded))
+        #expect(try !store.finish(drop.id, as: .serviceEnded))
+        #expect(store.lastDropOutcome == nil)
+        #expect(store.droppedAttemptID == next.id)
+        #expect(!fixture.exists(batch.urls[0]))
+        #expect(fixture.exists(nextBatch.urls[0]))
+    }
+
     private func syntheticService() -> NSSharingService {
         NSSharingService(title: "Test", image: NSImage(size: .init(width: 1, height: 1)), alternateImage: nil) {}
     }

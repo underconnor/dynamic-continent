@@ -1,6 +1,33 @@
 # 첫 버전 계획 검토
 
-2026년 11월 23일 기준. 첫 실사용 버전의 목표는 여러 위치의 파일을 하나의 세션으로 모으고, Mac의 기본 Dynamic Island에서 그 세션을 열거나 시스템 AirDrop을 시작하는 것이다. 파일 변환·캘린더·AI 작업 연동은 원 계획의 T11 이후 후보로 둔다.
+## 2026년 11월 24일 변경 결정
+
+**Finder에서 파일을 노치에 놓으면 그 파일들로 시스템 AirDrop 수신자 선택창이 한 번 열린다.** 포인터가 노치에 들어오면 앱 패널이 펼쳐지고, 파일을 끌고 들어오면 놓을 위치를 표시한다. 드래그가 나가거나 취소되면 공유를 시작하지 않는다. 일반 앱 창의 용도는 설정뿐이다. 수신자는 사용자가 macOS 창에서 고른다. 여기서 ‘즉시’는 드롭 후 필요한 파일 검사가 끝나면 목록 확인이나 두 번째 버튼 없이 창이 열린다는 뜻이다.
+
+| 구현 선택지 | macOS 27.2에서 가능한 범위 | 결정 |
+| --- | --- | --- |
+| 앱이 소유하는 노치 패널 | AppKit의 포인터 추적과 드롭 대상 뷰로 hover·파일 전달을 처리할 수 있다. 시스템 AirDrop 서비스는 27.2.1에서 창 호출과 취소를 검증했다. | 첫 버전의 입력 경로. 이번 드롭 묶음만 보내고, 파일 일부를 읽지 못하면 배치 전체를 중단한다. [NSTrackingArea](https://developer.apple.com/documentation/appkit/nstrackingarea) · [NSDraggingDestination](https://developer.apple.com/documentation/appkit/nsdraggingdestination) · [시스템 AirDrop](https://developer.apple.com/documentation/appkit/nssharingservice/name/sendviaairdrop) |
+| Apple 기본 Live Activity | Mac 앱의 ActivityKit 실행은 27.3부터다. 확인한 공개 API에 Finder 드롭이나 활동이 없는 아일랜드의 hover를 전달하는 계약은 없다. | 진행 중인 작업의 선택적 상태 표시에 사용한다. 드롭을 받기 위해 활동을 반복 생성하는 설계는 제외했다. [기술 근거 및 Apple 영상](native.md) |
+
+### 화면과 모션
+
+사용자가 보여 준 macOS 수신 아일랜드의 검은 캡슐, 심볼과 제목의 정렬, 보조 글자의 위계를 발신 드롭 영역의 기준으로 삼았다. 닫혀 있을 때는 시스템 아일랜드만 보인다. 포인터나 파일이 다가오면 원래 아일랜드 아래에 간격을 두고 양끝이 둥근 두 번째 캡슐이 나타난다. 두 섬 사이의 배경은 열림·닫힘 중에도 보여야 한다. 수신 요청의 수락·거절과 발신 수신자 선택은 macOS가 제공한다.
+
+모션 기준은 Emil Kowalski의 `apple-design` 스킬과 Apple의 *Designing Fluid Interfaces*다. 두 번째 캡슐은 자기 위치에서 열리고 닫히며, 진행 중 포인터가 방향을 바꾸면 그 프레임에서 반대로 움직여야 한다. 파일 드롭의 판정 영역은 애니메이션과 독립적이어야 한다. ‘동작 줄이기’에서는 크기 변화 없이 상태를 전달한다. 메뉴와 설정은 시스템 외관·글꼴·강조색과 표준 키보드 동작을 따른다. [Apple 모션 지침](https://developer.apple.com/design/human-interface-guidelines/motion) · [Designing Fluid Interfaces](https://developer.apple.com/videos/play/wwdc2018/803/) · [macOS 설정 지침](https://developer.apple.com/design/human-interface-guidelines/settings)
+
+**NotchNook에서 참고한 조작**
+
+| 공식 기능 | 사용자가 하는 조작 | 이번 범위 |
+| --- | --- | --- |
+| Nook | 포인터를 상단에 대면 Nook이 열린다. | 포인터를 올리면 보관함·타이머·설정이 열린다. 파일을 끌어오면 AirDrop 드롭 위치를 표시한다. [제품 데모](https://getnotchnook.com/) |
+| Drop Area | 노치로 끌어온 파일을 보관하거나 AirDrop·변환한다. | AirDrop 한 가지 동작에 직접 연결한다. [공식 기능표](https://getnotchnook.com/changelog) |
+| Tray·Pocket | 화면 상단에 파일을 보관하거나 드래그 중 포인터를 흔들어 임시 보관함을 연다. | ⌥ 키를 누르고 놓으면 보관함에 담는다. 흔들기 제스처는 후속 범위다. [공식 기능표](https://getnotchnook.com/changelog) |
+
+**새 동작의 실기 합격 기준.** 내장 화면에서 Finder 파일 두 개를 노치에 놓아 일반 앱 창 없이 AirDrop 창이 한 번 열리는지 확인한다. 포인터만 접근, 드래그 이탈, 중복 드롭, 시스템 창 취소도 각각 시험한다. 11월 23일 QA의 Finder 서비스·공유 창·원본 보존 결과는 기존 입력 경로의 근거다. 새 경로의 실행 결과는 QA 기록에서 추적한다. [실행 안내](../README.md) · [노치 실기 QA](notch-qa.md)
+
+## 2026년 11월 23일 검토 기록
+
+아래는 기본 Dynamic Island와 일반 목록창을 사용하던 최초 설계의 기록이다. 당시 목표는 여러 위치의 파일을 하나의 세션으로 모으고, Mac의 기본 Dynamic Island에서 그 세션을 열거나 시스템 AirDrop을 시작하는 것이었다. 아래 표의 직접 드롭 보류와 목록창 동선은 11월 24일 결정으로 대체됐다.
 
 착수 후 Apple 서명의 Xcode 27.3 beta 2(27C5035i)를 별도로 설치했다. 기본 Xcode는 27.2로 유지한 채 macOS 27.3 SDK(26C5047b)로 실제 위젯과 호스트를 함께 빌드했다. 아래 환경 표는 착수 시점의 측정값이다.
 

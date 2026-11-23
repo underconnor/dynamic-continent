@@ -35,6 +35,27 @@ public struct StagedBatch: Sendable {
     let refreshedBookmarks: [UUID: FileBookmark]
 }
 
+public struct DroppedSharePreparation: Sendable {
+    public var id: UUID { attempt.id }
+    let attempt: ShareAttempt
+    let selection: DropFileSelection
+}
+
+final class DropFileSelection: Sendable {
+    let urls: [URL]
+    private let scopedURLs: [URL]
+
+    init(_ urls: [URL]) {
+        self.urls = urls
+        // Acquire the Finder URLs' access while the drop handler is still running.
+        scopedURLs = urls.filter { $0.isFileURL && $0.startAccessingSecurityScopedResource() }
+    }
+
+    deinit {
+        for url in scopedURLs { url.stopAccessingSecurityScopedResource() }
+    }
+}
+
 public struct FileVault: Sendable {
     public static let maximumFiles = 500
     private static let defaultByteLimit: Int64 = 8 * 1024 * 1024 * 1024
@@ -50,7 +71,7 @@ public struct FileVault: Sendable {
         try Self.createPrivateDirectory(root)
     }
 
-    static func reference(to selectedURL: URL) throws -> SessionFile {
+    static func reference(to selectedURL: URL, recordBookmark: Bool = true) throws -> SessionFile {
         guard selectedURL.isFileURL,
               selectedURL.host?.isEmpty != false || selectedURL.host?.lowercased() == "localhost",
               selectedURL.query == nil, selectedURL.fragment == nil else { throw FileVaultError.unsupportedFile }
@@ -59,7 +80,7 @@ public struct FileVault: Sendable {
 
         let url = selectedURL.standardizedFileURL
         let info = try inspect(url)
-        let bookmark = makeBookmark(for: selectedURL) ?? makeBookmark(for: url)
+        let bookmark = recordBookmark ? makeBookmark(for: selectedURL) ?? makeBookmark(for: url) : nil
         let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
         return SessionFile(
             url: URL(fileURLWithPath: url.path, isDirectory: false),
@@ -71,6 +92,16 @@ public struct FileVault: Sendable {
 
     /// Each attempt owns a separate, immutable set of copies until AppKit releases it.
     public func stage(_ attempt: ShareAttempt) throws -> StagedBatch {
+        try stage(attempt, selectionURLs: nil)
+    }
+
+    public func stage(_ drop: DroppedSharePreparation) throws -> StagedBatch {
+        try withExtendedLifetime(drop.selection) {
+            try stage(drop.attempt, selectionURLs: drop.selection.urls)
+        }
+    }
+
+    private func stage(_ attempt: ShareAttempt, selectionURLs: [URL]?) throws -> StagedBatch {
         let directory = stageDirectory(attempt.id)
         var available = try filesystemLock.withLock {
             let entries = try ownStages()
@@ -84,9 +115,13 @@ public struct FileVault: Sendable {
         do {
             var bookmarks: [UUID: FileBookmark] = [:]
             var urls: [URL] = []
-            for file in attempt.files {
+            for (index, file) in attempt.files.enumerated() {
                 try Task.checkCancellation()
-                let resolved = try resolve(file)
+                let resolved = if let selectionURLs {
+                    (url: selectionURLs[index], isStale: false)
+                } else {
+                    try resolve(file)
+                }
                 let hasScope = resolved.url.startAccessingSecurityScopedResource()
                 defer { if hasScope { resolved.url.stopAccessingSecurityScopedResource() } }
 

@@ -1,6 +1,18 @@
 # Mac 네이티브 Live Activity
 
-## SDK 및 빌드
+## 2026년 11월 24일 기준 역할
+
+노치 hover와 파일 드롭은 앱이 소유한 AppKit 패널이 처리한다. macOS 27.2의 드롭 뷰에서 Finder가 전달한 파일을 받아 시스템 AirDrop을 요청할 수 있다. macOS 27.3 이상에서는 사용자가 설정을 켰을 때 보관함의 파일 수와 공유 상태를 Live Activity로 표시한다. 설정 창과 노치 패널의 역할, 드롭 합격 기준은 [변경된 제품 계획](plan-review.md)에 정리했다. [AppKit 드롭 대상](https://developer.apple.com/documentation/appkit/nsdraggingdestination)
+
+| Apple 기술 영상 | 영상에서 확인할 내용 |
+| --- | --- |
+| [0:54 · Mac의 Live Activities](https://developer.apple.com/videos/play/tech-talks/111467/?time=54) | 실행 중인 작업의 상태가 Mac의 메뉴 막대 또는 지원 기기의 Dynamic Island에 나타나는 예시 |
+| [2:51 · 활동 화면 구성](https://developer.apple.com/videos/play/tech-talks/111467/?time=171) | WidgetKit이 같은 활동의 compact·minimal·expanded 화면을 구성하는 방식 |
+| [5:38 · 액션 추가](https://developer.apple.com/videos/play/tech-talks/111467/?time=338) | 사용자가 활동의 버튼을 눌러 App Intent를 실행하는 흐름 |
+
+Apple이 문서화한 입력은 활동의 버튼·토글과 앱으로 연결되는 링크다. 확인한 자료에는 활동이 없는 시스템 아일랜드에서 포인터 진입을 앱에 알리거나 Finder 파일을 전달하는 API가 없다. 앱에서 hover를 먼저 감지해 활동을 새로 요청해도 표시 위치와 시점은 시스템이 결정하고, 사용자가 닫은 활동이 다시 나타날 수 있다. 포인터 추적과 파일 수신에는 앱 소유 뷰를 사용하고, 활동은 작업 상태가 바뀔 때 갱신한다. [WidgetKit 상호작용](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities) · [ActivityKit 수명](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)
+
+## 11월 23일 SDK 및 빌드 기록
 
 2026년 11월 23일 확인 환경은 macOS 27.2.1(26B8132)이다. Xcode 27.2(27B52)의 macOS SDK 27.2(26B118)는 ActivityKit과 WidgetKit 모듈을 포함하지만 `ActivityAttributes`, `Activity.request`, `ActivityConfiguration`, `DynamicIsland`, `LiveActivityIntent`에 `@available(macOS, unavailable)`이 붙어 있다.
 
@@ -15,7 +27,9 @@ Xcode 27.3 beta 2(27C5035i)의 macOS SDK 27.3(26C5047b)은 이 심볼들을 `@av
 
 두 Live Activity intent의 `perform()`은 호스트 프로세스에서 실행된다. 호스트가 시작 시 등록하는 `@MainActor` dispatcher로 요청을 전달하므로 위젯과 파일·저장소를 공유할 필요가 없다. [LiveActivityIntent](https://developer.apple.com/documentation/appintents/liveactivityintent.md) · [WidgetKit 상호작용](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities.md) · [NSSupportsLiveActivities](https://developer.apple.com/documentation/bundleresources/information-property-list/nssupportsliveactivities.md)
 
-## 호스트 연결
+## 11월 23일 호스트 연결 기록
+
+다음 항목의 ‘목록 열기’와 ‘목록 창을 연 뒤 공유’는 변경 전 동작이다. 11월 24일 설계에서 일반 창은 설정 전용이며, 노치 드롭은 시스템 수신자 선택으로 바로 이어진다.
 
 - 저장된 세션을 불러온 뒤와 상태 변경 시 `await NativeActivityBridge.sync(sessionID: session.id, revision: session.revision, fileCount: session.activityFileCount, phase: session.phase.rawValue)`를 호출한다. `activityFileCount`는 사용자가 활동을 숨긴 경우 0이다. Apple은 일반 앱 코드에서 첫 활동 생성을 전면 상태에서 요청하도록 안내한다. 백그라운드 입력으로 시작 요청이 실패하면 앱이 전면으로 돌아온 뒤 동일 스냅샷을 다시 동기화할 수 있다. [ActivityKit 활동 표시](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities.md)
 - 외부 URL은 현재 세션의 목록을 여는 `dynamiccontinent://session/<UUID>?action=open&revision=<Int>`만 허용한다. 기본 링크와 목록 링크는 `widgetURL`과 `Link`를 사용한다. [Live Activity 딥링크](https://developer.apple.com/documentation/activitykit/launching-your-app-from-a-live-activity.md)
@@ -24,7 +38,7 @@ Xcode 27.3 beta 2(27C5035i)의 macOS SDK 27.3(26C5047b)은 이 심볼들을 `@av
 - 앱이 종료된 상태에서 버튼을 누르면 dispatcher가 호스트 초기화 완료를 최대 8초 기다린다. 취소되거나 시간이 지나면 요청을 폐기하고 오류를 반환한다. 초기화가 끝나면 최신 세션을 확인한 뒤 처리한다. 공유 요청은 호스트가 전송 시도를 저장할 때 수락되며, 실제 공유 결과는 시스템 서비스 콜백을 따른다.
 - `sync` 이후 `NativeActivityBridge.status`를 읽으면 호스트에 상태를 안내할 수 있다. `.notAuthorized`는 시스템 Live Activities 설정을, `.startFailed`는 시작 요청 실패를 나타낸다. 실패의 기술 정보는 `LiveActivity` 로그 카테고리에 비공개로 기록된다. `.dismissedOrEnded`는 전에 등록한 활동이 더 이상 활성 상태에 없음을, `.registered`는 ActivityKit에 등록되었음을 나타낸다. 화면에 나타날지는 시스템이 결정한다. 상태는 가장 최근 동기화 결과를 반영한다. [ActivityAuthorizationInfo](https://developer.apple.com/documentation/activitykit/activityauthorizationinfo) · [WidgetKit 전략](https://developer.apple.com/documentation/widgetkit/developing-a-widgetkit-strategy)
 
-## 수명 및 데이터
+## 11월 23일 수명 및 데이터 처리
 
 - ActivityKit payload는 무작위 세션 UUID, revision, 파일 수, 고정된 상태 열거형을 포함한다. 호스트의 낯선 상태 문자열은 `unknown`으로 매핑한다.
 - 동기화를 직렬화한다. 현재 세션의 active·stale 활동을 복구하고, 일치하는 활동이 여럿이면 가장 높은 revision을 남긴다. 이미 처리한 동기화나 ActivityKit 상태보다 오래된 revision은 무시한다. 파일이 0개면 활동을 즉시 종료한다.
@@ -32,7 +46,7 @@ Xcode 27.3 beta 2(27C5035i)의 macOS SDK 27.3(26C5047b)은 이 심볼들을 `@av
 - 마지막으로 표시를 요청한 세션 UUID를 호스트의 `UserDefaults`에 저장한다. 같은 세션의 활동이 사라진 뒤에는 일반 갱신이나 재실행으로 다시 만들지 않는다. 호스트가 명시적으로 0을 전달해 활동을 끝내면 표시 기록을 지우므로 다음번 빈 목록 채우기와 호스트의 명시적 다시 표시가 가능하다. [Apple 활동 수명 상태](https://developer.apple.com/documentation/activitykit/activitystate)
 - 준비 중이거나 시스템 공유 UI를 기다리는 상태에는 10분의 stale 시간을 둔다. 위젯은 오래된 표시를 상태 확인으로 전환하고, 호스트는 동일 세션·revision의 ActivityKit 상태와 기한을 확인한다. 공유 결과는 호스트의 서비스 콜백을 반영한다.
 
-## 검증 범위
+## 11월 23일 검증 범위
 
 - macOS 27.2 SDK에서 `./scripts/build.sh host`가 성공했고, 조건부 컴파일을 끈 브리지와 공유 소스가 Swift 6 엄격 검사로 통과했다. `./scripts/build.sh native`는 27.2 SDK를 거부했다.
 - macOS 27.3 SDK에서 공유·위젯 소스의 Swift 6 엄격 타입 검사와 별도 DerivedData의 `CONFIGURATION=Release ./scripts/build.sh native`가 통과했다. 호스트와 임베드된 `.appex` 모두 `ShareNativeSessionIntent`와 `CloseNativeSessionIntent`의 메타데이터를 포함했다. 메타데이터는 각각 전면과 백그라운드 모드를 기록했다. 확장의 `com.apple.widgetkit-extension` 선언과 호스트의 `NSSupportsLiveActivities` 값을 검사했고, 앱과 확장의 ad hoc 서명은 `codesign --verify --deep --strict`를 통과했다.

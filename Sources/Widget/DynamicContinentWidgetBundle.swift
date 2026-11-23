@@ -108,7 +108,7 @@ private struct SessionPresentation {
                     Text(title)
                 }
             }
-            Link("목록 열기", destination: openURL)
+            Link("보관함 열기", destination: openURL)
             Button(intent: CloseNativeSessionIntent(sessionID: sessionID, revision: state.revision)) {
                 Text("활동 닫기")
             }

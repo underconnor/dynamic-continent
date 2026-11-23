@@ -5,19 +5,32 @@ import Observation
 @MainActor
 @Observable
 final class HostSessionModel {
+    static let nativeActivityPreferenceKey = "nativeActivityEnabled"
+
     private(set) var session: ShareSession?
     private(set) var feedback: String?
     private(set) var storageError: String?
     private(set) var nativeStatus = NativeActivityBridge.status
     private(set) var canPurgePreviousStages = false
+    private(set) var nativeActivityEnabled = UserDefaults.standard.bool(forKey: HostSessionModel.nativeActivityPreferenceKey)
+    var onDropFeedback: ((String) -> Void)? {
+        didSet {
+            guard hasInterruptedDrop, let onDropFeedback else { return }
+            hasInterruptedDrop = false
+            onDropFeedback("이전 AirDrop 결과를 확인할 수 없습니다.")
+        }
+    }
+
     private let store: SessionStore?
     private let airDrop = SystemAirDrop()
-    private var pendingActivity: [ShareSession] = []
+    private var isSharing = false
+    private var hasInterruptedDrop = false
+    private var needsActivitySync = false
     private var syncingActivity = false
 
     var canShare: Bool {
         guard let session else { return false }
-        return session.attempt == nil && !session.files.isEmpty
+        return !isSharing && !session.files.isEmpty
     }
 
     init() {
@@ -33,7 +46,14 @@ final class HostSessionModel {
         }
         airDrop.willShare = { [weak self] id in self?.willShare(id) }
         airDrop.finish = { [weak self] id, outcome in self?.finish(id, outcome: outcome) ?? false }
+        hasInterruptedDrop = store?.recoveredInterruptedDrop == true
         refresh()
+        scheduleActivitySync()
+    }
+
+    func updateActivityPreference() {
+        nativeActivityEnabled = UserDefaults.standard.bool(forKey: Self.nativeActivityPreferenceKey)
+        scheduleActivitySync()
     }
 
     @discardableResult
@@ -87,16 +107,57 @@ final class HostSessionModel {
         }
         guard let attempt else { return }
         let vault = store.vault
-        Task { [weak self, weak window] in
+        prepare(attempt.id, from: window) { try vault.stage(attempt) }
+    }
+
+    /// Call inside the drop handler so the Finder URLs' temporary access is still available.
+    @discardableResult
+    func shareDroppedFiles(_ urls: [URL], from _: NSWindow) -> String? {
+        guard let store else { return storageError ?? "AirDrop을 시작할 수 없습니다." }
+        do {
+            let drop = try store.beginDrop(urls)
+            refresh()
+            let vault = store.vault
+            // The drop target is ordered out before sharing. Let AppKit place its own window.
+            prepare(drop.id, from: nil) { try vault.stage(drop) }
+            return nil
+        } catch let error as DroppedShareError {
+            return error.errorDescription
+        } catch let error as FileVaultError {
+            return dropFileError(error)
+        } catch {
+            return "AirDrop 시도를 저장하지 못했습니다. 저장 공간과 접근 권한을 확인하세요."
+        }
+    }
+
+    private func prepare(
+        _ id: UUID, from window: NSWindow?,
+        stage: @escaping @Sendable () throws -> StagedBatch
+    ) {
+        Task { [weak self] in
+            guard let self else { return }
+            let isDrop = store?.droppedAttemptID == id
+            if isDrop { onDropFeedback?("AirDrop에 보낼 파일을 준비하는 중…") }
             do {
-                let batch = try await Task.detached(priority: .userInitiated) { try vault.stage(attempt) }.value
-                self?.present(batch, from: window)
+                let batch = try await Task.detached(priority: .userInitiated, operation: stage).value
+                present(batch, from: window)
             } catch {
-                self?.preparationFailed(
-                    attempt.id, message: (error as? FileVaultError)?.errorDescription
-                        ?? "AirDrop에 사용할 파일을 준비할 수 없습니다."
-                )
+                let message: String
+                if isDrop, let error = error as? FileVaultError {
+                    message = dropFileError(error)
+                } else {
+                    message = (error as? FileVaultError)?.errorDescription ?? "AirDrop에 사용할 파일을 준비할 수 없습니다."
+                }
+                preparationFailed(id, message: message)
             }
+        }
+    }
+
+    private func dropFileError(_ error: FileVaultError) -> String {
+        switch error {
+        case .unavailable: "일부 파일을 열 수 없습니다. 위치와 접근 권한을 확인한 뒤 전체 파일을 다시 드롭하세요."
+        case .replacedFile: "드롭한 파일이 다른 파일로 교체되었습니다. 전체 파일을 다시 드롭하세요."
+        default: error.localizedDescription
         }
     }
 
@@ -109,7 +170,11 @@ final class HostSessionModel {
         do {
             guard try store.markPresenting(batch) else { return }
             refresh()
-            airDrop.present(service, batch: batch, sourceWindow: window)
+            let isDrop = store.droppedAttemptID == batch.attemptID
+            if isDrop { onDropFeedback?("시스템 AirDrop에서 계속하세요.") }
+            let sourceWindow = window.flatMap { $0.isVisible ? $0 : nil }
+            if sourceWindow == nil { NSApplication.shared.activate() }
+            airDrop.present(service, batch: batch, sourceWindow: sourceWindow)
         } catch {
             preparationFailed(batch.attemptID, message: "공유 상태를 저장할 수 없습니다. AirDrop을 열지 못했습니다.")
         }
@@ -117,53 +182,84 @@ final class HostSessionModel {
 
     private func preparationFailed(_ id: UUID, message: String) {
         guard let store else { return }
-        withStore {
-            if try store.preparationFailed(id) { feedback = message }
+        let isDrop = store.droppedAttemptID == id
+        var rejected = false
+        withStore(isDrop: isDrop) { rejected = try store.preparationFailed(id) }
+        if rejected {
+            if isDrop {
+                onDropFeedback?(message)
+            } else {
+                feedback = message
+            }
         }
     }
 
     private func willShare(_ id: UUID) {
         guard let store else { return }
-        withStore { try store.markWillShare(id) }
+        withStore(isDrop: store.droppedAttemptID == id) { try store.markWillShare(id) }
     }
 
     private func finish(_ id: UUID, outcome: ShareOutcome) -> Bool {
         guard let store else { return false }
+        let isDrop = store.droppedAttemptID == id
         var accepted = false
-        withStore { accepted = try store.finish(id, as: outcome) }
+        withStore(isDrop: isDrop) { accepted = try store.finish(id, as: outcome) }
+        if accepted, isDrop {
+            let message = switch outcome {
+            case .completed: "AirDrop이 공유를 완료했습니다."
+            case .cancelled: "AirDrop이 취소되었습니다."
+            case .failed: "AirDrop을 완료할 수 없습니다. 다시 드롭해 시도하세요."
+            case .serviceEnded: "AirDrop이 닫혔습니다. 수신 결과는 확인할 수 없습니다."
+            case .unknown: "AirDrop 결과를 확인할 수 없습니다."
+            }
+            onDropFeedback?(message)
+        }
         return accepted
     }
 
     @discardableResult
-    private func withStore(_ change: () throws -> Void) -> Bool {
+    private func withStore(isDrop: Bool = false, _ change: () throws -> Void) -> Bool {
         do {
             try change()
             refresh()
             return true
         } catch {
-            feedback = "공유 세션을 저장할 수 없습니다. 저장 공간과 접근 권한을 확인하세요."
+            let message = "공유 세션을 저장할 수 없습니다. 저장 공간과 접근 권한을 확인하세요."
+            if isDrop {
+                onDropFeedback?(message)
+            } else {
+                feedback = message
+            }
             return false
         }
     }
 
     private func refresh() {
         canPurgePreviousStages = store?.canPurgePreviousStages == true
+        isSharing = store?.isSharing == true
         guard let latest = store?.session, session != latest else { return }
         session = latest
-        pendingActivity.append(latest)
+        scheduleActivitySync()
+    }
+
+    private func scheduleActivitySync() {
+        needsActivitySync = true
         guard !syncingActivity else { return }
         syncingActivity = true
         Task { [weak self] in await self?.syncActivity() }
     }
 
     private func syncActivity() async {
-        while !pendingActivity.isEmpty {
-            let snapshot = pendingActivity.removeFirst()
+        while needsActivitySync {
+            needsActivitySync = false
+            let snapshot = session
+            let enabled = nativeActivityEnabled
             await NativeActivityBridge.sync(
-                sessionID: snapshot.id, revision: snapshot.revision,
-                fileCount: snapshot.activityFileCount, phase: snapshot.phase.rawValue
+                sessionID: snapshot?.id ?? UUID(), revision: snapshot?.revision ?? 0,
+                fileCount: enabled ? (snapshot?.activityFileCount ?? 0) : 0,
+                phase: snapshot?.phase.rawValue ?? SharePhase.collecting.rawValue
             )
-            nativeStatus = NativeActivityBridge.status
+            if !needsActivitySync { nativeStatus = NativeActivityBridge.status }
         }
         syncingActivity = false
     }

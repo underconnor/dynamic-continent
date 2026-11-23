@@ -1,6 +1,8 @@
 # Dynamic Continent QA
 
-## 확인된 결과
+현재 노치 앱의 Finder 직접 드롭, 시스템 수신자 선택창, 보관함과 타이머 결과는 [노치 실기 QA](notch-qa.md)에서 확인할 수 있다.
+
+## 11월 23일 목록창 버전의 검증 결과
 
 2026-11-23, MacBook Pro `Mac17,12` (Apple M5 Pro, 내장 PROLED XDR), macOS `27.2.1 (26B8132)`, Xcode `27.2 (27B52)`, arm64, macOS SDK `27.2`.
 

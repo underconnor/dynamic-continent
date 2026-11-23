@@ -6,6 +6,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9AE7B92D96DA4F85830BEA0B /* AppIcon.icon in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 7B1FD037BA9644448B9F89A1 /* AppIcon.icon */;
+		};
+		DADC10DFEDBE46D5B066B3C3 /* AppIcon.icon in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 7B1FD037BA9644448B9F89A1 /* AppIcon.icon */;
+		};
 		AAD25DC23D32270A4EE66A00 /* DynamicContinent link core */ = {
 			isa = PBXBuildFile;
 			productRef = A2B58A1BD71DCDD19832D7B6;
@@ -50,6 +58,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7B1FD037BA9644448B9F89A1 /* AppIcon.icon */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.iconcomposer.icon;
+			name = AppIcon.icon;
+			path = Resources/AppIcon.icon;
+			sourceTree = "<group>";
+		};
 		E50D3C70718ED3039AA915D2 /* Host-Info.plist */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.xml;
@@ -181,6 +196,7 @@
 				899E5920EF1372292F1F4F69,
 				DF15305CC141D8294713EBA4,
 				DFBA7AADE0868074C2861C98,
+				7B1FD037BA9644448B9F89A1 /* AppIcon.icon */,
 				FBDC4F23F93125BBEEAE800C,
 			);
 			sourceTree = "<group>";
@@ -194,6 +210,7 @@
 			buildPhases = (
 				856B1CF65338F1EDB13918AB,
 				883FC947493B9AF05A327AF2,
+				88B2B5389810484AAFC0FFBD /* DynamicContinent resources */,
 			);
 			buildRules = ();
 			dependencies = ();
@@ -217,6 +234,7 @@
 			buildPhases = (
 				6D439B355AA181C53F11CC6D,
 				466DD9B43A2DEC207F5B16B4,
+				B322209A8665498EA85AF227 /* DynamicContinentNative resources */,
 				83BA866110DA1B5902155457,
 			);
 			buildRules = ();
@@ -289,6 +307,25 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		88B2B5389810484AAFC0FFBD /* DynamicContinent resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9AE7B92D96DA4F85830BEA0B /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B322209A8665498EA85AF227 /* DynamicContinentNative resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DADC10DFEDBE46D5B066B3C3 /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		856B1CF65338F1EDB13918AB /* DynamicContinent src */ = {
@@ -364,6 +401,7 @@
 				PRODUCT_MODULE_NAME = DynamicContinent;
 				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
 				INFOPLIST_FILE = Config/Host-Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
 				CODE_SIGN_IDENTITY = -;
 				CODE_SIGN_STYLE = Manual;
@@ -380,6 +418,7 @@
 				PRODUCT_MODULE_NAME = DynamicContinent;
 				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
 				INFOPLIST_FILE = Config/Host-Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
 				CODE_SIGN_IDENTITY = -;
 				CODE_SIGN_STYLE = Manual;
@@ -398,6 +437,7 @@
 				PRODUCT_MODULE_NAME = DynamicContinent;
 				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
 				INFOPLIST_FILE = Config/Host-Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
 				CODE_SIGN_IDENTITY = -;
 				CODE_SIGN_STYLE = Manual;
@@ -418,6 +458,7 @@
 				PRODUCT_MODULE_NAME = DynamicContinent;
 				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
 				INFOPLIST_FILE = Config/Host-Info.plist;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
 				CODE_SIGN_IDENTITY = -;
 				CODE_SIGN_STYLE = Manual;
