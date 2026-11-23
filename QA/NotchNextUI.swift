@@ -11,6 +11,7 @@ private enum NotchNextUI {
     private static let testID = personalID + ".QA.NotchMotion"
     private static let backID = personalID + ".QA.NotchBackdrop"
     private static let settingsTitle = "Dynamic Continent 설정"
+    private static let focusFixtureTitle = "Notch QA focus fixture"
     private static let panes: Set<String> = ["일반", "노치 선반", "통합", "파일"]
     private static let controls: Set<String> = [
         "선반 열기", "설정", "설정…", "Codex 사용량", "파일 보관함", "도구",
@@ -158,6 +159,17 @@ private enum NotchNextUI {
             event.post(tap: .cghidEventTap)
             if type == .leftMouseDown { Thread.sleep(forTimeInterval: 0.025) }
         }
+    }
+
+    private static func focusFixture(_ path: String) throws -> (NSRunningApplication, AXUIElement) {
+        let fixture = try match(path, id: backID)
+        let root = AXUIElementCreateApplication(fixture.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 2)
+        let windows = (attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []).filter {
+            labels($0).contains(focusFixtureTitle)
+        }
+        guard windows.count == 1, let window = windows.first else { throw Failure.match }
+        return (fixture, window)
     }
 
     private static func describeFocus(
@@ -420,7 +432,22 @@ private enum NotchNextUI {
                 switch NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
                 case "com.apple.finder": print("front=finder")
                 case testID: print("front=qa_host")
+                case backID: print("front=qa_fixture")
                 default: print("front=other")
+                }
+            case ("fixture-activate", 3), ("fixture-toggle-fullscreen", 3), ("fixture-fullscreen-state", 3):
+                let (fixture, window) = try focusFixture(args[2])
+                if args[1] == "fixture-fullscreen-state" {
+                    guard let fullscreen = attr(window, "AXFullScreen") as? NSNumber else { throw Failure.match }
+                    print("qa_fixture_fullscreen=\(fullscreen.boolValue)")
+                } else {
+                    let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                    guard front == "com.apple.finder" || front == testID || front == backID else { throw Failure.focus }
+                    let label = args[1] == "fixture-activate" ? "합성 전면 확인" : "합성 전체 화면 전환"
+                    let controls = nodes(window).filter { labels($0).contains(label) }
+                    guard controls.count == 1, let control = controls.first else { throw Failure.match }
+                    try click(control, owner: fixture.processIdentifier)
+                    print("qa_fixture_input=mouse")
                 }
             case ("inspect", 2):
                 print("qa_window_count=\(windows.count) qa_settings_count=\(settings.count)")
@@ -461,6 +488,13 @@ private enum NotchNextUI {
                 let matches = contents.filter { labels($0).contains(args[2]) && pressable($0) }
                 guard matches.count == 1, let control = matches.first else { throw Failure.match }
                 try press(control)
+            case ("click-prompter", 3):
+                guard ["프롬프터", "프롬프터 열기", "읽기 시작", "대본 편집", "프롬프터 닫기", "일시 정지"].contains(args[2])
+                else { throw Failure.arguments }
+                let matches = contents.filter { labels($0).contains(args[2]) && pressable($0) }
+                guard matches.count == 1, let control = matches.first else { throw Failure.match }
+                try click(control, owner: pid)
+                print("qa_prompter_input=mouse")
             case ("click-shelf-tab", 3):
                 guard ["파일 보관함", "도구"].contains(args[2]) else { throw Failure.arguments }
                 let matches = contents.filter { labels($0).contains(args[2]) && pressable($0) }

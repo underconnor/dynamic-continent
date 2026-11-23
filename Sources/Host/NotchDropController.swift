@@ -36,6 +36,8 @@ final class NotchDropController {
     private var isShelfClosing = false
     private var shelfPopover: NSPopover?
     private var cameraPopoverAnchor: NotchPanel?
+    private var prompterReading = false
+    private var prompterEditingWindowBehavior: NSWindow.CollectionBehavior?
     private var popoverCloseObservation: (any NSObjectProtocol)?
     private var feedback: String?
     private var deferredFeedback: (message: String, page: NotchShelfPage?)?
@@ -111,13 +113,13 @@ final class NotchDropController {
             monitors.append(monitor)
         }
 
-        observe(NSApplication.didChangeScreenParametersNotification, in: .default) { $0.resetPosition() }
+        observe(NSApplication.didChangeScreenParametersNotification, in: .default) { $0.resetPosition(keepingReader: true) }
         observe(NSApplication.didBecomeActiveNotification, in: .default) { $0.focusKeyboardShelf() }
         observe(NSApplication.didResignActiveNotification, in: .default) {
             if $0.keyboardSession && $0.shelfPopover == nil { $0.hideShelf() }
         }
         let workspace = NSWorkspace.shared.notificationCenter
-        observe(NSWorkspace.activeSpaceDidChangeNotification, in: workspace) { $0.resetPosition() }
+        observe(NSWorkspace.activeSpaceDidChangeNotification, in: workspace) { $0.resetPosition(keepingReader: true) }
         observe(NSWorkspace.screensDidSleepNotification, in: workspace) { $0.setAvailable(\.screensAwake, false) }
         observe(NSWorkspace.screensDidWakeNotification, in: workspace) { $0.setAvailable(\.screensAwake, true) }
         observe(NSWorkspace.willSleepNotification, in: workspace) { $0.setAvailable(\.systemAwake, false) }
@@ -132,7 +134,9 @@ final class NotchDropController {
     }
 
     func refresh() {
-        geometry = NotchDropGeometry.current()
+        let nextGeometry = NotchDropGeometry.current()
+        if prompterReading && !canKeepReadingPrompter(on: nextGeometry) { hideShelf() }
+        geometry = nextGeometry
         hoverPlacement = .current()
         updateHoverSampling()
         guard available, geometry != nil else {
@@ -227,6 +231,27 @@ final class NotchDropController {
         }
         if !popover.isShown { clearShelfPopover() }
         return popover.isShown
+    }
+
+    func setPrompterReading(_ reading: Bool, for popover: NSPopover) {
+        guard shelfPopover === popover, reading != prompterReading else { return }
+        prompterReading = reading
+        let window = popover.contentViewController?.view.window
+        if reading {
+            keyboardSession = false
+            focusBeforePopover = nil
+            applicationBeforeKeyboardShelf = nil
+            if let window {
+                prompterEditingWindowBehavior = window.collectionBehavior
+                var behavior = window.collectionBehavior
+                behavior.subtract([.moveToActiveSpace, .fullScreenPrimary, .fullScreenNone])
+                behavior.formUnion([.canJoinAllSpaces, .fullScreenAuxiliary])
+                window.collectionBehavior = behavior
+            }
+        } else if let behavior = prompterEditingWindowBehavior {
+            window?.collectionBehavior = behavior
+            prompterEditingWindowBehavior = nil
+        }
     }
 
     private func shelfPopoverDidClose() {
@@ -407,7 +432,14 @@ final class NotchDropController {
             hideDropPanel()
             return
         }
-        if shelfPanel.isVisible || shelfPopover != nil { hideShelfPreservingFeedback() }
+        let mouse = NSEvent.mouseLocation
+        let nearNotch = geometry.approachFrame.contains(mouse)
+        if prompterReading {
+            guard nearNotch else {
+                hideDropPanel()
+                return
+            }
+        } else if shelfPanel.isVisible || shelfPopover != nil { hideShelfPreservingFeedback() }
         dropView.setGuideWidth(geometry.topGuideWidth)
         dropView.configure(stores: NSEvent.modifierFlags.contains(.option))
         dropView.updateFileSummary(from: dragPasteboard)
@@ -415,12 +447,11 @@ final class NotchDropController {
             dropPanel.setFrame(geometry.dropFrame, display: true)
             dropView.layoutSubtreeIfNeeded()
         }
-        let mouse = NSEvent.mouseLocation
         let pickers = pickerFrames.filter { $0.intersects(geometry.dropFrame) }
         dropView.setPickerOcclusions(pickers)
         dropPanel.ignoresMouseEvents = pickers.contains { $0.contains(mouse) }
         dropView.setDestinationActive(true)
-        dropView.setGuideVisible(geometry.approachFrame.contains(mouse))
+        dropView.setGuideVisible(nearNotch && (!prompterReading || geometry.dropFrame.contains(mouse)))
         // Keep the registered destination ordered throughout the file drag.
         // Approaching or leaving the notch changes only the contents.
         if !dropPanel.isVisible {
@@ -459,6 +490,7 @@ final class NotchDropController {
         guard available, dropEnabled, dropPanel.isVisible else { return false }
         // Clear the destination before handing off so a second callback cannot resubmit.
         finishPress(allowDrop: false)
+        if prompterReading { hideShelfPreservingFeedback() }
         let error = store ? onStore(urls) : onDrop(urls, window)
         if let error {
             showFeedback(error)
@@ -556,6 +588,7 @@ final class NotchDropController {
     private func clearShelfPopover() {
         if let popoverCloseObservation { NotificationCenter.default.removeObserver(popoverCloseObservation) }
         popoverCloseObservation = nil
+        if let shelfPopover { setPrompterReading(false, for: shelfPopover) }
         shelfPopover = nil
         focusBeforePopover = nil
         cameraPopoverAnchor?.orderOut(nil)
@@ -603,12 +636,26 @@ final class NotchDropController {
         observations.append((center, token))
     }
 
-    private func resetPosition() {
-        cancelInteraction()
+    private func resetPosition(keepingReader: Bool = false) {
+        let nextGeometry = NotchDropGeometry.current()
         systemPriority = ShelfSystemPriority()
         ignoreTriggerUntilExit = false
-        geometry = NotchDropGeometry.current()
+        if keepingReader && canKeepReadingPrompter(on: nextGeometry) {
+            finishPress(allowDrop: false)
+        } else {
+            cancelInteraction()
+        }
+        geometry = nextGeometry
         updateHoverSampling()
+    }
+
+    private func canKeepReadingPrompter(on next: NotchDropGeometry?) -> Bool {
+        guard prompterReading, available, let next, next.displayID == geometry?.displayID,
+              let anchor = cameraPopoverAnchor, anchor.frame == next.cameraPopoverAnchorFrame,
+              let popover = shelfPopover, next.cameraPopoverFits(popover.contentSize) else { return false }
+        if let window = popover.contentViewController?.view.window, window.isVisible,
+           !next.containsCameraPopover(window.frame) { return false }
+        return !shelfMustYield(next, recheck: true)
     }
 
     private func setAvailable(_ key: WritableKeyPath<ShelfSessionAvailability, Bool>, _ value: Bool) {

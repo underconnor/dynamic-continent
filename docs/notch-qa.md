@@ -1,6 +1,8 @@
 # 노치 드롭 실기 QA
 
-macOS 27.2.1에 설치한 Apple Development 서명 호스트의 실행 파일은 `8c40513cd531b5c1`로 시작한다. 설치 경로에서 실행했을 때 일반 창과 AirDrop 창은 각각 0개였다. 메뉴에서 선반을 연 뒤 공식 Codex App Server가 반환한 단독 주간 잔여량과 실제 선반의 접근성 값이 모두 34%였고, Esc로 닫은 뒤 일반 창은 0개였다. 27.3 네이티브 빌드 `6ae68815e208290d`는 WidgetKit 확장과 코드 서명을 검사했다.
+개인용 설치 경로의 Apple Development 서명 호스트는 `45cf3f1c5a90440b`이고 27.3 확장 포함 빌드는 `124bdd2a4f57f1d2`다. 두 빌드의 서명과 샌드박스 구성을 확인했다.
+
+앞선 실기 대상 `8c40513cd531b5c1`를 macOS 27.2.1 설치 경로에서 실행했을 때 일반 창과 AirDrop 창은 각각 0개였다. 메뉴에서 선반을 연 뒤 공식 Codex App Server가 반환한 단독 주간 잔여량과 실제 선반의 접근성 값이 모두 34%였고, Esc로 닫은 뒤 일반 창은 0개였다. 27.3 네이티브 빌드 `6ae68815e208290d`는 WidgetKit 확장과 코드 서명을 검사했다.
 
 [실제 호버 영상](media/shelf-v3-hover.mp4) · [Finder가 전면일 때 프롬프터 읽기](media/shelf-v3-reading.mp4) · [동작별 실기 결과](#2026-11-24-선반설정-통합본-실기) · [프롬프터 포커스 검증](#프롬프터-읽기-모드와-finder-전환)
 
@@ -204,3 +206,9 @@ macOS 27.2.1에서 Apple Development 서명 Release `8c40513cd531b5c130f89b0bb09
 `build/next-qa/current/r4-final/`에 1× 녹화 네 개, 읽기 모드 캡처, 입력·전면 앱·프레임 트레이스, 요약과 해시를 보존했다. 영상은 필터링된 격리 앱 창과 중립 배경을 담았다. 입력 로그는 `QA/NotchNextUI.swift`의 `fixture-escape-race`, 프레임은 `QA/NotchMotionCapture.swift`의 트레이스, 요약은 `QA/check-escape-race.py`로 얻었다.
 
 2026-11-24 03:35:01 KST에 격리 호스트, 배경 앱, 합성 Finder 창이 모두 0개였다.
+
+### R5 프롬프터 전면 앱 전환 준비
+
+2026-11-24 06:53 KST 현재 macOS GUI 세션이 잠겨 실기 판정을 보류했다. 서명 Release `45cf3f1c5a90440ba09589996a2a898098ab1a96111f9d3743358ef85c96ff33`와 격리 사본의 Mach-O UUID와 코드 섹션 출력 SHA-256이 일치했다. 준비 후 격리 호스트, 배경 앱, 합성 Finder 창은 모두 0개였다. 사전 확인 로그는 `build/next-qa/current/r5-final/preflight.txt`에 있다.
+
+준비한 합성 하네스는 선반 옆 이탈, Finder 드래그를 Escape로 취소하는 경로, 클릭으로 전면에 올릴 수 있는 합성 창과 그 창의 전체 화면 전환을 지원한다. 메뉴에서 연 프롬프터 종료 후 선반 닫힘, 대본 재편집 후 직전 합성 앱 복귀, 원거리 드래그 중 읽기 유지, 시스템 AirDrop 선택창 취소 후 전면 앱은 미실행이다.

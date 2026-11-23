@@ -71,10 +71,12 @@ private enum NotchHoverDrive {
             ]
         case "away":
             steps = [Step("away", 0, 410, 0)]
+        case "near-side":
+            steps = [Step("near_side", 205, 94, 0)]
         case "enter":
             steps = [Step("under_band", 0, trigger, 0)]
         default:
-            fputs("Usage: notch-hover-drive QA_HOST timing|upper-boundary|away|enter\n", stderr)
+            fputs("Usage: notch-hover-drive QA_HOST timing|upper-boundary|away|near-side|enter\n", stderr)
             exit(2)
         }
 

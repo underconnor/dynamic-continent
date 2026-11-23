@@ -26,6 +26,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var usageTick: Timer?
     private var toolPopover: NSPopover?
     private var returnToApplication: NSRunningApplication?
+    private var readingAppObservation: AnyCancellable?
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
@@ -297,10 +298,14 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             presentTool(closeToCamera: true) { popover in
                 ShelfPrompter(readingChanged: { [weak self, weak popover] reading in
                     guard let self, let popover, self.toolPopover === popover else { return }
+                    self.notch.setPrompterReading(reading, for: popover)
                     popover.behavior = reading ? .applicationDefined : .transient
                     if reading {
-                        self.returnToApplication?.activate()
+                        self.observeReadingApplication(for: popover)
+                        if let app = self.returnToApplication, !app.isTerminated { app.activate() }
                     } else {
+                        self.rememberReadingApplication(NSWorkspace.shared.frontmostApplication)
+                        self.readingAppObservation = nil
                         NSApp.activate()
                         popover.contentViewController?.view.window?.makeKey()
                     }
@@ -393,10 +398,27 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         presentTool(closeToCamera: closeToCamera) { _ in content }
     }
 
+    private func rememberReadingApplication(_ app: NSRunningApplication?) {
+        guard let app, app.processIdentifier != NSRunningApplication.current.processIdentifier,
+              !app.isTerminated else { return }
+        returnToApplication = app
+    }
+
+    private func observeReadingApplication(for popover: NSPopover) {
+        readingAppObservation = NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak popover] event in
+                guard let self, let popover, self.toolPopover === popover else { return }
+                self.rememberReadingApplication(event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+            }
+    }
+
     private func presentTool<Content: View>(closeToCamera: Bool, content: (NSPopover) -> Content) {
         let activeApp = NSWorkspace.shared.frontmostApplication
         let priorApp = activeApp?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             ? (returnToApplication ?? notch.applicationBeforeKeyboardShelf) : activeApp
+        readingAppObservation = nil
         returnToApplication = nil
         toolPopover?.close()
         let popover = NSPopover()
@@ -421,6 +443,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     func popoverDidClose(_ notification: Notification) {
         guard let popover = notification.object as? NSPopover, popover === toolPopover else { return }
         let priorApp = returnToApplication
+        readingAppObservation = nil
         returnToApplication = nil
         toolPopover = nil
         popover.contentViewController = nil

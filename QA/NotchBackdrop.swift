@@ -8,6 +8,40 @@ private final class BackdropPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
+@MainActor
+private final class FocusFixture {
+    let window: NSWindow
+
+    init(screen: NSScreen) {
+        let bounds = screen.visibleFrame
+        let frame = NSRect(x: bounds.maxX - 414, y: bounds.midY - 100, width: 374, height: 200)
+        window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = "Notch QA focus fixture"
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.isReleasedWhenClosed = false
+        let view = NSView()
+        let heading = NSTextField(labelWithString: "합성 발표 창")
+        heading.font = .systemFont(ofSize: 22, weight: .semibold)
+        let status = NSTextField(labelWithString: "합성 전면 확인")
+        status.setAccessibilityLabel("합성 전면 확인")
+        let switchSpace = NSButton(title: "합성 전체 화면 전환", target: self, action: #selector(toggleFullScreen))
+        let stack = NSStackView(views: [heading, status, switchSpace])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+        window.contentView = view
+    }
+
+    @objc private func toggleFullScreen() { window.toggleFullScreen(nil) }
+}
+
 @main
 private enum NotchBackdrop {
     @MainActor
@@ -20,7 +54,9 @@ private enum NotchBackdrop {
             return CGDisplayIsBuiltin(id) != 0
         }) else { exit(2) }
 
-        let arguments = Array(CommandLine.arguments.dropFirst())
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        let focusFixture = arguments.last == "--focus-fixture" ? FocusFixture(screen: screen) : nil
+        if focusFixture != nil { arguments.removeLast() }
         let motion = arguments.first == "--motion"
         var width: CGFloat = 416
         var height: CGFloat = 168
@@ -50,9 +86,10 @@ private enum NotchBackdrop {
         panel.title = "Notch QA neutral backdrop"
         DispatchQueue.main.async {
             panel.orderFrontRegardless()
+            focusFixture?.window.orderFrontRegardless()
             print("notch_backdrop_ready pid=\(ProcessInfo.processInfo.processIdentifier)")
             fflush(stdout)
         }
-        withExtendedLifetime(panel) { app.run() }
+        withExtendedLifetime((panel, focusFixture)) { app.run() }
     }
 }

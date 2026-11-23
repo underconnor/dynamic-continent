@@ -46,6 +46,7 @@ struct NotchDropGeometry {
     let topGuideWidth: CGFloat
     private let shelfTop: CGFloat
     private let visibleFrame: NSRect
+    let displayID: CGDirectDisplayID
     let systemAnchor: CGPoint // Window Server display coordinates, measured from the top left.
     let systemBandHeight: CGFloat
 
@@ -74,7 +75,7 @@ struct NotchDropGeometry {
             topGuideWidth = 54
         }
         let topBand = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
-        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
+        displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
         let display = CGDisplayBounds(displayID)
         systemAnchor = CGPoint(x: display.minX + center - frame.minX, y: display.minY)
         systemBandHeight = topBand
@@ -131,6 +132,10 @@ struct NotchDropGeometry {
         let frameAllowance: CGFloat = 24
         return contentSize.width + frameAllowance <= visibleFrame.width
             && contentSize.height + frameAllowance <= cameraPopoverAnchorFrame.minY - visibleFrame.minY
+    }
+
+    func containsCameraPopover(_ frame: NSRect) -> Bool {
+        visibleFrame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= shelfTop + 1
     }
 
     func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136)) -> NSRect {

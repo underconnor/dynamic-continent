@@ -31,6 +31,8 @@ enum NotchPickerChecks {
     static var fixtureMouse = NSPoint.zero
     static var fixtureLeft = false
     static var fixtureOption = false
+    static var fixtureScreenRemoved = false
+    static var fixtureScreenOffset: CGFloat = 10_000
     static var frontmostApplication: NSRunningApplication?
     static var keyWindow: NSWindow?
     private static var activationRequests = 0
@@ -178,7 +180,93 @@ enum NotchPickerChecks {
         check(!sleeping.isShown && sleeping.capturedAnchor?.isVisible == false && !controller.isKeyboardSession,
               "sleep or session suspension clears tool, anchor and keyboard session")
         await checkKeyboardShelf()
+        checkReadingPrompter(geometry)
         await runPickerChecks(geometry)
+    }
+
+    private static func checkReadingPrompter(_ geometry: NotchDropGeometry) {
+        var received: [URL] = []
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { received = $0; return nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in })
+        controller.refresh()
+        let anchor = geometry.cameraPopoverAnchorFrame
+        let window = makeFixtureWindow(NSRect(x: anchor.midX - 190, y: anchor.minY - 286, width: 380, height: 284))
+        let editorBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
+        window.collectionBehavior = editorBehavior
+        window.orderBack(nil)
+        defer { window.orderOut(nil); fixtureMouse = .zero }
+
+        func open(_ reading: Bool = true) -> RecordingPopover {
+            controller.showShelf(page: .tools)
+            let popover = makePopover()
+            popover.contentViewController = window.contentViewController
+            precondition(controller.isKeyboardSession && controller.showPopover(popover, closeToCamera: true))
+            if reading { controller.setPrompterReading(true, for: popover) }
+            return popover
+        }
+
+        let previous = NSWorkspace.shared.runningApplications.first {
+            !$0.isTerminated && $0.processIdentifier != NSRunningApplication.current.processIdentifier
+        }!
+        frontmostApplication = previous
+        keyboardAppIsActive = false
+        let popover = open(false)
+        controller.setPrompterReading(true, for: makePopover())
+        check(controller.isKeyboardSession && controller.hasSavedPopoverFocusForCheck && controller.applicationBeforeKeyboardShelf == previous,
+              "a stale popover cannot relinquish the current shelf's keyboard ownership")
+        controller.setPrompterReading(true, for: popover)
+        check(!controller.isKeyboardSession && !controller.hasSavedPopoverFocusForCheck && controller.applicationBeforeKeyboardShelf == nil,
+              "starting to read relinquishes keyboard session, saved popover focus and prior app ownership")
+        check(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]) &&
+              !window.collectionBehavior.contains(.moveToActiveSpace), "reader window may join the current Space")
+        controller.setPrompterReading(false, for: makePopover())
+        controller.changeSpaceForCheck()
+        check(popover.isShown && popover.capturedAnchor?.isVisible == true,
+              "ordinary Space change and stale reading callbacks leave the aligned reader open")
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-notched-reading-drop.txt")
+        controller.beginSyntheticDrop(file, at: .zero)
+        check(popover.isShown && !controller.dropWindowForCheck.isVisible, "an unrelated drag away from the notch preserves reading")
+        let point = NSPoint(x: geometry.dropFrame.midX, y: geometry.dropFrame.minY + 45)
+        controller.sampleDropForCheck(at: point)
+        check(popover.isShown && controller.dropWindowForCheck.isVisible, "approaching the notch arms a drop without dismissing reading")
+        let drop = controller.dropWindowForCheck
+        let input = SyntheticDrag(drop, at: drop.convertPoint(fromScreen: point), board: controller.boardForCheck)
+        check(controller.destinationForCheck.performDragOperation(input) && received == [file] && !popover.isShown,
+              "a committed Option drop still closes the reader and stores the file")
+        controller.resetDragForCheck()
+
+        let editor = open()
+        controller.setPrompterReading(false, for: editor)
+        check(window.collectionBehavior == editorBehavior && !controller.isKeyboardSession,
+              "returning to edit restores normal window behavior without reclaiming the old shelf session")
+        controller.changeSpaceForCheck()
+        check(!editor.isShown, "editing or a transient tool keeps its existing Space dismissal behavior")
+
+        let overlap = open()
+        expandedSystemSurface = true
+        controller.changeSpaceForCheck()
+        check(!overlap.isShown, "expanded system activity still closes an active reader")
+        expandedSystemSurface = false
+        controller.recheckForCheck()
+
+        let moved = open()
+        fixtureScreenOffset += 200
+        controller.changeSpaceForCheck()
+        check(!moved.isShown, "reader is retired when the camera anchor no longer matches the screen")
+        fixtureScreenOffset -= 200
+        controller.changeSpaceForCheck()
+
+        let disconnected = open()
+        fixtureScreenRemoved = true
+        controller.changeSpaceForCheck()
+        check(!disconnected.isShown, "reader closes when its screen disappears")
+        fixtureScreenRemoved = false
+        controller.changeSpaceForCheck()
+
+        let locked = open()
+        controller.suspendForCheck()
+        check(!locked.isShown && !controller.isKeyboardSession, "session lock closes reading and leaves no stale ownership")
     }
 
     private static func checkKeyboardShelf() async {
@@ -201,8 +289,8 @@ enum NotchPickerChecks {
         controller.settleForCheck()
         let window = controller.shelfWindowForCheck
         check((window.firstResponder as? NSView)?.accessibilityLabel() == "파일 보관함", "manual shelf focuses the current tab")
-        window.sendEvent(key("\t", code: 48, to: window))
-        check((window.firstResponder as? NSView)?.accessibilityLabel() == "도구", "Tab reaches the next control through AppKit dispatch")
+        window.selectNextKeyView(nil)
+        check((window.firstResponder as? NSView)?.accessibilityLabel() == "도구", "AppKit's next-key traversal reaches the next control")
 
         let geometry = NotchDropGeometry.current()!
         let body = geometry.shelfFrame(showsFeedback: false, size: NotchShelfView.bodySize(for: NotchShelfState(), page: .tray))

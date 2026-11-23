@@ -33,3 +33,7 @@
 - **권한.** 캘린더의 통합 설정 안내와 거울의 `카메라 허용` 전 화면을 직접 열었다. 별도 합성 검사에서 일정 전환·권한 철회, 미리 알림 완료, 거울을 닫거나 잠들 때 미리보기 해제를 확인했다. [캘린더 화면](../build/next-qa/current/r2-final/calendar-before-permission.png) · [거울 화면](../build/next-qa/current/r2-final/mirror-before-permission.png) · [일정 검사](../build/agenda-qa/final-checks.log) · [거울 검사](../build/mirror-final.log)
 
 실제 수신 기기에서의 AirDrop 완료, 27.3 Live Activity 표시·겹침, 실제 macOS 권한 허용·거부, VoiceOver, 전체 화면·다른 Space·통화 앱의 프롬프터는 확인이 남았다. 보관함·공유·설정의 일부 실기 기록은 이전 후보 또는 기능 전용 앱에서 수집됐다. 비교 문서상 미디어 제어, 클립보드 이력, 복수 Pocket 등은 기능 격차로 남아 있다. 이번 독립 검토는 제공된 기록과 화면 밖 합성 검사로 진행했다. [실기 환경과 범위](notch-qa.md) · [기능 범위 비교](feature-coverage.md)
+
+## 프롬프터 후속 후보 · `45cf3f1c…` / `124bdd2a…`
+
+2026-11-24 KST · 두 빌드의 실행 파일 SHA-256과 서명, Native 확장 서명을 확인했다. `9b739f0` 이후 소스에서 읽기 시작 시 선반 키보드 세션을 해제하고, 읽는 중 마지막으로 활성화된 외부 앱을 기억하며, 편집 복귀·팝오버 교체·닫기에서 관찰을 해제하는 흐름을 확인했다. 수정 전 합성 검사에서 실패한 선반 키보드 소유권, 노치 바깥 파일 드래그, 일반 Space 전환은 수정 후 회귀 기록 70개에서 통과했다. 같은 화면과 앵커를 유지할 때 읽기를 보존하고, 노치 드롭 확정·시스템 표면 겹침·화면 이탈·잠금에서 닫는 경로도 확인했다. 앱 전환 후 편집·읽기 왕복의 포커스와 실제 드래그·Space·잠금 동작은 최신 빌드에서 실기 확인이 남아 있다. 화면 잠금으로 사전 확인까지만 진행됐다. [전면 앱 관찰 소스](../Sources/Host/DynamicContinentApp.swift#L401) · [읽기 상태](../Sources/Host/NotchDropController.swift#L236) · [수정 전 소유권](../build/next-qa/reader-before-ownership.txt) · [수정 전 드래그](../build/next-qa/reader-before-drag.txt) · [수정 전 Space](../build/next-qa/reader-before-space.txt) · [합성 회귀 70개](../build/next-qa/reader-stability-after.txt) · [실기 사전 확인](../build/next-qa/current/r5-final/preflight.txt)

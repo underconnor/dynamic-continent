@@ -158,6 +158,15 @@ private func postMouse(_ type: CGEventType, _ point: CGPoint, option: Bool) thro
     event.post(tap: .cghidEventTap)
 }
 
+private func finderOwnsFixturePoint(_ point: CGPoint, folder: URL, pid: pid_t) -> Bool {
+    var hit: AXUIElement?
+    var hitPID: pid_t = 0
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+          let hit, AXUIElementGetPid(hit, &hitPID) == .success, hitPID == pid,
+          let owner = attribute(hit, kAXWindowAttribute), CFGetTypeID(owner) == AXUIElementGetTypeID() else { return false }
+    return attribute(unsafeDowncast(owner, to: AXUIElement.self), kAXTitleAttribute) as? String == folder.lastPathComponent
+}
+
 @MainActor
 private func clickFixture(folder: URL, file: String) throws {
     guard AXIsProcessTrusted(), CGPreflightPostEventAccess(),
@@ -166,12 +175,7 @@ private func clickFixture(folder: URL, file: String) throws {
         throw NotchQAError.accessibility
     }
     let point = try finderSource(folder: folder, selection: [file])
-    var hit: AXUIElement?
-    var pid: pid_t = 0
-    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
-          let hit, AXUIElementGetPid(hit, &pid) == .success, pid == finder.processIdentifier,
-          let owner = attribute(hit, kAXWindowAttribute), CFGetTypeID(owner) == AXUIElementGetTypeID(),
-          attribute(unsafeDowncast(owner, to: AXUIElement.self), kAXTitleAttribute) as? String == folder.lastPathComponent else {
+    guard finderOwnsFixturePoint(point, folder: folder, pid: finder.processIdentifier) else {
         throw NotchQAError.finderFixtureWindow
     }
     try postMouse(.mouseMoved, point, option: false)
@@ -273,15 +277,53 @@ private struct DragReceipt {
 }
 
 private func cancelDrag(at source: CGPoint, option: Bool) {
+    let eventSource = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
-        if let event = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down) {
+        if let event = CGEvent(keyboardEventSource: eventSource, virtualKey: 53, keyDown: down) {
+            var character: UniChar = 27
+            event.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
             event.flags = option ? .maskAlternate : []
             event.post(tap: .cghidEventTap)
+            if down { Thread.sleep(forTimeInterval: 0.025) }
         }
     }
     Thread.sleep(forTimeInterval: 0.10)
     try? postMouse(.leftMouseDragged, source, option: option)
     try? postMouse(.leftMouseUp, source, option: option)
+}
+
+@MainActor
+private func cancelFixtureDrag(folder: URL, file: String) throws {
+    guard AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+          !CGEventSource.buttonState(.combinedSessionState, button: .left),
+          let finder = NSWorkspace.shared.frontmostApplication, finder.bundleIdentifier == "com.apple.finder" else {
+        throw NotchQAError.eventPosting
+    }
+    let start = try finderSource(folder: folder, selection: [file])
+    let end = CGPoint(x: start.x + 150, y: max(start.y + 145, 410))
+    guard [start, end].allSatisfy({ finderOwnsFixturePoint($0, folder: folder, pid: finder.processIdentifier) }) else {
+        throw NotchQAError.finderFixtureWindow
+    }
+    try postMouse(.mouseMoved, start, option: false)
+    Thread.sleep(forTimeInterval: 0.10)
+    try postMouse(.leftMouseDown, start, option: false)
+    defer { cancelDrag(at: start, option: false) }
+    Thread.sleep(forTimeInterval: 0.12)
+    for step in 1...26 {
+        let progress = CGFloat(step) / 26
+        let point = CGPoint(x: start.x + progress * (end.x - start.x), y: start.y + progress * (end.y - start.y))
+        try postMouse(.leftMouseDragged, point, option: false)
+        Thread.sleep(forTimeInterval: 0.016)
+    }
+    Thread.sleep(forTimeInterval: 0.20)
+    let dragLayer = Int(CGWindowLevelForKey(.draggingWindow))
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] ?? []
+    let finderPreviewCount = windows.filter {
+        $0[kCGWindowOwnerPID as String] as? pid_t == finder.processIdentifier
+            && $0[kCGWindowLayer as String] as? Int == dragLayer
+    }.count
+    print("qa_far_finder_drag x=\(end.x) y=\(end.y) finder_drag_layer_windows=\(finderPreviewCount) cancel=escape")
 }
 
 @MainActor
@@ -434,6 +476,11 @@ private enum NotchQA {
             case "click-fixture":
                 guard arguments.count == 3 else { throw NotchQAError.arguments }
                 try clickFixture(folder: validatedFolder(arguments[1]), file: arguments[2])
+            case "far-cancel":
+                guard arguments.count == 3,
+                      NSRunningApplication.runningApplications(withBundleIdentifier: "kr.flyjung.DynamicContinent").isEmpty
+                else { throw NotchQAError.arguments }
+                try cancelFixtureDrag(folder: validatedFolder(arguments[1]), file: arguments[2])
             case "drag":
                 guard arguments.count >= 6, AXIsProcessTrusted(),
                       let hold = Double(arguments[4]), (0.15...3).contains(hold) else { throw NotchQAError.arguments }
@@ -476,7 +523,7 @@ private enum NotchQA {
             }
         } catch {
             fputs("Notch QA: \(error)\n", stderr)
-            fputs("Usage: display | probe FIXTURE_FOLDER | click-fixture FIXTURE_FOLDER FILE | drag FIXTURE_FOLDER notch|below|probe|DEPTH APP|probe:PID HOLD_SECONDS FILE... [--option] [--proof RECEIPT] | hover notch|below|away|DEPTH | observe APP | cancel APP\n", stderr)
+            fputs("Usage: display | probe FIXTURE_FOLDER | click-fixture|far-cancel FIXTURE_FOLDER FILE | drag FIXTURE_FOLDER notch|below|probe|DEPTH APP|probe:PID HOLD_SECONDS FILE... [--option] [--proof RECEIPT] | hover notch|below|away|DEPTH | observe APP | cancel APP\n", stderr)
             exit(2)
         }
     }

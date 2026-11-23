@@ -35,9 +35,10 @@ panels = (host / "NotchDropPanels.swift").read_text()
 start = panels.index("    func systemSurfaceIsExpanded() -> Bool {")
 end = panels.index("    static let shelfFeedbackHeight", start)
 panels = panels[:start] + "    func systemSurfaceIsExpanded() -> Bool { NotchPickerChecks.expandedSystemSurface }\n\n" + panels[end:]
-panels = replace(panels, "let frame = screen.frame", "let frame = screen.frame.offsetBy(dx: 10_000, dy: 0)")
-panels = replace(panels, "visibleFrame = screen.visibleFrame", "visibleFrame = screen.visibleFrame.offsetBy(dx: 10_000, dy: 0)")
-panels = replace(panels, "center = (left.maxX + right.minX) / 2", "center = (left.maxX + right.minX) / 2 + 10_000")
+panels = replace(panels, "guard let screen = builtIn ?? screens.first", "guard !NotchPickerChecks.fixtureScreenRemoved, let screen = builtIn ?? screens.first")
+panels = replace(panels, "let frame = screen.frame", "let frame = screen.frame.offsetBy(dx: NotchPickerChecks.fixtureScreenOffset, dy: 0)")
+panels = replace(panels, "visibleFrame = screen.visibleFrame", "visibleFrame = screen.visibleFrame.offsetBy(dx: NotchPickerChecks.fixtureScreenOffset, dy: 0)")
+panels = replace(panels, "center = (left.maxX + right.minX) / 2", "center = (left.maxX + right.minX) / 2 + NotchPickerChecks.fixtureScreenOffset")
 (work / "NotchDropPanels.swift").write_text(panels)
 
 controller = (host / "NotchDropController.swift").read_text()
@@ -65,7 +66,9 @@ extension NotchDropController {
     var destinationForCheck: NotchFileDropView { dropView }
     var boardForCheck: NSPasteboard { dragPasteboard }
     var shelfWindowForCheck: NSWindow { shelfPanel }
+    var hasSavedPopoverFocusForCheck: Bool { focusBeforePopover != nil }
     func openPassiveShelfForCheck() { presentShelf() }
+    func changeSpaceForCheck() { resetPosition(keepingReader: true) }
 
     func stepShelfMotionForCheck() {
         let link = Mirror(reflecting: shelfView).children.first { $0.label == "displayLink" }?.value as? CADisplayLink
