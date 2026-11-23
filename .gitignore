@@ -1,0 +1,14 @@
+.DS_Store
+.build/
+.swiftpm/
+build/
+QA/.product.*/
+QA/.host-cases.*/
+QA/dynamic-continent-qa.*/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.xcresult

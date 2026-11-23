@@ -1,0 +1,376 @@
+import AppKit
+import Foundation
+@testable import IslandCore
+import Testing
+
+@MainActor
+struct SessionStoreTests {
+    @Test
+    func loadsPrivateDirectoryAndRestoresDraftAcrossRealReopen() throws {
+        let fixture = try Fixture()
+        let file = try fixture.makeFile("공유 문서.txt")
+        var first: SessionStore? = try SessionStore(directory: fixture.store)
+        try #require(first).add([file])
+        let expected = try #require(first?.session)
+        #expect(throws: SessionStoreError.alreadyOpen) { try SessionStore(directory: fixture.store) }
+        first = nil
+
+        let second = try SessionStore(directory: fixture.store)
+        #expect(second.session == expected)
+        let attempt = try #require(try second.beginShare())
+        let stage = try second.vault.stage(attempt)
+        #expect(try Data(contentsOf: stage.urls[0]) == Data("fixture".utf8))
+    }
+
+    @Test
+    func rejectsUnsupportedInputsAndDeduplicatesFilesByIdentity() throws {
+        let fixture = try Fixture()
+        let a = try fixture.makeFile("first.txt")
+        let other = try fixture.makeFile("other.txt")
+        let hardLink = fixture.root.appendingPathComponent("same.txt")
+        let symlink = fixture.root.appendingPathComponent("symbolic.txt")
+        let manager = FileManager.default
+        try manager.linkItem(at: a, to: hardLink)
+        try manager.createSymbolicLink(at: symlink, withDestinationURL: a)
+
+        let store = try SessionStore(directory: fixture.store)
+        let result = try store.add([a, a, hardLink, other, symlink, fixture.root,
+                                    try #require(URL(string: "https://example.invalid/file"))])
+        #expect(result.added == 2)
+        #expect(result.duplicates == 2)
+        #expect(result.rejected == [.unsupportedFile, .unsupportedFile, .unsupportedFile])
+        #expect(store.session.files.map(\.name) == ["first.txt", "other.txt"])
+    }
+
+    @Test
+    func failedAtomicWriteKeepsLastCommittedSessionAndStage() throws {
+        let fixture = try Fixture()
+        let original = try fixture.makeFile("first.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([original])
+        let attempt = try #require(try store.beginShare())
+        let batch = try store.vault.stage(attempt)
+        try store.markPresenting(batch)
+        let expected = store.session
+        let state = fixture.store.appendingPathComponent("session.json")
+        let committed = try Data(contentsOf: state)
+        let previous = fixture.store.appendingPathComponent("saved.json")
+        try FileManager.default.moveItem(at: state, to: previous)
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false)
+
+        #expect(throws: (any Error).self) { try store.finish(attempt.id, as: .serviceEnded) }
+        #expect(store.session == expected)
+        #expect(try Data(contentsOf: previous) == committed)
+        #expect(try Data(contentsOf: batch.urls[0]) == Data("fixture".utf8))
+
+        try FileManager.default.removeItem(at: state)
+        try FileManager.default.moveItem(at: previous, to: state)
+        #expect(try store.finish(attempt.id, as: .serviceEnded))
+        #expect(!fixture.exists(batch.urls[0]))
+        #expect(fixture.exists(original))
+    }
+
+    @Test
+    func outdatedActionsAndDuplicateSharesCannotChangeActiveAttempt() throws {
+        let fixture = try Fixture()
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([fixture.makeFile("a.txt")])
+        let link = try #require(SessionLink(linkURL(store.session)))
+        #expect(link.matches(store.session))
+
+        let attempt = try #require(try store.beginShare())
+        #expect(!link.matches(store.session))
+        #expect(try store.beginShare() == nil)
+        #expect(try !store.finish(attempt.id, as: .completed))
+        let batch = try store.vault.stage(attempt)
+        #expect(try store.markPresenting(batch))
+        #expect(try !store.markPresenting(batch))
+        #expect(try !store.markWillShare(UUID()))
+        #expect(try store.markWillShare(attempt.id))
+        #expect(try !store.markWillShare(attempt.id))
+        #expect(try !store.finish(UUID(), as: .completed))
+        #expect(try store.finish(attempt.id, as: .cancelled))
+        #expect(store.session.phase == .cancelled)
+        #expect(try !store.finish(attempt.id, as: .completed))
+    }
+
+    @Test
+    func staleOrMalformedLinksAreRejected() throws {
+        let fixture = try Fixture()
+        let store = try SessionStore(directory: fixture.store)
+        let emptyID = store.session.id
+        try store.add([fixture.makeFile("a.txt")])
+        let session = store.session
+        let base = "dynamiccontinent://session/\(session.id)"
+        for value in [
+            "\(base)?action=share",
+            "\(base)?action=share&action=open&revision=\(session.revision)",
+            "\(base)?action=share&revision=04",
+            "\(base)?action=delete&revision=\(session.revision)",
+            "\(base)/?action=share&revision=\(session.revision)",
+            "\(base)?action=share&revision=\(session.revision)#x",
+            "dynamiccontinent://proxy@session/\(session.id)?action=share&revision=\(session.revision)"
+        ] {
+            let url = try #require(URL(string: value))
+            #expect(SessionLink(url) == nil)
+        }
+
+        let wrongID = try #require(SessionLink(URL(string:
+            "dynamiccontinent://session/\(emptyID)?action=open&revision=\(session.revision)"
+        )!))
+        #expect(!wrongID.matches(session))
+        let close = try #require(SessionLink(linkURL(session, action: "close")))
+        #expect(close.matches(session))
+        try store.setActivityHidden(true)
+        #expect(store.session.activityFileCount == 0)
+        #expect(!close.matches(store.session))
+        try store.setActivityHidden(false)
+        #expect(store.session.activityFileCount == 1)
+        #expect(store.session.id != session.id)
+    }
+
+    @Test
+    func appKitCallbackWithDifferentServiceAndItemProvidersEndsTheBoundAttempt() throws {
+        let fixture = try Fixture()
+        let store = try SessionStore(directory: fixture.store)
+        let originals = try [fixture.makeFile("original.txt"), fixture.makeFile("second.txt")]
+        try store.add(originals)
+        let attempt = try #require(try store.beginShare())
+        let batch = try store.vault.stage(attempt)
+        try store.markPresenting(batch)
+
+        var outcomes: [ShareOutcome] = []
+        let delegate = AirDropAttemptDelegate(
+            attemptID: attempt.id,
+            sourceWindow: nil,
+            willShare: { id in #expect((try? store.markWillShare(id)) == true) },
+            finish: { id, outcome in
+                outcomes.append(outcome)
+                return (try? store.finish(id, as: outcome)) == true
+            }
+        )
+        let service = syntheticService()
+        service.delegate = delegate
+        let callbackService = syntheticService()
+        #expect(callbackService !== service)
+        delegate.sharingService(callbackService, willShareItems: batch.urls)
+        #expect(store.session.phase == .serviceWillShare)
+
+        let items = [NSItemProvider(), NSItemProvider()]
+        delegate.sharingService(callbackService, didShareItems: items)
+        delegate.sharingService(callbackService, didFailToShareItems: [], error: CocoaError(.userCancelled))
+        delegate.timedOut()
+
+        #expect(outcomes == [.serviceEnded])
+        #expect(store.session.phase == .outcomeUnknown)
+        #expect(store.session.lastOutcome == .serviceEnded)
+        #expect(store.session.attempt == nil)
+        #expect(store.session.files == attempt.files)
+        #expect(!fixture.exists(fixture.stage(attempt.id)))
+        #expect(originals.allSatisfy(fixture.exists))
+    }
+
+    @Test
+    func lateAppKitCallbackAfterTimeoutReclaimsOnlyItsOwnStage() throws {
+        let fixture = try Fixture()
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([fixture.makeFile("original.txt")])
+        let older = try #require(try store.beginShare())
+        let oldBatch = try store.vault.stage(older)
+        try store.markPresenting(oldBatch)
+        let delegate = AirDropAttemptDelegate(
+            attemptID: older.id,
+            sourceWindow: nil,
+            willShare: { _ in },
+            finish: { id, outcome in (try? store.finish(id, as: outcome)) == true }
+        )
+
+        delegate.timedOut()
+        #expect(store.session.lastOutcome == .unknown)
+        #expect(fixture.exists(fixture.stage(older.id)))
+        let newer = try #require(try store.beginShare())
+        let newBatch = try store.vault.stage(newer)
+        try store.markPresenting(newBatch)
+        let expected = store.session
+
+        delegate.sharingService(syntheticService(), didShareItems: [NSItemProvider()])
+        #expect(store.session == expected)
+        #expect(!fixture.exists(fixture.stage(older.id)))
+        #expect(fixture.exists(fixture.stage(newer.id)))
+    }
+
+    @Test
+    func editsDuringShareAffectOnlyDraftAndTerminalCallbackReclaimsStaging() throws {
+        let fixture = try Fixture()
+        let a = try fixture.makeFile("dir-a/report.txt")
+        let b = try fixture.makeFile("dir-b/report.txt")
+        let c = try fixture.makeFile("dir-c/report.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([a, b])
+        let attempt = try #require(try store.beginShare())
+        let batch = try store.vault.stage(attempt)
+        #expect(batch.urls[0] != batch.urls[1])
+        #expect(batch.urls.map(\.lastPathComponent) == ["report.txt", "report.txt"])
+        try store.markPresenting(batch)
+        try store.remove(Set(store.session.files.map(\.id)))
+        try store.add([c])
+        #expect(store.session.attempt?.files == attempt.files)
+        #expect(batch.urls.allSatisfy(fixture.exists))
+
+        #expect(try store.finish(attempt.id, as: .serviceEnded))
+        #expect(store.session.phase == .ready)
+        #expect(store.session.lastOutcome == .serviceEnded)
+        #expect(store.session.files.count == 1)
+        #expect(batch.urls.allSatisfy { !fixture.exists($0) })
+        #expect([a, b, c].allSatisfy(fixture.exists))
+    }
+
+    @Test
+    func missingFileAbortsBatchAndNeverTouchesOriginals() throws {
+        let fixture = try Fixture()
+        let store = try SessionStore(directory: fixture.store)
+        let a = try fixture.makeFile("original.txt")
+        let vanished = try fixture.makeFile("vanished.txt")
+        try store.add([a, vanished])
+        try FileManager.default.removeItem(at: vanished)
+        let attempt = try #require(try store.beginShare())
+        #expect(throws: FileVaultError.unavailable) { try store.vault.stage(attempt) }
+        #expect(try store.preparationFailed(attempt.id))
+        #expect(store.session.phase == .failed)
+        #expect(store.session.files.count == 2)
+        #expect(!fixture.exists(fixture.stage(attempt.id)))
+        #expect(try Data(contentsOf: a) == Data("fixture".utf8))
+    }
+
+    @Test
+    func interruptedPreparationDiscardsCopiesButInterruptedSharingRetainsThem() throws {
+        let fixture = try Fixture()
+        var store: SessionStore? = try SessionStore(directory: fixture.store)
+        try #require(store).add([fixture.makeFile("original.txt")])
+        let preparing = try #require(try store?.beginShare())
+        let stage = try #require(store).vault.stage(preparing)
+        store = nil
+
+        store = try SessionStore(directory: fixture.store)
+        #expect(store?.session.phase == .outcomeUnknown)
+        #expect(!fixture.exists(stage.urls[0]))
+        let presented = try #require(try store?.beginShare())
+        let batch = try #require(store).vault.stage(presented)
+        try store?.markPresenting(batch)
+        store = nil
+
+        store = try SessionStore(directory: fixture.store)
+        #expect(store?.session.phase == .outcomeUnknown)
+        #expect(store?.canPurgePreviousStages == true)
+        #expect(fixture.exists(batch.urls[0]))
+        #expect(store?.session.attempt == nil)
+    }
+
+    @Test
+    func explicitPurgePreservesCurrentRunStagesAndLateCallbackLeavesNewerStateIntact() throws {
+        let fixture = try Fixture()
+        var store: SessionStore? = try SessionStore(directory: fixture.store)
+        try #require(store).add([fixture.makeFile("original.txt")])
+        let earlier = try makeUnknown(try #require(store))
+        #expect(store?.canPurgePreviousStages == false)
+        store = nil
+
+        let recovered = try SessionStore(directory: fixture.store)
+        let current = try makeUnknown(recovered)
+        let expected = recovered.session
+        #expect(recovered.canPurgePreviousStages)
+        try recovered.purgePreviousStages()
+        #expect(!fixture.exists(earlier.urls[0]))
+        #expect(fixture.exists(current.urls[0]))
+        #expect(recovered.session == expected)
+        #expect(!recovered.canPurgePreviousStages)
+
+        let next = try #require(try recovered.beginShare())
+        let stagedNext = try recovered.vault.stage(next)
+        try recovered.markPresenting(stagedNext)
+        let presenting = recovered.session
+        #expect(try recovered.finish(current.attemptID, as: .serviceEnded))
+        #expect(recovered.session == presenting)
+        #expect(!fixture.exists(current.urls[0]))
+        #expect(fixture.exists(stagedNext.urls[0]))
+    }
+
+    @Test
+    func expiredStageIsPrunedOnColdRecovery() throws {
+        let fixture = try Fixture()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var store: SessionStore? = try SessionStore(directory: fixture.store, clock: { start })
+        try #require(store).add([fixture.makeFile("original.txt")])
+        let old = try makeUnknown(try #require(store))
+        store = nil
+
+        store = try SessionStore(directory: fixture.store, clock: { start.addingTimeInterval(6 * 86_400) })
+        #expect(fixture.exists(old.urls[0]))
+        let newer = try makeUnknown(try #require(store))
+        store = nil
+
+        let recovered = try SessionStore(directory: fixture.store, clock: { start.addingTimeInterval(7 * 86_400) })
+        #expect(!fixture.exists(old.urls[0]))
+        #expect(fixture.exists(newer.urls[0]))
+        #expect(recovered.canPurgePreviousStages)
+    }
+
+    @Test
+    func stagingRejectsSymlinkDirectoriesAndDoesNotDeleteTheirTargets() throws {
+        let fixture = try Fixture()
+        let original = try fixture.makeFile("external/original.txt")
+        var store: SessionStore? = try SessionStore(directory: fixture.store)
+        try #require(store).add([original])
+        let attempt = try #require(try store?.beginShare())
+        let stage = fixture.stage(attempt.id)
+        try FileManager.default.createSymbolicLink(
+            at: stage, withDestinationURL: original.deletingLastPathComponent()
+        )
+        #expect(throws: FileVaultError.stagingUnavailable) { try #require(store).vault.stage(attempt) }
+        store = nil
+        _ = try SessionStore(directory: fixture.store)
+        #expect(fixture.exists(stage))
+        #expect(try Data(contentsOf: original) == Data("fixture".utf8))
+    }
+
+    private func syntheticService() -> NSSharingService {
+        NSSharingService(title: "Test", image: NSImage(size: .init(width: 1, height: 1)), alternateImage: nil) {}
+    }
+
+    private func makeUnknown(_ store: SessionStore) throws -> StagedBatch {
+        let attempt = try #require(try store.beginShare())
+        let batch = try store.vault.stage(attempt)
+        try store.markPresenting(batch)
+        #expect(try store.finish(attempt.id, as: .unknown))
+        return batch
+    }
+
+    private func linkURL(_ session: ShareSession, action: String = "share") -> URL {
+        URL(string: "dynamiccontinent://session/\(session.id)?action=\(action)&revision=\(session.revision)")!
+    }
+}
+
+private final class Fixture {
+    let root: URL
+    var store: URL { root.appendingPathComponent("state", isDirectory: true) }
+
+    init() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    func makeFile(_ name: String) throws -> URL {
+        let url = root.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("fixture".utf8).write(to: url)
+        return url
+    }
+
+    func stage(_ id: UUID) -> URL {
+        store.appendingPathComponent("Staging", isDirectory: true).appendingPathComponent(id.uuidString)
+    }
+
+    func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+}

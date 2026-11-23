@@ -1,0 +1,534 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AAD25DC23D32270A4EE66A00 /* DynamicContinent link core */ = {
+			isa = PBXBuildFile;
+			productRef = A2B58A1BD71DCDD19832D7B6;
+		};
+		B5255563055BAE1F18C2F065 /* DynamicContinentNative link core */ = {
+			isa = PBXBuildFile;
+			productRef = 91E7D19081967BD577D89A56;
+		};
+		CAB301AFC6B663BE0E814D19 /* embed widget file */ = {
+			isa = PBXBuildFile;
+			fileRef = CE86677961C462E65462DFFF;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EE9F84D5731EC8DD67DC07B8 /* widget dependency proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0;
+			proxyType = 1;
+			remoteGlobalIDString = FFBF2F8BF33947704D90CE25;
+			remoteInfo = DynamicContinentWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		83BA866110DA1B5902155457 /* embed widget */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CAB301AFC6B663BE0E814D19,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		E50D3C70718ED3039AA915D2 /* Host-Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Host-Info.plist;
+			sourceTree = "<group>";
+		};
+		6DDA748AEB3545A385928EB0 /* Host.entitlements */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = Host.entitlements;
+			sourceTree = "<group>";
+		};
+		7BD367FB3D383A43C6E8CA87 /* Widget-Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Widget-Info.plist;
+			sourceTree = "<group>";
+		};
+		F325C9D8A203054666E10654 /* Widget.entitlements */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = Widget.entitlements;
+			sourceTree = "<group>";
+		};
+		054FB5D2022A108201D92CF0 /* DynamicContinent product */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = "Dynamic Continent.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		4474A65CAC4A920F54E948A3 /* DynamicContinentNative product */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = "Dynamic Continent.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		CE86677961C462E65462DFFF /* DynamicContinentWidget product */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.app-extension;
+			includeInIndex = 0;
+			path = DynamicContinentWidget.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		B5697524C29436842E31194B /* ActivityHost */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/ActivityHost;
+			sourceTree = "<group>";
+		};
+		73825D080D173FCACCC855B7 /* ActivityShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/ActivityShared;
+			sourceTree = "<group>";
+		};
+		3960EC4CA5FB5E5D8CDB2CC1 /* Host */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/Host;
+			sourceTree = "<group>";
+		};
+		899E5920EF1372292F1F4F69 /* Integration */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/Integration;
+			sourceTree = "<group>";
+		};
+		DF15305CC141D8294713EBA4 /* Widget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/Widget;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		883FC947493B9AF05A327AF2 /* DynamicContinent frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AAD25DC23D32270A4EE66A00,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		466DD9B43A2DEC207F5B16B4 /* DynamicContinentNative frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B5255563055BAE1F18C2F065,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1F72FB3E541BA6B07FBBB7BD /* DynamicContinentWidget frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		DFBA7AADE0868074C2861C98 /* config */ = {
+			isa = PBXGroup;
+			children = (
+				E50D3C70718ED3039AA915D2,
+				6DDA748AEB3545A385928EB0,
+				7BD367FB3D383A43C6E8CA87,
+				F325C9D8A203054666E10654,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		FBDC4F23F93125BBEEAE800C /* products */ = {
+			isa = PBXGroup;
+			children = (
+				054FB5D2022A108201D92CF0,
+				4474A65CAC4A920F54E948A3,
+				CE86677961C462E65462DFFF,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DC76E9F0C0006E8F919E0C51 /* root */ = {
+			isa = PBXGroup;
+			children = (
+				B5697524C29436842E31194B,
+				73825D080D173FCACCC855B7,
+				3960EC4CA5FB5E5D8CDB2CC1,
+				899E5920EF1372292F1F4F69,
+				DF15305CC141D8294713EBA4,
+				DFBA7AADE0868074C2861C98,
+				FBDC4F23F93125BBEEAE800C,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		51FF9B6A7D2BA86E30514BE5 /* DynamicContinent */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8EBEF45BF26E3C551FB482E4;
+			buildPhases = (
+				856B1CF65338F1EDB13918AB,
+				883FC947493B9AF05A327AF2,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				3960EC4CA5FB5E5D8CDB2CC1,
+				899E5920EF1372292F1F4F69,
+				B5697524C29436842E31194B,
+				73825D080D173FCACCC855B7,
+			);
+			name = DynamicContinent;
+			packageProductDependencies = (
+				A2B58A1BD71DCDD19832D7B6,
+			);
+			productName = "Dynamic Continent";
+			productReference = 054FB5D2022A108201D92CF0;
+			productType = com.apple.product-type.application;
+		};
+		A17C058904667D8B00FB2EDA /* DynamicContinentNative */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F2C060A84480DCA47AE2E9F3;
+			buildPhases = (
+				6D439B355AA181C53F11CC6D,
+				466DD9B43A2DEC207F5B16B4,
+				83BA866110DA1B5902155457,
+			);
+			buildRules = ();
+			dependencies = (
+				27277985B6ABFD0B41EDC2D6,
+			);
+			fileSystemSynchronizedGroups = (
+				3960EC4CA5FB5E5D8CDB2CC1,
+				899E5920EF1372292F1F4F69,
+				B5697524C29436842E31194B,
+				73825D080D173FCACCC855B7,
+			);
+			name = DynamicContinentNative;
+			packageProductDependencies = (
+				91E7D19081967BD577D89A56,
+			);
+			productName = "Dynamic Continent";
+			productReference = 4474A65CAC4A920F54E948A3;
+			productType = com.apple.product-type.application;
+		};
+		FFBF2F8BF33947704D90CE25 /* DynamicContinentWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 05DEFD83275623AAC4BA2724;
+			buildPhases = (
+				B109DE328D59262B7BB9D303,
+				1F72FB3E541BA6B07FBBB7BD,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				73825D080D173FCACCC855B7,
+				DF15305CC141D8294713EBA4,
+			);
+			name = DynamicContinentWidget;
+			packageProductDependencies = ();
+			productName = DynamicContinentWidget;
+			productReference = CE86677961C462E65462DFFF;
+			productType = com.apple.product-type.app-extension;
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* project */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = FA52021448A4AC7DE6CD200E;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ko,
+				en,
+				Base,
+			);
+			mainGroup = DC76E9F0C0006E8F919E0C51;
+			packageReferences = (
+				8270CD53476C3A2F59F84557,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FBDC4F23F93125BBEEAE800C;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				51FF9B6A7D2BA86E30514BE5,
+				A17C058904667D8B00FB2EDA,
+				FFBF2F8BF33947704D90CE25,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		856B1CF65338F1EDB13918AB /* DynamicContinent src */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6D439B355AA181C53F11CC6D /* DynamicContinentNative src */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B109DE328D59262B7BB9D303 /* DynamicContinentWidget src */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		27277985B6ABFD0B41EDC2D6 /* widget dependency */ = {
+			isa = PBXTargetDependency;
+			target = FFBF2F8BF33947704D90CE25;
+			targetProxy = EE9F84D5731EC8DD67DC07B8;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		89E1FD6268CC0F221A2BE178 /* projectDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 27.2;
+				SWIFT_VERSION = 6.0;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		E6DE6C99132752C914FEF632 /* projectRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 27.2;
+				SWIFT_VERSION = 6.0;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = -O;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+			};
+			name = Release;
+		};
+		48B3EBBD94283E6B32A80E37 /* DynamicContinentDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "Dynamic Continent";
+				PRODUCT_MODULE_NAME = DynamicContinent;
+				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
+				INFOPLIST_FILE = Config/Host-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+			};
+			name = Debug;
+		};
+		43E82A0BE473E7E84D98AA8E /* DynamicContinentRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "Dynamic Continent";
+				PRODUCT_MODULE_NAME = DynamicContinent;
+				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
+				INFOPLIST_FILE = Config/Host-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+			};
+			name = Release;
+		};
+		D4EFE87EAC12D901D606855A /* DynamicContinentNativeDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
+				PRODUCT_NAME = "Dynamic Continent";
+				PRODUCT_MODULE_NAME = DynamicContinent;
+				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
+				INFOPLIST_FILE = Config/Host-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NATIVE_ACTIVITY";
+			};
+			name = Debug;
+		};
+		434C9469B7DADDE377E45062 /* DynamicContinentNativeRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
+				PRODUCT_NAME = "Dynamic Continent";
+				PRODUCT_MODULE_NAME = DynamicContinent;
+				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent;
+				INFOPLIST_FILE = Config/Host-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/Host.entitlements;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NATIVE_ACTIVITY";
+			};
+			name = Release;
+		};
+		2222F845D7D367BDF2E54BDF /* DynamicContinentWidgetDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = DynamicContinentWidget;
+				PRODUCT_MODULE_NAME = DynamicContinentWidget;
+				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent.widget;
+				INFOPLIST_FILE = Config/Widget-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NATIVE_ACTIVITY";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		C0F455ABB2EBEFC37BFE68B2 /* DynamicContinentWidgetRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = DynamicContinentWidget;
+				PRODUCT_MODULE_NAME = DynamicContinentWidget;
+				PRODUCT_BUNDLE_IDENTIFIER = kr.flyjung.DynamicContinent.widget;
+				INFOPLIST_FILE = Config/Widget-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NATIVE_ACTIVITY";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		FA52021448A4AC7DE6CD200E /* project configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				89E1FD6268CC0F221A2BE178,
+				E6DE6C99132752C914FEF632,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8EBEF45BF26E3C551FB482E4 /* DynamicContinent configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				48B3EBBD94283E6B32A80E37,
+				43E82A0BE473E7E84D98AA8E,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F2C060A84480DCA47AE2E9F3 /* DynamicContinentNative configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D4EFE87EAC12D901D606855A,
+				434C9469B7DADDE377E45062,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		05DEFD83275623AAC4BA2724 /* DynamicContinentWidget configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2222F845D7D367BDF2E54BDF,
+				C0F455ABB2EBEFC37BFE68B2,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		8270CD53476C3A2F59F84557 /* local package */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A2B58A1BD71DCDD19832D7B6 /* DynamicContinent core */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8270CD53476C3A2F59F84557;
+			productName = IslandCore;
+		};
+		91E7D19081967BD577D89A56 /* DynamicContinentNative core */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8270CD53476C3A2F59F84557;
+			productName = IslandCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}
