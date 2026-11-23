@@ -23,7 +23,7 @@ final class HostSessionModel {
 
     private let store: SessionStore?
     private let airDrop = SystemAirDrop()
-    private var isSharing = false
+    private(set) var isSharing = false
     private var hasInterruptedDrop = false
     private var needsActivitySync = false
     private var syncingActivity = false
@@ -78,12 +78,17 @@ final class HostSessionModel {
     }
 
     func revealOriginal(_ id: UUID) throws {
+        let (vault, file) = try shelfFileSource(id)
+        try vault.withOriginalURL(of: file) { url in
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
+    func shelfFileSource(_ id: UUID) throws -> (vault: FileVault, file: SessionFile) {
         guard let store, let file = store.session.files.first(where: { $0.id == id }) else {
             throw FileVaultError.unavailable
         }
-        try store.vault.withOriginalURL(of: file) { url in
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        }
+        return (store.vault, file)
     }
 
     func remove(_ ids: Set<UUID>) {
@@ -114,7 +119,10 @@ final class HostSessionModel {
             attempt = try store.beginShare()
             feedback = nil
         }
-        guard let attempt else { return }
+        guard let attempt else {
+            if let feedback { onDropFeedback?(feedback) }
+            return
+        }
         let vault = store.vault
         prepare(attempt.id, from: window) { try vault.stage(attempt) }
     }
@@ -195,11 +203,8 @@ final class HostSessionModel {
         var rejected = false
         withStore(isDrop: isDrop) { rejected = try store.preparationFailed(id) }
         if rejected {
-            if isDrop {
-                onDropFeedback?(message)
-            } else {
-                feedback = message
-            }
+            if !isDrop { feedback = message }
+            onDropFeedback?(message)
         }
     }
 

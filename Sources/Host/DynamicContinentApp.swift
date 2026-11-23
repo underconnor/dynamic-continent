@@ -16,12 +16,16 @@ enum DynamicContinentApp {
 }
 
 @MainActor
-final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDelegate {
     private let model = HostSessionModel()
     private let usage = CodexUsageStore()
+    private let agenda = ShelfAgendaStore()
+    private let antigravity = AntigravityUsageStore()
+    private let settingsSelection = HostSettingsSelection()
     private var usageObservation: AnyCancellable?
     private var usageTick: Timer?
-    private var notePopover: NSPopover?
+    private var toolPopover: NSPopover?
+    private var returnToApplication: NSRunningApplication?
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
@@ -39,7 +43,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         },
         shelfState: { [weak self] in self?.makeShelfState() ?? NotchShelfState() },
         onShelfAction: { [weak self] action in self?.perform(action) },
-        onShelfPresented: { [weak self] in self?.usage.refreshIfNeeded() }
+        onShelfPresented: { [weak self] in self?.refreshVisibleUsage() },
+        shareInProgress: { [weak self] in self?.model.isSharing == true }
     )
 
     override init() {
@@ -75,7 +80,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tick = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.notch.isShelfVisible else { return }
-                self.usage.refreshIfNeeded()
+                self.refreshVisibleUsage()
             }
         }
         tick.tolerance = 8
@@ -133,10 +138,11 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard menu === statusMenu else { return }
         menu.removeAllItems()
         menu.autoenablesItems = false
+        add("선반 열기", #selector(openShelf), to: menu)
         let tray = NSMenuItem(title: "보관함 (\(model.session?.files.count ?? 0))", action: nil, keyEquivalent: "")
         tray.submenu = makeTrayMenu()
         menu.addItem(tray)
-        add("Codex 사용량 보기", #selector(showCodex), to: menu)
+        if HostSettingsView.showsCodex(sourceConfigured: usage.isConnected) { add("Codex 사용량 보기", #selector(showCodex), to: menu) }
         add("빠른 메모", #selector(showQuickNote), to: menu)
         add("시계 열기", #selector(openClock), to: menu)
         if timerEnd != nil { add("이전 타이머 취소", #selector(cancelLegacyTimer), to: menu) }
@@ -253,6 +259,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeShelfState() -> NotchShelfState {
         var state = NotchShelfState()
+        state.showsCodexUsage = HostSettingsView.showsCodex(sourceConfigured: usage.isConnected)
+        state.showsClaude = HostSettingsView.showsClaude()
+        state.showsAntigravity = HostSettingsView.showsAntigravity()
         switch usage.state {
         case .disconnected: state.codex = .disconnected
         case .loading: state.codex = .loading
@@ -273,26 +282,69 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func perform(_ action: NotchShelfAction) {
         switch action {
-        case .openTray: showTray()
+        case .openTray:
+            presentTool(ShelfFileBrowser(model: model, chooseFiles: { [weak self] in
+                self?.toolPopover?.close()
+                self?.chooseFiles()
+            }, share: { [weak self] in
+                self?.toolPopover?.close()
+                self?.shareTray()
+            }))
         case .openSettings: showSettings()
         case .openClock: openClock()
         case .openQuickNote: showQuickNote()
-        case .connectCodex:
-            if usage.hasLiveHelper { usage.setLiveEnabled(true) } else { usage.chooseSessionsFolder() }
-        case .refreshCodex: usage.refresh()
+        case .openPrompter:
+            presentTool(closeToCamera: true) { popover in
+                ShelfPrompter(readingChanged: { [weak self, weak popover] reading in
+                    guard let self, let popover, self.toolPopover === popover else { return }
+                    popover.behavior = reading ? .applicationDefined : .transient
+                    if reading {
+                        self.returnToApplication?.activate()
+                    } else {
+                        NSApp.activate()
+                        popover.contentViewController?.view.window?.makeKey()
+                    }
+                }, close: { [weak popover] in popover?.performClose(nil) })
+            }
+        case .openChecklist: presentTool(ShelfChecklist())
+        case .openCalendar: presentTool(ShelfAgendaView(store: agenda, kind: .calendar))
+        case .openReminders: presentTool(ShelfAgendaView(store: agenda, kind: .reminders))
+        case .openShortcuts: openCompanion("com.apple.shortcuts", name: "단축어")
+        case .openMusic: openCompanion("com.apple.Music", name: "음악")
+        case .openMirror:
+            presentTool(closeToCamera: true) { popover in
+                ShelfMirrorView { [weak popover] requesting in
+                    popover?.behavior = requesting ? .applicationDefined : .transient
+                }
+            }
+        case .openClaude: launchAgent(.claude)
+        case .openAntigravity: presentTool(AntigravityUsagePane(store: antigravity))
         case .storeClipboardFiles: storeClipboardFiles()
         }
     }
 
     @objc private func showCodex() { notch.showShelf(page: .codex) }
+    @objc private func openShelf() { notch.showShelf() }
+
+    private func refreshVisibleUsage() {
+        if notch.isUsagePageVisible, HostSettingsView.showsCodex(sourceConfigured: usage.isConnected) { usage.refreshIfNeeded() }
+    }
+
+    private func launchAgent(_ companion: HostCompanionApplication) {
+        companion.open { [weak self] in self?.notch.showFeedback("연동된 앱을 열 수 없습니다.") }
+    }
 
     @objc private func openClock() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.clock") else {
-            notch.showFeedback("시계 앱을 찾을 수 없습니다.")
+        openCompanion("com.apple.clock", name: "시계")
+    }
+
+    private func openCompanion(_ identifier: String, name: String) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
+            notch.showFeedback("\(name) 앱을 찾을 수 없습니다.")
             return
         }
         NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
-            if error != nil { Task { @MainActor in self?.notch.showFeedback("시계 앱을 열 수 없습니다.") } }
+            if error != nil { Task { @MainActor in self?.notch.showFeedback("\(name) 앱을 열 수 없습니다.") } }
         }
     }
 
@@ -334,30 +386,63 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showQuickNote() {
-        if let notePopover, notePopover.isShown {
-            notePopover.contentViewController?.view.window?.makeKey()
-            return
-        }
+        presentTool(ShelfQuickNote { [weak self] in self?.toolPopover?.performClose(nil) })
+    }
+
+    private func presentTool<Content: View>(_ content: Content, closeToCamera: Bool = false) {
+        presentTool(closeToCamera: closeToCamera) { _ in content }
+    }
+
+    private func presentTool<Content: View>(closeToCamera: Bool, content: (NSPopover) -> Content) {
+        let activeApp = NSWorkspace.shared.frontmostApplication
+        let priorApp = activeApp?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            ? (returnToApplication ?? notch.applicationBeforeKeyboardShelf) : activeApp
+        returnToApplication = nil
+        toolPopover?.close()
         let popover = NSPopover()
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: ShelfQuickNote { [weak popover] in
-            popover?.performClose(nil)
-        })
-        notePopover = popover
+        popover.delegate = self
+        let controller = NSHostingController(rootView: content(popover))
+        popover.contentViewController = controller
+        controller.view.layoutSubtreeIfNeeded()
+        // Compute the size before AppKit anchors its first frame to the shelf.
+        // A zero initial size leaves the arrow behind when SwiftUI lays out.
+        let size = controller.view.fittingSize
+        if size.width > 0, size.height > 0 { popover.contentSize = size }
+        toolPopover = popover
+        returnToApplication = priorApp
         NSApp.activate()
-        if !notch.showPopover(popover), let button = statusItem?.button {
+        if !notch.showPopover(popover, closeToCamera: closeToCamera), let button = statusItem?.button {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         popover.contentViewController?.view.window?.makeKey()
     }
 
+    func popoverDidClose(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover, popover === toolPopover else { return }
+        let priorApp = returnToApplication
+        returnToApplication = nil
+        toolPopover = nil
+        popover.contentViewController = nil
+        guard let priorApp, !priorApp.isTerminated else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.toolPopover == nil, NSApp.isActive, !self.notch.isKeyboardSession,
+                  NSApp.keyWindow == nil || NSApp.keyWindow is NotchPanel else { return }
+            priorApp.activate()
+        }
+    }
+
     @objc private func showSettings() {
         if settingsWindow == nil {
-            let view = HostSettingsView(model: model, usage: usage, refreshDrop: { [weak self] in self?.notch.refresh() })
+            let view = HostSettingsView(model: model, usage: usage, agenda: agenda, antigravity: antigravity, selection: settingsSelection,
+                                        refreshDrop: { [weak self] in self?.notch.refresh() })
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)
             window.title = "Dynamic Continent 설정"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.toolbarStyle = .unified
+            window.contentMinSize = HostSettingsView.minimumSize
+            window.setContentSize(HostSettingsView.idealSize)
             window.isReleasedWhenClosed = false
             window.tabbingMode = .disallowed
             window.center()

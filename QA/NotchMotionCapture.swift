@@ -34,6 +34,44 @@ private final class RecordingEvents: NSObject, SCRecordingOutputDelegate {
     }
 }
 
+private final class HoverFrameTrace: NSObject, SCStreamOutput, @unchecked Sendable {
+    let queue = DispatchQueue(label: "dynamic-continent.qa.hover-frames")
+    private let startRow: Int
+    private let scale: Double
+    private var rows = ["mach_time,status,top_pt,bottom_pt,left_pt,right_pt"]
+    private var lastExtent: CGRect?
+
+    init(startRow: Int, scale: Double) {
+        self.startRow = startRow
+        self.scale = scale
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+                of type: SCStreamOutputType) {
+        guard type == .screen,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                    as? [[SCStreamFrameInfo: Any]],
+              let detail = attachments.first,
+              let raw = detail[.status] as? Int, let status = SCFrameStatus(rawValue: raw),
+              let tick = detail[.displayTime] as? UInt64 else { return }
+        if status == .complete, let image = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            lastExtent = NotchMotionCapture.capsuleExtent(in: image, startRow: startRow)
+        } else if status != .idle {
+            return
+        }
+        let fields = lastExtent.map { rect in
+            String(format: "%.1f,%.1f,%.1f,%.1f", rect.minY / scale, rect.maxY / scale,
+                   rect.minX / scale, rect.maxX / scale)
+        } ?? ",,,"
+        rows.append("\(tick),\(status == .complete ? "complete" : "idle"),\(fields)")
+    }
+
+    func write(to destination: URL) throws {
+        let text = queue.sync { rows.joined(separator: "\n") + "\n" }
+        try text.write(to: destination, atomically: true, encoding: .utf8)
+    }
+}
+
 @main
 private enum NotchMotionCapture {
     private static let personalID = "kr.flyjung.DynamicContinent"
@@ -53,12 +91,17 @@ private enum NotchMotionCapture {
     @MainActor
     private static func record(_ args: ArraySlice<String>) async throws {
         let fields = Array(args)
-        guard fields.count == 6, let width = Int(fields[3]), (340...720).contains(width),
+        guard [6, 7].contains(fields.count), let width = Int(fields[3]), (340...720).contains(width),
               let height = Int(fields[4]), (140...480).contains(height),
               let seconds = Int(fields[5]), (2...15).contains(seconds) else { throw MotionQAError.arguments }
         let target = URL(fileURLWithPath: fields[2])
         guard target.pathExtension.lowercased() == "mp4" else { throw MotionQAError.arguments }
         guard !FileManager.default.fileExists(atPath: target.path) else { throw MotionQAError.outputAlreadyExists }
+        let traceURL = fields.count == 7 ? URL(fileURLWithPath: fields[6]) : nil
+        if let traceURL {
+            guard traceURL.pathExtension == "csv" else { throw MotionQAError.arguments }
+            guard !FileManager.default.fileExists(atPath: traceURL.path) else { throw MotionQAError.outputAlreadyExists }
+        }
         guard NSRunningApplication.runningApplications(withBundleIdentifier: personalID).isEmpty else {
             throw MotionQAError.runningPersonalApp
         }
@@ -90,7 +133,8 @@ private enum NotchMotionCapture {
         config.sourceRect = CGRect(x: center - CGFloat(width) / 2, y: 0, width: CGFloat(width), height: CGFloat(height))
         config.width = Int(CGFloat(width) * screen.backingScaleFactor)
         config.height = Int(CGFloat(height) * screen.backingScaleFactor)
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: traceURL == nil ? 60 : 120)
+        if traceURL != nil { config.pixelFormat = kCVPixelFormatType_32BGRA }
         config.showsCursor = false
         config.capturesAudio = false
         config.captureMicrophone = false
@@ -103,6 +147,13 @@ private enum NotchMotionCapture {
         let output = SCRecordingOutput(configuration: destination, delegate: events)
         let capture = SCStream(filter: filter, configuration: config, delegate: nil)
         try capture.addRecordingOutput(output)
+        let trace = traceURL.map { _ in
+            HoverFrameTrace(startRow: Int(screen.safeAreaInsets.top * screen.backingScaleFactor),
+                            scale: screen.backingScaleFactor)
+        }
+        if let trace {
+            try capture.addStreamOutput(trace, type: .screen, sampleHandlerQueue: trace.queue)
+        }
         do {
             try await capture.startCapture()
             var didFinish = false
@@ -118,6 +169,7 @@ private enum NotchMotionCapture {
                 }
             }
             guard didFinish, output.recordedDuration.seconds > 0 else { throw MotionQAError.recordingDidNotFinish }
+            if let traceURL { try trace?.write(to: traceURL) }
         } catch {
             try? await capture.stopCapture()
             try? FileManager.default.removeItem(at: target)
@@ -164,7 +216,7 @@ private enum NotchMotionCapture {
 
     /// The neutral backdrop is visible at the left edge. Compare each scanline
     /// against that row to reject background and the camera strip above it.
-    private static func capsuleExtent(in image: CVPixelBuffer, startRow: Int) -> CGRect? {
+    fileprivate static func capsuleExtent(in image: CVPixelBuffer, startRow: Int) -> CGRect? {
         guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
         let width = CVPixelBufferGetWidth(image)
@@ -244,7 +296,7 @@ private enum NotchMotionCapture {
             }
         } catch {
             fputs("Notch motion QA: \(error)\n", stderr)
-            fputs("Usage: record QA_HOST QA_BACKDROP VIDEO.mp4 WIDTH_PT HEIGHT_PT SECONDS | measure VIDEO.mp4 SCALE START_Y_PT | slow VIDEO.mp4 SLOW.mp4\n", stderr)
+            fputs("Usage: record QA_HOST QA_BACKDROP VIDEO.mp4 WIDTH_PT HEIGHT_PT SECONDS [TRACE.csv] | measure VIDEO.mp4 SCALE START_Y_PT | slow VIDEO.mp4 SLOW.mp4\n", stderr)
             exit(2)
         }
     }

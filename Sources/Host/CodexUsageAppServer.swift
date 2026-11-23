@@ -11,26 +11,51 @@ enum CodexUsageAppServer {
 
     enum ReadError: Error { case invalidResponse, timeout, requiresSignIn }
 
-    static var installedHelper: URL? {
+    static var installedHelper: URL? { UsageUserScript.installed(named: "codex-usage") }
+
+    static func read(using helper: URL) async throws -> CodexUsageMeasurement {
+        do {
+            let data = try await UsageUserScript.read(using: helper, maximumBytes: 4_096)
+            return try decodeResponse(data)
+        } catch UsageUserScript.ReadError.invalidResponse {
+            throw ReadError.invalidResponse
+        } catch UsageUserScript.ReadError.timeout {
+            throw ReadError.timeout
+        }
+    }
+
+    static func decodeResponse(_ data: Data, now: Date = .now) throws -> CodexUsageMeasurement {
+        let payload = try JSONDecoder().decode(Payload.self, from: data)
+        let observedAt = Date(timeIntervalSince1970: Double(payload.observedAt))
+        guard abs(observedAt.timeIntervalSince(now)) <= 60 else { throw ReadError.invalidResponse }
+        if payload.requiresSignIn == true { throw ReadError.requiresSignIn }
+        return CodexUsageMeasurement(observedAt: observedAt, fiveHour: payload.fiveHour, weekly: payload.weekly)
+    }
+}
+
+enum UsageUserScript {
+    enum ReadError: Error { case invalidResponse, timeout }
+
+    static func installed(named name: String) -> URL? {
         let manager = FileManager.default
         guard let directory = try? manager.url(for: .applicationScriptsDirectory, in: .userDomainMask,
             appropriateFor: nil, create: false) else { return nil }
-        let url = directory.appendingPathComponent("codex-usage", isDirectory: false)
+        let url = directory.appendingPathComponent(name, isDirectory: false)
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isExecutableKey, .isSymbolicLinkKey]
         guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
               values.isExecutable == true, values.isSymbolicLink == false else { return nil }
         return url
     }
 
-    static func read(using helper: URL) async throws -> CodexUsageMeasurement {
+    static func read(using helper: URL, maximumBytes: Int, lifetimeMarker: Data? = nil) async throws -> Data {
         let task = try NSUserUnixTask(url: helper)
-        let run = try OutputCapture()
+        let run = try OutputCapture(maximumBytes: maximumBytes, lifetimeMarker: lifetimeMarker)
         let nullDevice = URL(fileURLWithPath: "/dev/null")
-        task.standardInput = try FileHandle(forReadingFrom: nullDevice)
+        task.standardInput = try run.lifetime?.fileHandleForReading ?? FileHandle(forReadingFrom: nullDevice)
         task.standardError = try FileHandle(forWritingTo: nullDevice)
         task.standardOutput = run.pipe.fileHandleForWriting
 
-        let data: Data = try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard run.start(continuation) else { return }
                 task.execute(withArguments: []) { error in
@@ -44,24 +69,25 @@ enum CodexUsageAppServer {
             run.finish(CancellationError())
         }
 
-        return try decodeResponse(data)
-    }
-
-    static func decodeResponse(_ data: Data, now: Date = .now) throws -> CodexUsageMeasurement {
-        let payload = try JSONDecoder().decode(Payload.self, from: data)
-        let observedAt = Date(timeIntervalSince1970: Double(payload.observedAt))
-        guard abs(observedAt.timeIntervalSince(now)) <= 60 else { throw ReadError.invalidResponse }
-        if payload.requiresSignIn == true { throw ReadError.requiresSignIn }
-        return CodexUsageMeasurement(observedAt: observedAt, fiveHour: payload.fiveHour, weekly: payload.weekly)
     }
 
     private final class OutputCapture: @unchecked Sendable {
         let pipe = Pipe()
+        let lifetime: Pipe?
+        private let maximumBytes: Int
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Data, Error>?
         private var finished = false
 
-        init() throws {
+        init(maximumBytes: Int, lifetimeMarker: Data?) throws {
+            self.maximumBytes = maximumBytes
+            if let lifetimeMarker {
+                let lifetime = Pipe()
+                try lifetime.fileHandleForWriting.write(contentsOf: lifetimeMarker)
+                self.lifetime = lifetime
+            } else {
+                lifetime = nil
+            }
             let output = pipe.fileHandleForReading.fileDescriptor
             let flags = fcntl(output, F_GETFL)
             guard flags >= 0, fcntl(output, F_SETFL, flags | O_NONBLOCK) >= 0 else { throw ReadError.invalidResponse }
@@ -85,6 +111,7 @@ enum CodexUsageAppServer {
                 return self.continuation
             }
             guard let continuation else { return }
+            try? lifetime?.fileHandleForWriting.close()
             try? pipe.fileHandleForWriting.close()
             defer { try? pipe.fileHandleForReading.close() }
             if let error {
@@ -92,8 +119,8 @@ enum CodexUsageAppServer {
                 return
             }
             let result = Result { () throws -> Data in
-                guard let bytes = try pipe.fileHandleForReading.read(upToCount: 4_097),
-                      !bytes.isEmpty, bytes.count <= 4_096 else { throw ReadError.invalidResponse }
+                guard let bytes = try pipe.fileHandleForReading.read(upToCount: maximumBytes + 1),
+                      !bytes.isEmpty, bytes.count <= maximumBytes else { throw ReadError.invalidResponse }
                 return bytes
             }
             continuation.resume(with: result)

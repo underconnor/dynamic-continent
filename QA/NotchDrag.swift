@@ -158,6 +158,29 @@ private func postMouse(_ type: CGEventType, _ point: CGPoint, option: Bool) thro
     event.post(tap: .cghidEventTap)
 }
 
+@MainActor
+private func clickFixture(folder: URL, file: String) throws {
+    guard AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+          !CGEventSource.buttonState(.combinedSessionState, button: .left),
+          let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+        throw NotchQAError.accessibility
+    }
+    let point = try finderSource(folder: folder, selection: [file])
+    var hit: AXUIElement?
+    var pid: pid_t = 0
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+          let hit, AXUIElementGetPid(hit, &pid) == .success, pid == finder.processIdentifier,
+          let owner = attribute(hit, kAXWindowAttribute), CFGetTypeID(owner) == AXUIElementGetTypeID(),
+          attribute(unsafeDowncast(owner, to: AXUIElement.self), kAXTitleAttribute) as? String == folder.lastPathComponent else {
+        throw NotchQAError.finderFixtureWindow
+    }
+    try postMouse(.mouseMoved, point, option: false)
+    try postMouse(.leftMouseDown, point, option: false)
+    Thread.sleep(forTimeInterval: 0.05)
+    try postMouse(.leftMouseUp, point, option: false)
+    print("qa_finder_fixture_clicked=true")
+}
+
 private func postOption(pressed: Bool) {
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: pressed) else { return }
     event.type = .flagsChanged
@@ -408,6 +431,9 @@ private enum NotchQA {
             case "probe":
                 guard arguments.count == 2 else { throw NotchQAError.arguments }
                 try runProbe(folder: validatedFolder(arguments[1]))
+            case "click-fixture":
+                guard arguments.count == 3 else { throw NotchQAError.arguments }
+                try clickFixture(folder: validatedFolder(arguments[1]), file: arguments[2])
             case "drag":
                 guard arguments.count >= 6, AXIsProcessTrusted(),
                       let hold = Double(arguments[4]), (0.15...3).contains(hold) else { throw NotchQAError.arguments }
@@ -450,7 +476,7 @@ private enum NotchQA {
             }
         } catch {
             fputs("Notch QA: \(error)\n", stderr)
-            fputs("Usage: display | probe FIXTURE_FOLDER | drag FIXTURE_FOLDER notch|below|probe|DEPTH APP|probe:PID HOLD_SECONDS FILE... [--option] [--proof RECEIPT] | hover notch|below|away|DEPTH | observe APP | cancel APP\n", stderr)
+            fputs("Usage: display | probe FIXTURE_FOLDER | click-fixture FIXTURE_FOLDER FILE | drag FIXTURE_FOLDER notch|below|probe|DEPTH APP|probe:PID HOLD_SECONDS FILE... [--option] [--proof RECEIPT] | hover notch|below|away|DEPTH | observe APP | cancel APP\n", stderr)
             exit(2)
         }
     }

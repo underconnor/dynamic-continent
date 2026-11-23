@@ -22,6 +22,7 @@ final class CodexUsageStore: ObservableObject {
     private static let liveKey = "codexUsageLiveEnabled"
     private static let signInMessage = "Codex CLI에 로그인한 뒤 사용량을 새로 고쳐 주세요."
     private let defaults: UserDefaults
+    private let findHelper: () -> URL?
     private let reader = CodexUsageReader()
     private var bookmark: Data?
     private var folderPanel: NSOpenPanel?
@@ -31,22 +32,43 @@ final class CodexUsageStore: ObservableObject {
     private var readWarning: String?
     private var requiresLiveSignIn = false
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, findHelper: @escaping () -> URL? = { CodexUsageAppServer.installedHelper }) {
         self.defaults = defaults
+        self.findHelper = findHelper
         bookmark = defaults.data(forKey: Self.bookmarkKey)
-        isLiveEnabled = defaults.object(forKey: Self.liveKey) as? Bool ?? true
-        hasLiveHelper = CodexUsageAppServer.installedHelper != nil
+        isLiveEnabled = Self.livePreference(in: defaults)
+        hasLiveHelper = findHelper() != nil
         prepareSource()
+    }
+
+    static func hasConfiguredSource(in defaults: UserDefaults) -> Bool {
+        defaults.data(forKey: bookmarkKey) != nil
+            || (livePreference(in: defaults) && CodexUsageAppServer.installedHelper != nil)
+    }
+
+    private static func livePreference(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: liveKey) as? Bool ?? true
     }
 
     var isSessionsConnected: Bool { bookmark != nil }
     var isConnected: Bool { isSessionsConnected || (isLiveEnabled && hasLiveHelper) }
+    var isRefreshing: Bool { refreshTask != nil }
 
     var sourceDescription: String {
         switch source {
         case .appServer: "Codex App Server"
         case .sessions: "Codex 세션 기록"
         case nil: "연결되지 않음"
+        }
+    }
+
+    func updateHelperAvailability() {
+        let available = findHelper() != nil
+        guard hasLiveHelper != available else { return }
+        hasLiveHelper = available
+        if isLiveEnabled {
+            resetRefresh()
+            prepareSource()
         }
     }
 
@@ -128,7 +150,7 @@ final class CodexUsageStore: ObservableObject {
     func refresh() {
         guard refreshTask == nil else { return }
         lastAttempt = .now
-        let helper = CodexUsageAppServer.installedHelper
+        let helper = findHelper()
         hasLiveHelper = helper != nil
         let live = isLiveEnabled ? helper : nil
         let bookmark = self.bookmark

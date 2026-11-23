@@ -3,6 +3,37 @@ import CoreGraphics
 import os
 import QuartzCore
 
+enum ShelfHoverPlacement: String, CaseIterable {
+    case notch, belowMenuBar, manual
+    static let defaultsKey = "shelfHoverPlacement"
+    static func current(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .belowMenuBar
+    }
+}
+
+struct ShelfSessionAvailability {
+    var screensAwake = true
+    var systemAwake = true
+    var sessionActive = true
+
+    var allowsInteraction: Bool { screensAwake && systemAwake && sessionActive }
+}
+
+struct ShelfSystemPriority {
+    private var nextCheck: TimeInterval = 0
+    private var expanded = false
+
+    mutating func shouldYield(at now: TimeInterval, overlappingPicker: Bool, committingDrop: Bool,
+                              scan: () -> Bool) -> Bool {
+        if overlappingPicker { return true }
+        if committingDrop || now >= nextCheck {
+            expanded = scan()
+            nextCheck = now + 0.15
+        }
+        return expanded
+    }
+}
+
 @MainActor
 struct NotchDropGeometry {
     static let cardHeight: CGFloat = 90
@@ -14,6 +45,9 @@ struct NotchDropGeometry {
     let dropFrame: NSRect
     let topGuideWidth: CGFloat
     private let shelfTop: CGFloat
+    private let visibleFrame: NSRect
+    let systemAnchor: CGPoint // Window Server display coordinates, measured from the top left.
+    let systemBandHeight: CGFloat
 
     static func current() -> Self? {
         let screens = NSScreen.screens
@@ -29,6 +63,7 @@ struct NotchDropGeometry {
 
     private init(screen: NSScreen) {
         let frame = screen.frame
+        visibleFrame = screen.visibleFrame
         let top = frame.maxY
         let center: CGFloat
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, left.maxX < right.minX {
@@ -38,7 +73,11 @@ struct NotchDropGeometry {
             center = frame.midX
             topGuideWidth = 54
         }
-        let topBand = max(screen.safeAreaInsets.top, 24)
+        let topBand = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
+        let display = CGDisplayBounds(displayID)
+        systemAnchor = CGPoint(x: display.minX + center - frame.minX, y: display.minY)
+        systemBandHeight = topBand
         shelfTop = top - topBand - Self.gapBelowNotch
         hoverFrame = NSRect(x: center - 55, y: top - topBand - 6, width: 110, height: topBand + 7)
         dropFrame = NSRect(x: center - Self.capsuleWidth / 2, y: shelfTop - Self.cardHeight,
@@ -46,7 +85,53 @@ struct NotchDropGeometry {
         approachFrame = dropFrame.insetBy(dx: -46, dy: -38).intersection(frame)
     }
 
-    static let shelfFeedbackHeight: CGFloat = 20
+    func trigger(for placement: ShelfHoverPlacement) -> CGRect {
+        switch placement {
+        case .notch: hoverFrame
+        case .belowMenuBar: CGRect(x: hoverFrame.minX, y: shelfTop - 10, width: hoverFrame.width, height: 18)
+        case .manual: .null
+        }
+    }
+
+    // Expanded system surfaces can extend below the menu bar. Inspect bounds and
+    // owner only. A compact activity confined to the system band leaves room below.
+    func isExpandedSystemSurface(_ bounds: CGRect, level: Int, alpha: Double) -> Bool {
+        let top = bounds.minY - systemAnchor.y
+        return alpha > 0.04 && level >= 0 && bounds.width >= 64 && bounds.width < 900
+            && top >= -12 && top <= systemBandHeight + Self.gapBelowNotch
+            && bounds.minX < systemAnchor.x + 16 && bounds.maxX > systemAnchor.x - 16
+            && bounds.maxY > systemAnchor.y + systemBandHeight + Self.gapBelowNotch
+    }
+
+    func systemSurfaceIsExpanded() -> Bool {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        for row in rows {
+            guard let dict = row[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = dict["X"], let y = dict["Y"], let width = dict["Width"], let height = dict["Height"],
+                  let level = row[kCGWindowLayer as String] as? Int,
+                  isExpandedSystemSurface(CGRect(x: x, y: y, width: width, height: height),
+                                          level: level, alpha: row[kCGWindowAlpha as String] as? Double ?? 1),
+                  let pid = row[kCGWindowOwnerPID as String] as? pid_t,
+                  let owner = NSRunningApplication(processIdentifier: pid),
+                  let path = owner.bundleURL?.path else { continue }
+            if path.hasPrefix("/System/Library/") && owner.activationPolicy != .regular { return true }
+        }
+        return false
+    }
+
+    static let shelfFeedbackHeight: CGFloat = 36
+
+    var cameraPopoverAnchorFrame: NSRect {
+        NSRect(x: dropFrame.midX - 1, y: shelfTop - 2, width: 2, height: 2)
+    }
+
+    func cameraPopoverFits(_ contentSize: NSSize) -> Bool {
+        // Leave room for the native arrow and outer frame below the anchor.
+        let frameAllowance: CGFloat = 24
+        return contentSize.width + frameAllowance <= visibleFrame.width
+            && contentSize.height + frameAllowance <= cameraPopoverAnchorFrame.minY - visibleFrame.minY
+    }
 
     func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136)) -> NSRect {
         let height = size.height + (showsFeedback ? Self.shelfFeedbackHeight : 0)
@@ -69,7 +154,13 @@ struct NotchDropGeometry {
 
 @MainActor
 final class NotchPanel: NSPanel {
-    init(content: NSView, level: NSWindow.Level) {
+    private let acceptsKeyboard: Bool
+    private let onEscape: (() -> Bool)?
+
+    init(content: NSView, level: NSWindow.Level, acceptsKeyboard: Bool = false,
+         onEscape: (() -> Bool)? = nil) {
+        self.acceptsKeyboard = acceptsKeyboard
+        self.onEscape = onEscape
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         self.level = level
@@ -77,6 +168,7 @@ final class NotchPanel: NSPanel {
         animationBehavior = .none
         hidesOnDeactivate = false
         isMovable = false
+        becomesKeyOnlyIfNeeded = true
         hasShadow = false
         acceptsMouseMovedEvents = true
         isOpaque = false
@@ -84,8 +176,13 @@ final class NotchPanel: NSPanel {
         contentView = content
     }
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { acceptsKeyboard }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}", onEscape?() == true { return }
+        super.sendEvent(event)
+    }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
@@ -107,6 +204,7 @@ final class NotchFileDropView: NSView {
     private let files = NSStackView()
     private let onDrop: ([URL], NSWindow, Bool) -> Bool
     private let onDragFinished: () -> Void
+    private let canCommitAt: (NSPoint) -> Bool
     private var showsStore = false
     private var highlighted = false
     private var draggingSequence: Int?
@@ -114,13 +212,16 @@ final class NotchFileDropView: NSView {
     private var topGuideWidth: CGFloat = 54
     private var capsuleHitPath = CGPath(rect: .zero, transform: nil)
     private var cameraHitRect = NSRect.zero
+    private var pickerOcclusions: [NSRect] = []
     private var guideVisible = false
     private var summarizedBoard: (name: NSPasteboard.Name, changeCount: Int)?
     private var fileCount = 0
 
-    init(onDrop: @escaping ([URL], NSWindow, Bool) -> Bool, onDragFinished: @escaping () -> Void) {
+    init(onDrop: @escaping ([URL], NSWindow, Bool) -> Bool, onDragFinished: @escaping () -> Void,
+         canCommitAt: @escaping (NSPoint) -> Bool = { _ in true }) {
         self.onDrop = onDrop
         self.onDragFinished = onDragFinished
+        self.canCommitAt = canCommitAt
         super.init(frame: .zero)
         wantsLayer = true
         registerForDraggedTypes([.fileURL])
@@ -201,13 +302,34 @@ final class NotchFileDropView: NSView {
         let camera = NSRect(x: bounds.midX - topGuideWidth / 2, y: cameraBottom, width: topGuideWidth,
                             height: max(0, bounds.maxY - cameraBottom))
         cameraHitRect = camera.insetBy(dx: -9, dy: 0)
+        updateHitBackings()
+    }
+
+    func setPickerOcclusions(_ frames: [NSRect]) {
+        guard let window else { return }
+        let localFrames = frames.map { convert(window.convertFromScreen($0), from: nil) }.filter { $0.intersects(bounds) }
+        guard localFrames != pickerOcclusions else { return }
+        pickerOcclusions = localFrames
+        updateHitBackings()
+        if guideConflictsWithPicker {
+            setGuideVisible(false, animated: false)
+        }
+    }
+
+    private func updateHitBackings() {
+        let masked = pickerOcclusions.map { CGPath(rect: $0, transform: nil) }
+        let camera = CGPath(rect: cameraHitRect.insetBy(dx: 9, dy: 0), transform: nil)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hitBacking.frame = bounds
-        hitBacking.path = capsuleHitPath
+        hitBacking.path = masked.reduce(capsuleHitPath) { $0.subtracting($1) }
         cameraHitBacking.frame = bounds
-        cameraHitBacking.path = CGPath(rect: camera, transform: nil)
+        cameraHitBacking.path = masked.reduce(camera) { $0.subtracting($1) }
         CATransaction.commit()
+    }
+
+    private var guideConflictsWithPicker: Bool {
+        pickerOcclusions.contains { capsuleHitPath.intersects(CGPath(rect: $0, transform: nil)) }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -254,7 +376,8 @@ final class NotchFileDropView: NSView {
             ?? NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
     }
 
-    func setGuideVisible(_ visible: Bool, animated: Bool = true) {
+    func setGuideVisible(_ requested: Bool, animated: Bool = true) {
+        let visible = requested && !guideConflictsWithPicker
         guard visible != guideVisible || !animated, let layer = surface.layer else { return }
         guideVisible = visible
         let topCenter = surface.convertToLayer(NSPoint(x: surface.bounds.midX, y: surface.bounds.maxY))
@@ -325,7 +448,7 @@ final class NotchFileDropView: NSView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         reportDragLocation("Dropped", sender: sender)
         let pasteboard = sender.draggingPasteboard
-        guard acceptsCopy(sender), let window,
+        guard acceptsCopy(sender), let window, canCommitAt(window.convertPoint(toScreen: sender.draggingLocation)),
               let urls = pasteboard.readObjects(
                 forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
               ) as? [URL], !urls.isEmpty, urls.count == pasteboard.pasteboardItems?.count,
@@ -347,7 +470,7 @@ final class NotchFileDropView: NSView {
     }
 
     private func containsDropPoint(_ point: NSPoint) -> Bool {
-        capsuleHitPath.contains(point) || cameraHitRect.contains(point)
+        (capsuleHitPath.contains(point) || cameraHitRect.contains(point)) && !pickerOcclusions.contains { $0.contains(point) }
     }
 
     nonisolated private static func isLocalFileURL(_ url: URL) -> Bool {

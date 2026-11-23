@@ -20,7 +20,34 @@ private enum NotchLayoutChecks {
 
         let lowerTop = NotchDropGeometry.cardHeight
         let gap = NotchDropGeometry.gapBelowNotch
+        var session = ShelfSessionAvailability()
+        session.screensAwake = false
+        session.systemAwake = false
+        session.systemAwake = true
+        precondition(!session.allowsInteraction)
+        session.sessionActive = false
+        session.screensAwake = true
+        precondition(!session.allowsInteraction)
+        session.sessionActive = true
+        precondition(session.allowsInteraction)
         precondition(gap >= 8, "Keep the lower island visibly separate.")
+        let trigger = geometry.trigger(for: .belowMenuBar)
+        precondition(geometry.trigger(for: .manual).isNull)
+        precondition(!trigger.contains(NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.midY)))
+        precondition(trigger.midX == geometry.dropFrame.midX)
+        let anchor = geometry.systemAnchor
+        let compact = CGRect(x: anchor.x - 95, y: anchor.y, width: 190, height: geometry.systemBandHeight)
+        let expanded = CGRect(x: anchor.x - 145, y: anchor.y, width: 290, height: geometry.systemBandHeight + 85)
+        precondition(!geometry.isExpandedSystemSurface(compact, level: 25, alpha: 1))
+        precondition(geometry.isExpandedSystemSurface(expanded, level: 25, alpha: 1))
+        precondition(!geometry.isExpandedSystemSurface(expanded.offsetBy(dx: 450, dy: 0), level: 25, alpha: 1))
+        precondition(!geometry.isExpandedSystemSurface(expanded, level: 25, alpha: 0))
+        var priority = ShelfSystemPriority()
+        precondition(!priority.shouldYield(at: 1, overlappingPicker: false, committingDrop: false) { false })
+        precondition(!priority.shouldYield(at: 1.02, overlappingPicker: false, committingDrop: false) { fatalError("Cached") })
+        precondition(priority.shouldYield(at: 1.03, overlappingPicker: false, committingDrop: true) { true })
+        precondition(priority.shouldYield(at: 1.04, overlappingPicker: true, committingDrop: true) { fatalError("Already sharing") })
+        precondition(!priority.shouldYield(at: 1.20, overlappingPicker: false, committingDrop: false) { false })
         for feedback in [false, true] {
             let shelf = geometry.shelfFrame(showsFeedback: feedback)
             precondition(shelf.midX == geometry.dropFrame.midX)

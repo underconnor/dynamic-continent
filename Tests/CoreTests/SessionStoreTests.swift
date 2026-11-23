@@ -259,8 +259,11 @@ struct SessionStoreTests {
         let stage = try reopened.vault.stage(attempt)
         let selectedFile = try #require(reopened.session.files.first)
         let revealed = try reopened.vault.withOriginalURL(of: selectedFile) { $0 }
+        let snapshot = try reopened.vault.shelfSnapshot(of: selectedFile)
         #expect(revealed.lastPathComponent == moved.lastPathComponent)
         #expect(stage.urls[0].lastPathComponent == moved.lastPathComponent)
+        #expect(snapshot.url.lastPathComponent == moved.lastPathComponent)
+        #expect(try Data(contentsOf: snapshot.url) == updated)
         #expect(try Data(contentsOf: stage.urls[0]) == updated)
         #expect(try Data(contentsOf: moved) == updated)
     }
@@ -292,11 +295,224 @@ struct SessionStoreTests {
         #expect(throws: FileVaultError.replacedFile) {
             try store.vault.withOriginalURL(of: oldEntry) { _ in Issue.record("Unexpected replacement was revealed.") }
         }
+        #expect(throws: FileVaultError.replacedFile) { try store.vault.shelfSnapshot(of: oldEntry) }
         try store.remove([oldEntry.id])
         #expect(try store.add([selected]).added == 1)
         let retry = try #require(try store.beginShare())
         let stage = try store.vault.stage(retry)
         #expect(try Data(contentsOf: stage.urls[1]) == replacement)
+    }
+
+    @Test
+    func shelfSnapshotLivesThroughRemovalAndReleasesOnlyItsOwnCopy() throws {
+        let fixture = try Fixture()
+        let original = try fixture.makeFile("preview.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([original])
+        let file = try #require(store.session.files.first)
+        let attempt = try #require(try store.beginShare())
+        let batch = try store.vault.stage(attempt)
+
+        var snapshot: ShelfFileSnapshot? = try store.vault.shelfSnapshot(of: file)
+        let previewURL = try #require(snapshot?.url)
+        try store.remove([file.id])
+        let edited = Data("edited in place".utf8)
+        try edited.write(to: original)
+
+        #expect(store.session.files.isEmpty)
+        #expect(store.session.attempt?.id == attempt.id)
+        #expect(try Data(contentsOf: previewURL) == Data("fixture".utf8))
+        snapshot = nil
+        #expect(!fixture.exists(previewURL))
+        #expect(try Data(contentsOf: batch.urls[0]) == Data("fixture".utf8))
+        #expect(try Data(contentsOf: original) == edited)
+    }
+
+    @Test(arguments: [false, true])
+    func concurrentShelfAndShareCopiesRespectTheSameRootLimit(shareSecondFile: Bool) async throws {
+        let fixture = try Fixture()
+        let root = fixture.root.appendingPathComponent("staging", isDirectory: true)
+        let firstVault = try FileVault(root: root, byteLimit: 36 * 1024 * 1024)
+        let secondVault = try FileVault(root: root, byteLimit: 36 * 1024 * 1024)
+        let contents = Data(repeating: 0x61, count: 24 * 1024 * 1024)
+        let first = try fixture.makeFile("first.bin")
+        let second = try fixture.makeFile("second.bin")
+        try contents.write(to: first)
+        try contents.write(to: second)
+        let firstFile = try FileVault.reference(to: first)
+        let secondFile = try FileVault.reference(to: second)
+        let share = ShareAttempt(id: UUID(), files: [secondFile])
+
+        enum Copy {
+            case snapshot(ShelfFileSnapshot)
+            case share(StagedBatch)
+        }
+
+        let preview = Task.detached { Result { Copy.snapshot(try firstVault.shelfSnapshot(of: firstFile)) } }
+        let other = Task.detached {
+            Result {
+                if shareSecondFile { return Copy.share(try secondVault.stage(share)) }
+                return Copy.snapshot(try secondVault.shelfSnapshot(of: secondFile))
+            }
+        }
+        let results = await [preview.value, other.value]
+        let successes = results.compactMap { try? $0.get() }
+        #expect(successes.count == 1)
+        for case .failure(let error) in results {
+            #expect(error as? FileVaultError == .stagingFull)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path)
+            .filter { UUID(uuidString: $0) != nil }.count == 1)
+        for copy in successes {
+            switch copy {
+            case .snapshot(let snapshot):
+                #expect(try FileVault.metadata(snapshot.url).st_size == contents.count)
+            case .share(let batch):
+                #expect(try FileVault.metadata(batch.urls[0]).st_size == contents.count)
+            }
+        }
+        secondVault.discard(share.id)
+    }
+
+    @Test
+    func stagingLimitFailureReclaimsAnIncompleteBatch() throws {
+        let fixture = try Fixture()
+        let root = fixture.root.appendingPathComponent("staging", isDirectory: true)
+        let vault = try FileVault(root: root, byteLimit: 36 * 1024 * 1024)
+        let contents = Data(repeating: 0x62, count: 24 * 1024 * 1024)
+        let originals = try [fixture.makeFile("first.bin"), fixture.makeFile("second.bin")]
+        for url in originals { try contents.write(to: url) }
+        let files = try originals.map { try FileVault.reference(to: $0) }
+        let attempt = ShareAttempt(id: UUID(), files: files)
+
+        #expect(throws: FileVaultError.stagingFull) { try vault.stage(attempt) }
+        #expect(!fixture.exists(root.appendingPathComponent(attempt.id.uuidString)))
+        let snapshot = try vault.shelfSnapshot(of: files[1])
+        #expect(try FileVault.metadata(snapshot.url).st_size == contents.count)
+    }
+
+    @Test
+    func cancelledCopyLeavesTheLockQueueBeforeTheOtherCopyFinishes() async throws {
+        let fixture = try Fixture()
+        let root = fixture.root.appendingPathComponent("staging", isDirectory: true)
+        let vault = try FileVault(root: root)
+        let file = try FileVault.reference(to: fixture.makeFile("original.txt"))
+        let path = root.appendingPathComponent(".copy.lock").path
+        let lock = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        try #require(lock >= 0)
+        defer { close(lock) }
+        try #require(flock(lock, LOCK_EX) == 0)
+        let probe = open(path, O_RDWR | O_CLOEXEC)
+        try #require(probe >= 0)
+        defer { close(probe) }
+        let waiting = Task.detached { try vault.shelfSnapshot(of: file) }
+        try await Task.sleep(for: .milliseconds(100))
+        waiting.cancel()
+        // Release on timeout so the test can report if staging still blocks in flock.
+        let watchdog = Task.detached {
+            try await Task.sleep(for: .seconds(2))
+            _ = flock(lock, LOCK_UN)
+        }
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        watchdog.cancel()
+        _ = await watchdog.result
+        let stillHeld = flock(probe, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK
+        #expect(stillHeld)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == [".copy.lock"])
+    }
+
+    @Test
+    func shelfExportPublishesOnlyACompleteCopyAndPreservesConflicts() async throws {
+        let fixture = try Fixture()
+        let source = try fixture.makeFile("original.txt")
+        let existing = try fixture.makeFile("destination/existing.txt")
+        let bytes = Data("existing file must survive".utf8)
+        try bytes.write(to: existing)
+        let directory = existing.deletingLastPathComponent()
+        let destination = directory.appendingPathComponent("copy.txt")
+        let cancelled = directory.appendingPathComponent("cancelled.txt")
+        let file = try FileVault.reference(to: source)
+        let vault = try FileVault(root: fixture.root.appendingPathComponent("staging", isDirectory: true))
+        let snapshot = try vault.shelfSnapshot(of: file)
+
+        #expect(throws: POSIXError(.EEXIST)) { try snapshot.export(to: existing) }
+        #expect(try Data(contentsOf: existing) == bytes)
+        let task = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try snapshot.export(to: cancelled)
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(!fixture.exists(cancelled))
+
+        try snapshot.export(to: destination)
+        #expect(try Data(contentsOf: destination) == Data(contentsOf: source))
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)) == ["existing.txt", "copy.txt"])
+    }
+
+    @Test(arguments: [UInt32(0), UInt32(UF_HIDDEN)])
+    func shelfCopiesPreserveAttributesAndKeepPrivatePermissions(flags: UInt32) throws {
+        let fixture = try Fixture()
+        let source = try fixture.makeFile("original.txt")
+        let attribute = "com.flyjung.DynamicContinent.fixture"
+        let value = Data("synthetic metadata".utf8)
+        try #require(value.withUnsafeBytes {
+            setxattr(source.path, attribute, $0.baseAddress, $0.count, 0, 0)
+        } == 0)
+        try #require(chflags(source.path, flags) == 0)
+        try #require(chmod(source.path, 0o444) == 0)
+        let file = try FileVault.reference(to: source)
+        let vault = try FileVault(root: fixture.root.appendingPathComponent("staging", isDirectory: true))
+        let snapshot = try vault.shelfSnapshot(of: file)
+        let destination = fixture.root.appendingPathComponent("exported.txt")
+        try snapshot.export(to: destination)
+
+        let metadata = try FileVault.metadata(source)
+        for (copy, permissions) in [(snapshot.url, 0o600), (destination, 0o400)] {
+            let info = try FileVault.metadata(copy)
+            #expect(info.st_flags == 0)
+            #expect(info.st_mode & 0o777 == permissions)
+            #expect(info.st_ino != metadata.st_ino)
+            var stored = Data(count: value.count)
+            let count = stored.withUnsafeMutableBytes {
+                getxattr(copy.path, attribute, $0.baseAddress, $0.count, 0, 0)
+            }
+            #expect(count == value.count)
+            #expect(stored == value)
+            #expect(try Data(contentsOf: copy) == Data(contentsOf: source))
+        }
+    }
+
+    @Test(arguments: [0o755, 0o700, 0o4755])
+    func executableShelfCopiesPreserveOnlySafeOwnerPermissions(originalMode: Int) throws {
+        let fixture = try Fixture()
+        let source = try fixture.makeFile("executable-fixture")
+        let aclText = "!#acl 1\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:allow:read\n"
+        let acl = try #require(acl_from_text(aclText))
+        defer { acl_free(UnsafeMutableRawPointer(acl)) }
+        try #require(acl_set_file(source.path, ACL_TYPE_EXTENDED, acl) == 0)
+        try #require(chmod(source.path, mode_t(originalMode)) == 0)
+        let file = try FileVault.reference(to: source)
+        let vault = try FileVault(root: fixture.root.appendingPathComponent("staging", isDirectory: true))
+        let snapshot = try vault.shelfSnapshot(of: file)
+        let clipboard = try vault.shelfClipboardCopy(of: file)
+        let destination = fixture.root.appendingPathComponent("exported-fixture")
+        try snapshot.export(to: destination)
+
+        #expect(try FileVault.metadata(source).st_mode & 0o7777 == originalMode)
+        #expect(try FileVault.metadata(snapshot.url).st_mode & 0o7777 == 0o600)
+        for copy in [clipboard.url, destination] {
+            #expect(try FileVault.metadata(copy).st_mode & 0o7777 == 0o700)
+            #expect(try Data(contentsOf: copy) == Data(contentsOf: source))
+        }
+        for copy in [snapshot.url, clipboard.url, destination] {
+            if let copiedACL = acl_get_file(copy.path, ACL_TYPE_EXTENDED) {
+                defer { acl_free(UnsafeMutableRawPointer(copiedACL)) }
+                var entry: acl_entry_t?
+                #expect(acl_get_entry(copiedACL, Int32(ACL_FIRST_ENTRY.rawValue), &entry) != 0)
+            } else {
+                #expect(errno == ENOENT)
+            }
+        }
     }
 
     @Test(.enabled(if: geteuid() != 0))

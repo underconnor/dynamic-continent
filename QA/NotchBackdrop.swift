@@ -27,7 +27,7 @@ private enum NotchBackdrop {
         if motion {
             guard arguments.count == 3, let requestedWidth = Int(arguments[1]),
                   (340...720).contains(requestedWidth), let requestedHeight = Int(arguments[2]),
-                  (140...480).contains(requestedHeight) else { exit(2) }
+                  (140...760).contains(requestedHeight) else { exit(2) }
             width = CGFloat(requestedWidth)
             height = CGFloat(requestedHeight)
         }
