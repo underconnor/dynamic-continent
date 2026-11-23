@@ -6,13 +6,15 @@ public struct SessionFile: Codable, Equatable, Identifiable, Sendable {
     public var selectedFolder: String { url.deletingLastPathComponent().path }
     let url: URL
     let identity: FileIdentity
+    let volumeID: UUID?
     var bookmark: FileBookmark?
 
-    init(url: URL, identity: FileIdentity, bookmark: FileBookmark?) {
+    init(url: URL, identity: FileIdentity, volumeID: UUID?, bookmark: FileBookmark?) {
         id = UUID()
         name = url.lastPathComponent
         self.url = url
         self.identity = identity
+        self.volumeID = volumeID
         self.bookmark = bookmark
     }
 }

@@ -243,6 +243,78 @@ struct SessionStoreTests {
     }
 
     @Test
+    func bookmarkFollowsMovedOriginalAndReadsLatestContentsAfterReopen() throws {
+        let fixture = try Fixture()
+        let selected = try fixture.makeFile("original.txt")
+        var store: SessionStore? = try SessionStore(directory: fixture.store)
+        try #require(store).add([selected])
+        store = nil
+
+        let moved = fixture.root.appendingPathComponent("renamed.txt")
+        try FileManager.default.moveItem(at: selected, to: moved)
+        let updated = Data("edited in place".utf8)
+        try updated.write(to: moved)
+        let reopened = try SessionStore(directory: fixture.store)
+        let attempt = try #require(try reopened.beginShare())
+        let stage = try reopened.vault.stage(attempt)
+        #expect(stage.urls[0].lastPathComponent == moved.lastPathComponent)
+        #expect(try Data(contentsOf: stage.urls[0]) == updated)
+        #expect(try Data(contentsOf: moved) == updated)
+    }
+
+    @Test
+    func reusedPathCannotSilentlySubstituteAnotherFile() throws {
+        let fixture = try Fixture()
+        let first = try fixture.makeFile("first.txt")
+        let selected = try fixture.makeFile("selected.txt")
+        var previous: SessionStore? = try SessionStore(directory: fixture.store)
+        try #require(previous).add([first, selected])
+        previous = nil
+
+        let moved = fixture.root.appendingPathComponent("moved.txt")
+        try FileManager.default.moveItem(at: selected, to: moved)
+        let replacement = Data("replacement".utf8)
+        try replacement.write(to: selected)
+
+        let store = try SessionStore(directory: fixture.store)
+        let attempt = try #require(try store.beginShare())
+        #expect(throws: FileVaultError.replacedFile) { try store.vault.stage(attempt) }
+        #expect(try store.preparationFailed(attempt.id))
+        #expect(!fixture.exists(fixture.stage(attempt.id)))
+        #expect(store.session.files.count == 2)
+        #expect(try Data(contentsOf: moved) == Data("fixture".utf8))
+        #expect(try Data(contentsOf: selected) == replacement)
+
+        let oldEntry = try #require(store.session.files.first { $0.name == "selected.txt" })
+        try store.remove([oldEntry.id])
+        #expect(try store.add([selected]).added == 1)
+        let retry = try #require(try store.beginShare())
+        let stage = try store.vault.stage(retry)
+        #expect(try Data(contentsOf: stage.urls[1]) == replacement)
+    }
+
+    @Test(.enabled(if: geteuid() != 0))
+    func revokedReadAccessAbortsWholeBatchAndCanRecover() throws {
+        let fixture = try Fixture()
+        let first = try fixture.makeFile("first.txt")
+        let restricted = try fixture.makeFile("restricted.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([first, restricted])
+        let mode = try FileVault.metadata(restricted).st_mode & 0o777
+        defer { _ = chmod(restricted.path, mode) }
+        try #require(chmod(restricted.path, 0) == 0)
+        let attempt = try #require(try store.beginShare())
+        #expect(throws: FileVaultError.unavailable) { try store.vault.stage(attempt) }
+        #expect(try store.preparationFailed(attempt.id))
+        #expect(!fixture.exists(fixture.stage(attempt.id)))
+        #expect(store.session.files.count == 2)
+        try #require(chmod(restricted.path, mode) == 0)
+        let retry = try #require(try store.beginShare())
+        let stage = try store.vault.stage(retry)
+        #expect(try stage.urls.map { try Data(contentsOf: $0) } == [first, restricted].map { try Data(contentsOf: $0) })
+    }
+
+    @Test
     func interruptedPreparationDiscardsCopiesButInterruptedSharingRetainsThem() throws {
         let fixture = try Fixture()
         var store: SessionStore? = try SessionStore(directory: fixture.store)

@@ -2,13 +2,14 @@ import Darwin
 import Foundation
 
 public enum FileVaultError: LocalizedError, Equatable, Sendable {
-    case unsupportedFile, unavailable, cloudFileNotDownloaded, changedDuringCopy
+    case unsupportedFile, unavailable, replacedFile, cloudFileNotDownloaded, changedDuringCopy
     case tooManyFiles, stagingFull, stagingUnavailable
 
     public var errorDescription: String? {
         switch self {
         case .unsupportedFile: "로컬 일반 파일을 선택하세요. 폴더와 심볼릭 링크는 지원하지 않습니다."
         case .unavailable: "파일을 열 수 없습니다. 파일 위치와 접근 권한을 확인한 뒤 다시 추가하세요."
+        case .replacedFile: "선택한 파일이 다른 파일로 교체되었습니다. 목록에서 항목을 제거하고 공유할 파일을 다시 추가하세요."
         case .cloudFileNotDownloaded: "클라우드 파일을 먼저 다운로드하세요."
         case .changedDuringCopy: "준비 중 파일이 변경되었습니다. 편집을 마친 뒤 다시 시도하세요."
         case .tooManyFiles: "목록에는 파일을 최대 \(FileVault.maximumFiles)개까지 추가할 수 있습니다."
@@ -59,9 +60,11 @@ public struct FileVault: Sendable {
         let url = selectedURL.standardizedFileURL
         let info = try inspect(url)
         let bookmark = makeBookmark(for: selectedURL) ?? makeBookmark(for: url)
+        let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
         return SessionFile(
             url: URL(fileURLWithPath: url.path, isDirectory: false),
             identity: FileIdentity(device: info.st_dev, inode: info.st_ino),
+            volumeID: volume.flatMap(UUID.init(uuidString:)),
             bookmark: bookmark
         )
     }
@@ -94,7 +97,7 @@ public struct FileVault: Sendable {
                     throw FileVaultError.unsupportedFile
                 }
                 let output = fileDirectory.appendingPathComponent(name, isDirectory: false)
-                try copy(resolved.url, to: output, available: &available)
+                try copy(resolved.url, selection: file, to: output, available: &available)
                 urls.append(output)
                 if resolved.isStale {
                     guard let fresh = Self.makeBookmark(for: resolved.url),
@@ -170,13 +173,21 @@ public struct FileVault: Sendable {
         available -= used
     }
 
-    private func copy(_ source: URL, to output: URL, available: inout Int64) throws {
+    private func copy(_ source: URL, selection: SessionFile, to output: URL, available: inout Int64) throws {
         _ = try Self.inspect(source)
         let input = open(source.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard input >= 0 else { throw FileVaultError.unavailable }
         defer { close(input) }
         var info = stat()
         guard fstat(input, &info) == 0, info.isRegular else { throw FileVaultError.unavailable }
+        guard info.st_ino == selection.identity.inode else { throw FileVaultError.replacedFile }
+        // A mount's device number can change on restart. Read its persistent ID
+        // from the opened descriptor so path replacement cannot redirect this check.
+        if let expected = selection.volumeID, let actual = Self.volumeID(of: input) {
+            guard expected == actual else { throw FileVaultError.replacedFile }
+        } else if info.st_dev != selection.identity.device {
+            throw FileVaultError.replacedFile
+        }
         var preflight = available
         try consume(info, from: &preflight)
 
@@ -196,6 +207,20 @@ public struct FileVault: Sendable {
         else { throw FileVaultError.changedDuringCopy }
         guard fstat(target, &info) == 0 else { throw FileVaultError.stagingUnavailable }
         try consume(info, from: &available)
+    }
+
+    private static func volumeID(of descriptor: Int32) -> UUID? {
+        var attributes = attrlist()
+        attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        attributes.volattr = UInt32(ATTR_VOL_INFO) | UInt32(ATTR_VOL_UUID)
+        // getattrlist packs a UInt32 byte count followed by the requested UUID.
+        let headerSize = MemoryLayout<UInt32>.size
+        let size = headerSize + MemoryLayout<uuid_t>.size
+        return withUnsafeTemporaryAllocation(byteCount: size, alignment: MemoryLayout<UInt32>.alignment) { buffer in
+            guard fgetattrlist(descriptor, &attributes, buffer.baseAddress, size, 0) == 0,
+                  buffer.load(as: UInt32.self) == size else { return nil }
+            return UUID(uuid: buffer.loadUnaligned(fromByteOffset: headerSize, as: uuid_t.self))
+        }
     }
 
     private func resolve(_ file: SessionFile) throws -> (url: URL, isStale: Bool) {

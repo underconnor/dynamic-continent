@@ -71,7 +71,8 @@ private struct SessionPresentation {
         case .serviceCompleted: return "공유 완료"
         case .cancelled: return "공유 취소됨"
         case .failed: return "공유 실패"
-        case .outcomeUnknown, .unknown: return "상태 확인 필요"
+        case .outcomeUnknown: return "AirDrop 결과 미확인"
+        case .unknown: return "상태 확인 필요"
         }
     }
 
@@ -101,9 +102,10 @@ private struct SessionPresentation {
 
     var actions: some View {
         HStack(spacing: 8) {
-            if !context.isStale && state.phase == .ready && state.fileCount > 0 {
+            if let action = state.phase.shareAction(fileCount: state.fileCount, isStale: context.isStale) {
+                let title: LocalizedStringKey = action == .retry ? "다시 시도" : "AirDrop"
                 Button(intent: ShareNativeSessionIntent(sessionID: sessionID, revision: state.revision)) {
-                    Text("AirDrop")
+                    Text(title)
                 }
             }
             Link("목록 열기", destination: openURL)

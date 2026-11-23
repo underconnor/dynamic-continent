@@ -4,6 +4,7 @@
 build/
 QA/.product.*/
 QA/.host-cases.*/
+QA/.release-install.*/
 QA/dynamic-continent-qa.*/
 DerivedData/
 xcuserdata/

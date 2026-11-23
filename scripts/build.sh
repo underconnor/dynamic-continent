@@ -30,7 +30,10 @@ derived_data=${DERIVED_DATA_PATH:-"$root_dir/build/DerivedData"}
 if [[ $scheme == DynamicContinentNative && -z ${DERIVED_DATA_PATH:-} ]]; then
     derived_data="$root_dir/build/NativeDerivedData"
 fi
-xcodebuild -project "$root_dir/DynamicContinent.xcodeproj" -scheme "$scheme" \
-    -configuration "$configuration" -destination 'platform=macOS' \
-    -derivedDataPath "$derived_data" build
+build_args=(-project "$root_dir/DynamicContinent.xcodeproj" -scheme "$scheme"
+    -configuration "$configuration" -destination 'platform=macOS' -derivedDataPath "$derived_data")
+if [[ -n ${DEVELOPMENT_TEAM:-} ]]; then
+    build_args+=("DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM" "CODE_SIGN_IDENTITY=Apple Development")
+fi
+xcodebuild "${build_args[@]}" build
 echo "$derived_data/Build/Products/$configuration/Dynamic Continent.app"

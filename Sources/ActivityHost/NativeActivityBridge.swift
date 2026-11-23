@@ -25,6 +25,20 @@ enum NativeActivityBridge {
         return .unsupported
     }
 
+    static func isStale(sessionID: UUID, revision: Int) -> Bool {
+        #if os(macOS) && NATIVE_ACTIVITY
+        if #available(macOS 27.3, *) {
+            return Activity<ShareSessionActivityAttributes>.activities.contains { activity in
+                guard activity.attributes.sessionID == sessionID else { return false }
+                let content = activity.content
+                return content.state.revision == revision
+                    && (activity.activityState == .stale || content.staleDate.map { $0 <= .now } == true)
+            }
+        }
+        #endif
+        return false
+    }
+
     static func sync(sessionID: UUID, revision: Int, fileCount: Int, phase: String) async {
         #if os(macOS) && NATIVE_ACTIVITY
         if #available(macOS 27.3, *), revision >= 0, fileCount >= 0 {
@@ -33,7 +47,7 @@ enum NativeActivityBridge {
                 state: .init(
                     revision: revision,
                     fileCount: fileCount,
-                    phase: .init(rawValue: phase) ?? .unknown
+                    phase: .init(phaseName: phase)
                 )
             )
         }
