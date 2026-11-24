@@ -31,10 +31,22 @@ private enum NotchLayoutChecks {
         session.sessionActive = true
         precondition(session.allowsInteraction)
         precondition(gap >= 8, "Keep the lower island visibly separate.")
-        let trigger = geometry.trigger(for: .belowMenuBar)
-        precondition(geometry.trigger(for: .manual).isNull)
-        precondition(!trigger.contains(NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.midY)))
-        precondition(trigger.midX == geometry.dropFrame.midX)
+        let island = geometry.hoverFrame
+        let lane = geometry.belowMenuBarHoverFrame
+        let islandPoint = NSPoint(x: island.midX, y: island.maxY - 5)
+        let lowerPoint = NSPoint(x: lane.midX, y: lane.minY + 1)
+        let menuPoint = NSPoint(x: island.maxX + 12, y: islandPoint.y)
+        let lowerOutsidePoint = NSPoint(x: lane.maxX + 12, y: lowerPoint.y)
+        precondition(island.midX == geometry.dropFrame.midX && lane.midX == island.midX)
+        precondition(island.width == geometry.topGuideWidth && lane.size == NSSize(width: 110, height: 18))
+        precondition(geometry.allowsHover(at: islandPoint, placement: .belowMenuBar))
+        precondition(geometry.allowsHover(at: lowerPoint, placement: .belowMenuBar))
+        precondition(geometry.allowsHover(at: islandPoint, placement: .notch))
+        precondition(!geometry.allowsHover(at: lowerPoint, placement: .notch))
+        precondition(!geometry.allowsHover(at: islandPoint, placement: .manual))
+        precondition(!geometry.allowsHover(at: lowerPoint, placement: .manual))
+        precondition(!geometry.allowsHover(at: menuPoint, placement: .belowMenuBar))
+        precondition(!geometry.allowsHover(at: lowerOutsidePoint, placement: .belowMenuBar))
         let anchor = geometry.systemAnchor
         let compact = CGRect(x: anchor.x - 95, y: anchor.y, width: 190, height: geometry.systemBandHeight)
         let expanded = CGRect(x: anchor.x - 145, y: anchor.y, width: 290, height: geometry.systemBandHeight + 85)
@@ -74,6 +86,8 @@ private enum NotchLayoutChecks {
         let x = (upperMiddle.x - anchorX) * transform.m11 + transform.m41 + anchorX
         let y = (upperMiddle.y - anchorY) * transform.m22 + transform.m42 + anchorY
         precondition(abs(x - upperMiddle.x) < 0.01 && abs(y - upperMiddle.y) < 0.01)
+        print("Default hover accepts central island and below-menu lane; ordinary menu bar and manual placement remain inert.")
+        print("island=\(island) below_menu=\(lane) inside=\(islandPoint) below=\(lowerPoint) outside_menu=\(menuPoint)")
         print("Passed top-center anchor, detached capsule, stable camera and capsule hits, clear gap, and rounded corners.")
     }
 }

@@ -61,24 +61,17 @@ private struct SessionPresentation {
         NativeActivityActionURL.make(sessionID: sessionID, revision: state.revision, action: .open)
     }
 
-    private var statusLabel: LocalizedStringKey {
-        if context.isStale { return "상태 확인 필요" }
-        switch state.phase {
-        case .collecting: return "공유할 파일 모으는 중"
+    private var statusLabel: LocalizedStringKey? {
+        switch state.phase.inlineStatus(isStale: context.isStale) {
         case .preparing: return "파일 준비 중"
-        case .ready: return "AirDrop 준비됨"
-        case .presentingShareUI, .serviceWillShare: return "시스템 AirDrop에서 계속"
-        case .serviceCompleted: return "공유 완료"
-        case .cancelled: return "공유 취소됨"
         case .failed: return "공유 실패"
-        case .outcomeUnknown: return "AirDrop 결과 미확인"
-        case .unknown: return "상태 확인 필요"
+        case nil: return nil
         }
     }
 
     var statusIcon: some View {
-        Image(systemName: context.isStale ? "clock" : "tray.full")
-            .accessibilityLabel(Text(statusLabel))
+        Image(systemName: "tray.full")
+            .accessibilityLabel(Text(statusLabel ?? "파일 보관함"))
     }
 
     var count: some View {
@@ -87,9 +80,9 @@ private struct SessionPresentation {
             .accessibilityLabel(Text("파일 \(state.fileCount)개"))
     }
 
+    @ViewBuilder
     var status: some View {
-        Text(statusLabel)
-            .font(.subheadline)
+        if let statusLabel { Text(statusLabel).font(.subheadline) }
     }
 
     var summary: some View {
@@ -102,8 +95,8 @@ private struct SessionPresentation {
 
     var actions: some View {
         HStack(spacing: 8) {
-            if let action = state.phase.shareAction(fileCount: state.fileCount, isStale: context.isStale) {
-                let title: LocalizedStringKey = action == .retry ? "다시 시도" : "AirDrop"
+            if state.phase.shareAction(fileCount: state.fileCount, isStale: context.isStale) != nil {
+                let title: LocalizedStringKey = state.phase == .failed ? "다시 시도" : "AirDrop"
                 Button(intent: ShareNativeSessionIntent(sessionID: sessionID, revision: state.revision)) {
                     Text(title)
                 }

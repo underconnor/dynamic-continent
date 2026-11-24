@@ -15,6 +15,11 @@ enum ShareSessionActivityPhase: String, Codable, Hashable, Sendable {
         case retry
     }
 
+    enum InlineStatus {
+        case preparing
+        case failed
+    }
+
     init(phaseName: String) {
         self = Self(rawValue: phaseName) ?? .unknown
     }
@@ -23,6 +28,15 @@ enum ShareSessionActivityPhase: String, Codable, Hashable, Sendable {
         switch self {
         case .preparing, .presentingShareUI, .serviceWillShare: true
         default: false
+        }
+    }
+
+    func inlineStatus(isStale: Bool) -> InlineStatus? {
+        guard !isStale else { return nil }
+        switch self {
+        case .preparing: return .preparing
+        case .failed: return .failed
+        default: return nil
         }
     }
 

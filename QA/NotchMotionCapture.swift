@@ -135,7 +135,7 @@ private enum NotchMotionCapture {
         config.height = Int(CGFloat(height) * screen.backingScaleFactor)
         config.minimumFrameInterval = CMTime(value: 1, timescale: traceURL == nil ? 60 : 120)
         if traceURL != nil { config.pixelFormat = kCVPixelFormatType_32BGRA }
-        config.showsCursor = false
+        config.showsCursor = ProcessInfo.processInfo.environment["DC_QA_SHOW_CURSOR"] == "1"
         config.capturesAudio = false
         config.captureMicrophone = false
 

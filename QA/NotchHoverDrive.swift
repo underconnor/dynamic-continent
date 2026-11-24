@@ -19,11 +19,16 @@ private enum NotchHoverDrive {
         }
     }
 
+    private static func sessionUnlocked() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
     static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
         let personalID = "kr.flyjung.DynamicContinent"
         let testID = personalID + ".QA.NotchMotion"
-        guard args.count == 2, CGPreflightPostEventAccess(),
+        guard args.count == 2, sessionUnlocked(), CGPreflightPostEventAccess(),
               NSRunningApplication.runningApplications(withBundleIdentifier: personalID).isEmpty,
               Bundle(path: args[0])?.bundleIdentifier == testID,
               let product = NSRunningApplication.runningApplications(withBundleIdentifier: testID).first,
@@ -69,6 +74,21 @@ private enum NotchHoverDrive {
                 Step("lower_edge_inside", 0, band + 16, 600),
                 Step("far_exit", 0, 410, 700)
             ]
+        case "island-regions":
+            guard right.minX > left.maxX, screen.safeAreaInsets.top > 0 else { exit(2) }
+            let depth = min(12, screen.safeAreaInsets.top / 2)
+            let sideOffset = floor((right.minX - left.maxX) / 2 + 13)
+            steps = [
+                Step("settle_away", 0, 410, 750),
+                Step("island_center", 0, depth, 820),
+                Step("after_island_exit", 0, 410, 750),
+                Step("left_menu_bar", -sideOffset, depth, 700),
+                Step("right_near_menu_bar", sideOffset, depth, 700),
+                Step("right_far_menu_bar", sideOffset + 90, depth, 700),
+                Step("before_below", 0, 410, 620),
+                Step("below_island", 0, trigger, 840),
+                Step("after_below_exit", 0, 410, 760)
+            ]
         case "away":
             steps = [Step("away", 0, 410, 0)]
         case "near-side":
@@ -76,13 +96,14 @@ private enum NotchHoverDrive {
         case "enter":
             steps = [Step("under_band", 0, trigger, 0)]
         default:
-            fputs("Usage: notch-hover-drive QA_HOST timing|upper-boundary|away|near-side|enter\n", stderr)
+            fputs("Usage: notch-hover-drive QA_HOST timing|upper-boundary|island-regions|away|near-side|enter\n", stderr)
             exit(2)
         }
 
         print("mach_time,step,x_pt,y_pt")
         for step in steps {
             guard !product.isTerminated,
+                  sessionUnlocked(),
                   NSRunningApplication.runningApplications(withBundleIdentifier: personalID).isEmpty,
                   !CGEventSource.buttonState(.combinedSessionState, button: .left) else { exit(3) }
             let point = CGPoint(x: x + step.dx, y: bounds.minY + step.y)

@@ -13,18 +13,11 @@ final class HostSessionModel {
     private(set) var nativeStatus = NativeActivityBridge.status
     private(set) var canPurgePreviousStages = false
     private(set) var nativeActivityEnabled = UserDefaults.standard.bool(forKey: HostSessionModel.nativeActivityPreferenceKey)
-    var onDropFeedback: ((String) -> Void)? {
-        didSet {
-            guard hasInterruptedDrop, let onDropFeedback else { return }
-            hasInterruptedDrop = false
-            onDropFeedback("이전 AirDrop 결과를 확인할 수 없습니다.")
-        }
-    }
+    var onDropFeedback: ((String) -> Void)?
 
     private let store: SessionStore?
     private let airDrop = SystemAirDrop()
     private(set) var isSharing = false
-    private var hasInterruptedDrop = false
     private var needsActivitySync = false
     private var syncingActivity = false
     @ObservationIgnored private var airDropFocus: (id: UUID, previous: NSRunningApplication, resignation: any NSObjectProtocol)?
@@ -33,6 +26,13 @@ final class HostSessionModel {
     var canShare: Bool {
         guard let session else { return false }
         return !isSharing && !session.files.isEmpty
+    }
+
+    var trayShareStatus: String? {
+        guard let session else { return nil }
+        if session.phase == .preparing { return "공유할 파일을 준비하고 있습니다." }
+        if session.lastOutcome == .failed, !session.files.isEmpty { return "AirDrop을 완료할 수 없습니다." }
+        return nil
     }
 
     init() {
@@ -48,7 +48,6 @@ final class HostSessionModel {
         }
         airDrop.willShare = { [weak self] id in self?.willShare(id) }
         airDrop.finish = { [weak self] id, outcome in self?.finish(id, outcome: outcome) ?? false }
-        hasInterruptedDrop = store?.recoveredInterruptedDrop == true
         refresh()
         scheduleActivitySync()
     }
@@ -162,7 +161,6 @@ final class HostSessionModel {
         Task { [weak self] in
             guard let self else { return }
             let isDrop = store?.droppedAttemptID == id
-            if isDrop { onDropFeedback?("AirDrop에 보낼 파일을 준비하는 중…") }
             do {
                 let batch = try await Task.detached(priority: .userInitiated, operation: stage).value
                 present(batch, from: window)
@@ -195,8 +193,6 @@ final class HostSessionModel {
         do {
             guard try store.markPresenting(batch) else { return }
             refresh()
-            let isDrop = store.droppedAttemptID == batch.attemptID
-            if isDrop { onDropFeedback?("시스템 AirDrop에서 계속하세요.") }
             let sourceWindow = window.flatMap { $0.isVisible ? $0 : nil }
             if sourceWindow == nil { activateForAirDrop(batch.attemptID) }
             airDrop.present(service, batch: batch, sourceWindow: sourceWindow)
@@ -230,15 +226,8 @@ final class HostSessionModel {
             if outcome == .unknown { clearAirDropFocus(for: id) }
             else { restoreAirDropFocusAfterDismissal(id) }
         }
-        if accepted, isDrop {
-            let message = switch outcome {
-            case .completed: "AirDrop이 공유를 완료했습니다."
-            case .cancelled: "AirDrop이 취소되었습니다."
-            case .failed: "AirDrop을 완료할 수 없습니다. 다시 드롭해 시도하세요."
-            case .serviceEnded: "AirDrop이 닫혔습니다. 수신 결과는 확인할 수 없습니다."
-            case .unknown: "AirDrop 결과를 확인할 수 없습니다."
-            }
-            onDropFeedback?(message)
+        if accepted, isDrop, outcome == .failed {
+            onDropFeedback?("AirDrop을 완료할 수 없습니다. 다시 드롭해 시도하세요.")
         }
         return accepted
     }

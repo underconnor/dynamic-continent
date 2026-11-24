@@ -587,6 +587,15 @@ private enum NotchNextUI {
                 }
                 guard rows.count == 1, let row = rows.first else { throw Failure.match }
                 try click(row, owner: pid)
+            case ("shelf-hover-setting", 2):
+                guard settings.count == 1, let window = settings.first else { throw Failure.match }
+                let pickers = nodes(window).filter { item in
+                    attr(item, kAXRoleAttribute) as? String == kAXPopUpButtonRole
+                }
+                let selected = pickers.filter { item in
+                    attr(item, kAXValueAttribute) as? String == "아일랜드와 바로 아래"
+                }
+                print("qa_default_island_and_below_selected=\(selected.count == 1)")
             case ("close-settings", 2):
                 guard settings.count == 1, let window = settings.first,
                       let button = element(attr(window, kAXCloseButtonAttribute)) else { throw Failure.match }

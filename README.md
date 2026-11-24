@@ -1,8 +1,8 @@
 # Dynamic Continent
 
-Finder 파일을 노치에 놓으면 시스템 AirDrop이 열린다. ⌥를 누르고 놓으면 파일을 보관한다. 포인터만 움직일 때는 기본적으로 메뉴 막대 바로 아래에서 잠깐 멈추면 선반이 열린다. 선반 가장자리를 잠시 벗어났다 돌아와도 읽던 위치를 유지한다. 메뉴 막대의 **선반 열기**로 키보드 포커스를 가져올 수 있고 Esc로 닫는다.
+Finder 파일을 노치에 놓으면 시스템 AirDrop이 열린다. ⌥를 누르고 놓으면 파일을 보관한다. 마우스 포인터를 화면 상단 아일랜드 안이나 바로 아래에 두면 선반이 열린다. 선반 가장자리를 잠시 벗어났다 돌아와도 읽던 위치를 유지한다. 메뉴 막대의 **선반 열기**로 키보드 포커스를 가져올 수 있고 Esc로 닫는다.
 
-[실제 Mac에서 호버·짧은 이탈·닫기](docs/media/shelf-v3-hover.mp4) · [Finder를 사용하며 프롬프터 읽기](docs/media/shelf-v3-reading.mp4) · [주간 한도만 있는 선반](docs/media/shelf-v3-weekly.png) · [노치 선반 설정](docs/media/shelf-v3-settings.png) · [실기 QA](docs/notch-qa.md)
+[아일랜드와 바로 아래에서 선반 열기](docs/media/island-hover.mp4) · [짧은 이탈과 닫기](docs/media/shelf-v3-hover.mp4) · [Finder를 사용하며 프롬프터 읽기](docs/media/shelf-v3-reading.mp4) · [주간 한도만 있는 선반](docs/media/shelf-v3-weekly.png) · [노치 선반 설정](docs/media/shelf-v3-settings.png) · [실기 QA](docs/notch-qa.md)
 
 ## 실행
 
@@ -22,9 +22,9 @@ open "build/DerivedData/Build/Products/Debug/Dynamic Continent.app"
 2. **보관함** — 파일을 모아 빠른 보기로 확인하고 Finder로 끌어 사본을 내보낼 수 있다. Finder에서 복사한 파일 담기, 원본 위치 열기, 개별 파일명·이름 목록 복사, 일괄 AirDrop도 제공한다.
 3. **Codex 사용량** — 설정의 **통합**에서 연결·새로고침하고 **노치 선반**에서 표시 여부를 정한다. 계정이 제공하는 한도가 하나면 전체 너비에 표시한다. 초기화 시각과 출처는 통합 설정에서 본다.
 4. **도구** — 빠른 메모와 체크리스트를 쓸 수 있다. 프롬프터에 대본을 넣고 **읽기 시작**을 누르면 다른 앱을 쓰면서 카메라 아래에서 읽을 수 있다. 읽는 속도, 일시정지와 닫기를 직접 조절한다. 일정·미리 알림은 각각 통합 설정에서 접근을 허용한 뒤 본다. 거울은 사용자가 열어 카메라 접근을 허용할 때 작동한다. 음악·시계·단축어는 해당 Mac 앱에서 열고, Claude와 Antigravity는 개별적으로 선반에 고정할 수 있다.
-5. **설정** — 메뉴 막대나 선반의 톱니바퀴에서 연다. 선반을 여는 위치는 메뉴 막대 아래, 노치, 수동으로 선택할 수 있다. Finder 드롭은 별도 설정이다. 27.3용 앱은 보관함 상태를 Apple Live Activity로 표시하는 옵션도 제공한다.
+5. **설정** — 메뉴 막대나 선반의 톱니바퀴에서 연다. 기본값은 **아일랜드와 바로 아래**다. **아일랜드** 또는 **수동으로 열기**도 선택할 수 있다. Finder 드롭은 별도 설정이다. 27.3용 앱은 보관함 상태를 Apple Live Activity로 표시하는 옵션도 제공한다.
 
-노치 영역이 꺼져 있거나 사용할 수 없는 경우에도 메뉴 막대의 **보관함**에서 파일을 선택하거나 Finder의 **서비스 → Dynamic Continent에 파일 추가**를 사용할 수 있다. 파일을 보내기 전 접근 권한과 파일의 동일성을 확인한다. 원본이 다른 파일로 교체됐다면 보관함에서 제거한 뒤 다시 담아야 한다. AirDrop 취소 후에도 이 Mac이 서비스 완료 콜백을 보낸 사례가 있어, 실제 수신 여부는 받을 기기에서 확인한다.
+노치 영역이 꺼져 있거나 사용할 수 없는 경우에도 메뉴 막대의 **보관함**에서 파일을 선택하거나 Finder의 **서비스 → Dynamic Continent에 파일 추가**를 사용할 수 있다. 파일을 보내기 전 접근 권한과 파일의 동일성을 확인한다. 원본이 다른 파일로 교체됐다면 보관함에서 제거한 뒤 다시 담아야 한다. AirDrop 수신자 선택과 전송 상태는 macOS에서 확인한다. 공유 창을 닫거나 전송을 취소하면 선반은 조용히 대기 상태로 돌아간다.
 
 ## Codex 연결
 
@@ -51,7 +51,7 @@ Claude의 구독 사용량은 **설정 → 통합 → Claude**에서 공식 사�
 | 노치·캡슐 간격 및 드롭 판정 | `xcrun swiftc -parse-as-library Sources/Host/NotchDropPanels.swift QA/NotchLayoutChecks.swift -o /tmp/dc-notch-layout && /tmp/dc-notch-layout` |
 | AirDrop 창과 겹침·드롭 직전 좌표·피드백 복원 | `bash QA/check-notch-picker.sh` |
 | 네이티브 공유·재시도 액션 검사 | `bash QA/NativeShareActionChecks.sh` |
-| AirDrop 종료 뒤 앞 앱 복귀 | `bash QA/check-airdrop-focus.sh` |
+| AirDrop 정상 종료·취소 때 알림 생략, 앞 앱 복귀 | `python3 QA/check-airdrop-presentation.py` · `bash QA/check-airdrop-focus.sh` |
 | Finder 서비스의 복수 선택·오류 반환 검사 | `xcrun swiftc Sources/Integration/FinderInputBridge.swift QA/FinderInputChecks.swift -o /tmp/dynamic-continent-finder-checks && /tmp/dynamic-continent-finder-checks` |
 | 일정, 미리 알림, 카메라 | `xcrun swiftc -swift-version 6 Sources/Host/ShelfAgenda.swift QA/AgendaChecks.swift -o /tmp/dc-agenda && /tmp/dc-agenda` · `bash QA/MirrorChecks.sh` |
 | 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |

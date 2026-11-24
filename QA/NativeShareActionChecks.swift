@@ -14,6 +14,7 @@ enum NativeShareActionChecks {
 
     static func main() async throws {
         try checkEligibility()
+        try checkActivityStatus()
         let workspace = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         for (outcome, expectedPhase): (ShareOutcome, SharePhase) in [
             (.cancelled, .cancelled), (.failed, .failed),
@@ -22,6 +23,21 @@ enum NativeShareActionChecks {
             try await checkRetry(outcome, expectedPhase: expectedPhase, workspace: workspace)
             print("Passed retry and replay checks for \(outcome.rawValue)")
         }
+    }
+
+    private static func checkActivityStatus() throws {
+        for phase: ShareSessionActivityPhase in [
+            .collecting, .ready, .presentingShareUI, .serviceWillShare, .serviceCompleted, .cancelled, .outcomeUnknown, .unknown,
+        ] {
+            try expect(phase.inlineStatus(isStale: false) == nil, "\(phase) should not announce a routine AirDrop state")
+        }
+        try expect(ShareSessionActivityPhase.preparing.inlineStatus(isStale: false) == .preparing,
+                   "An active preparation remains visible in the Activity")
+        try expect(ShareSessionActivityPhase.failed.inlineStatus(isStale: false) == .failed,
+                   "An actual failure remains visible in the Activity")
+        try expect(ShareSessionActivityPhase.preparing.inlineStatus(isStale: true) == nil,
+                   "A stale snapshot should not announce an unconfirmed result")
+        print("Passed Activity status suppression and actionable failure checks")
     }
 
     private static func checkEligibility() throws {

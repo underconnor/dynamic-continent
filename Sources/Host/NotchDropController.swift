@@ -337,7 +337,7 @@ final class NotchDropController {
         guard !leftButtonDown, pressDragChangeCount == nil, dragHideTask == nil else { return }
         presentDeferredFeedback()
         let mouse = NSEvent.mouseLocation
-        let inTrigger = geometry.trigger(for: hoverPlacement).contains(mouse)
+        let inTrigger = geometry.allowsHover(at: mouse, placement: hoverPlacement)
         if !inTrigger {
             hoverStarted = nil
             if ignoreTriggerUntilExit && !keepsShelfOpen(at: mouse, geometry: geometry) { ignoreTriggerUntilExit = false }
@@ -352,9 +352,11 @@ final class NotchDropController {
         let location = shelfView.convert(shelfPanel.convertPoint(fromScreen: mouse), from: nil)
         if !shelfPanel.isVisible {
             if hoverStarted == nil { hoverStarted = now }
-            if now - (hoverStarted ?? now) >= 0.08 { presentShelf() }
+            if now - (hoverStarted ?? now) >= 0.08 { presentShelf(recheckSystemPriority: true) }
         } else if isShelfClosing {
-            if !ignoreTriggerUntilExit && (inTrigger || shelfView.containsPresentedPoint(location)) { presentShelf() }
+            if !ignoreTriggerUntilExit && (inTrigger || shelfView.containsPresentedPoint(location)) {
+                presentShelf(recheckSystemPriority: true)
+            }
         } else if keyboardSession {
             outsideSince = nil
         } else if shelfHoldTask == nil {
@@ -522,11 +524,12 @@ final class NotchDropController {
     }
 
     @discardableResult
-    private func presentShelf(page: NotchShelfPage? = nil, newFeedback: String? = nil) -> Bool {
+    private func presentShelf(page: NotchShelfPage? = nil, newFeedback: String? = nil,
+                              recheckSystemPriority: Bool = false) -> Bool {
         guard available, let geometry, !dropPanel.isVisible, cameraPopoverAnchor == nil else { return false }
         let page = page ?? shelfPage
         let frame = proposedShelfFrame(geometry, page: page, showsFeedback: newFeedback != nil || feedback != nil)
-        guard !shelfMustYield(geometry, proposedFrame: frame) else { return false }
+        guard !shelfMustYield(geometry, proposedFrame: frame, recheck: recheckSystemPriority) else { return false }
         shelfPage = page
         if let newFeedback { feedback = newFeedback }
         outsideSince = nil

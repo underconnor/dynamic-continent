@@ -145,8 +145,8 @@ struct HostSettingsView: View {
         Group {
             Section {
                 Picker("선반을 여는 위치", selection: $hoverPlacement) {
-                    Text("메뉴 막대 아래").tag(ShelfHoverPlacement.belowMenuBar)
-                    Text("노치 위").tag(ShelfHoverPlacement.notch)
+                    Text("아일랜드와 바로 아래").tag(ShelfHoverPlacement.belowMenuBar)
+                    Text("아일랜드").tag(ShelfHoverPlacement.notch)
                     Text("수동으로 열기").tag(ShelfHoverPlacement.manual)
                 }
             } header: {
@@ -168,8 +168,8 @@ struct HostSettingsView: View {
 
     private var hoverHint: String {
         switch hoverPlacement {
-        case .belowMenuBar: "노치 바로 아래에 포인터를 두면 선반이 열립니다."
-        case .notch: "화면 상단의 노치에 포인터를 두면 선반이 열립니다."
+        case .belowMenuBar: "화면 상단의 아일랜드 안이나 바로 아래에 포인터를 두면 선반이 열립니다."
+        case .notch: "아일랜드 안에 포인터를 두면 선반이 열립니다."
         case .manual: "메뉴 막대의 Dynamic Continent에서 선반 열기를 선택하세요."
         }
     }

@@ -179,9 +179,37 @@ enum NotchPickerChecks {
         controller.suspendForCheck()
         check(!sleeping.isShown && sleeping.capturedAnchor?.isVisible == false && !controller.isKeyboardSession,
               "sleep or session suspension clears tool, anchor and keyboard session")
+        await checkDefaultHoverEntry(geometry)
         await checkKeyboardShelf()
         checkReadingPrompter(geometry)
         await runPickerChecks(geometry)
+    }
+
+    private static func checkDefaultHoverEntry(_ geometry: NotchDropGeometry) async {
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in })
+        controller.refresh()
+        let island = geometry.hoverFrame
+        let requests = activationRequests
+        defer { fixtureMouse = .zero; expandedSystemSurface = false }
+
+        func dwell(at point: NSPoint) async {
+            fixtureMouse = point
+            controller.recheckForCheck()
+            try? await Task.sleep(for: .milliseconds(95))
+            controller.recheckForCheck()
+        }
+
+        await dwell(at: NSPoint(x: island.maxX + 12, y: island.maxY - 10))
+        check(!controller.isShelfVisible, "ordinary menu bar hover does not open the shelf")
+        let center = NSPoint(x: island.midX, y: island.maxY - 10)
+        await dwell(at: center)
+        check(controller.isShelfVisible && !controller.isKeyboardSession && activationRequests == requests,
+              "central island entry opens the default shelf without application activation")
+        expandedSystemSurface = true
+        await dwell(at: center)
+        check(!controller.isShelfVisible && activationRequests == requests,
+              "an expanded system surface wins while the pointer is in the island")
     }
 
     private static func checkReadingPrompter(_ geometry: NotchDropGeometry) {
@@ -321,7 +349,7 @@ enum NotchPickerChecks {
         controller.recheckForCheck()
         try? await Task.sleep(for: .milliseconds(62))
         controller.stepShelfMotionForCheck()
-        let trigger = geometry.trigger(for: .belowMenuBar)
+        let trigger = geometry.belowMenuBarHoverFrame
         fixtureMouse = NSPoint(x: trigger.midX, y: trigger.midY)
         controller.recheckForCheck()
         check(controller.isShelfVisible && !controller.isKeyboardSession, "pointer reentry reverses the Escape close as a passive shelf")

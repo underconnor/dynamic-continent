@@ -156,7 +156,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let menu = NSMenu(title: "파일 보관함")
         menu.autoenablesItems = false
         let files = model.session?.files ?? []
-        if let status = model.storageError ?? model.feedback ?? trayShareStatus {
+        if let status = model.storageError ?? model.feedback ?? model.trayShareStatus {
             menu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
         }
         if files.isEmpty {
@@ -187,22 +187,6 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             add("보관함 활동 다시 표시", #selector(restoreActivity), to: menu)
         }
         return menu
-    }
-
-    private var trayShareStatus: String? {
-        guard let session = model.session else { return nil }
-        switch session.phase {
-        case .preparing: return "공유할 파일을 준비하고 있습니다."
-        case .presentingShareUI, .serviceWillShare: return "시스템 AirDrop에서 공유 중입니다."
-        case .collecting, .ready, .serviceCompleted, .cancelled, .failed, .outcomeUnknown:
-            switch session.lastOutcome {
-            case .completed: return "AirDrop이 공유를 완료했습니다."
-            case .cancelled: return "이전 AirDrop이 취소되었습니다."
-            case .failed: return "이전 AirDrop을 완료할 수 없습니다."
-            case .serviceEnded, .unknown: return "이전 AirDrop의 수신 결과를 확인할 수 없습니다."
-            case nil: return nil
-            }
-        }
     }
 
     @discardableResult

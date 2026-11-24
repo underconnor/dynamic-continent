@@ -80,17 +80,22 @@ struct NotchDropGeometry {
         systemAnchor = CGPoint(x: display.minX + center - frame.minX, y: display.minY)
         systemBandHeight = topBand
         shelfTop = top - topBand - Self.gapBelowNotch
-        hoverFrame = NSRect(x: center - 55, y: top - topBand - 6, width: 110, height: topBand + 7)
+        hoverFrame = NSRect(x: center - topGuideWidth / 2, y: top - topBand - 6,
+                           width: topGuideWidth, height: topBand + 7)
         dropFrame = NSRect(x: center - Self.capsuleWidth / 2, y: shelfTop - Self.cardHeight,
                           width: Self.capsuleWidth, height: top - shelfTop + Self.cardHeight)
         approachFrame = dropFrame.insetBy(dx: -46, dy: -38).intersection(frame)
     }
 
-    func trigger(for placement: ShelfHoverPlacement) -> CGRect {
+    var belowMenuBarHoverFrame: NSRect {
+        NSRect(x: hoverFrame.midX - 55, y: shelfTop - 10, width: 110, height: 18)
+    }
+
+    func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement) -> Bool {
         switch placement {
-        case .notch: hoverFrame
-        case .belowMenuBar: CGRect(x: hoverFrame.minX, y: shelfTop - 10, width: hoverFrame.width, height: 18)
-        case .manual: .null
+        case .notch: hoverFrame.contains(point)
+        case .belowMenuBar: hoverFrame.contains(point) || belowMenuBarHoverFrame.contains(point)
+        case .manual: false
         }
     }
 
