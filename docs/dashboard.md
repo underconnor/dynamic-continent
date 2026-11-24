@@ -52,6 +52,8 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 
 한국어와 영어를 양방향으로 번역했고, AI에게 프랑스 수도를 물어 실제 온디바이스 답변을 받았다. 한글 조합 중과 확정 후의 전송, 이전 결과 복사, 모델 입력 한도를 넘은 뒤 문구·입력 보존을 검사했다. Claude Opus 5.5 xhigh의 독립적인 시각·코드 검토에서 3열 캘린더의 잘린 시간, 검색 결과의 빈 공간, 한글 조합 중 전송, 녹화 중지 뒤 선반 복구를 재검사했다. [언어 도구 실기 기록](../build/v034/language-audit/final-evidence.txt) · [최종 독립 검토](../build/v034/reviews/round5.txt)
 
+macOS 27.2.1에 설치한 빌드 8의 실행 경로와 서명을 확인했다. 같은 실행 코드를 사용하는 격리 앱에서 키보드로 여러 줄 대본을 바꾸고, 홈·마지막 화면, 3열 홈·4열 도구, 실험실 AI 진입을 확인했다. 지정한 합성 윈도우의 PNG와 무음 MP4를 저장해 영상 길이와 프레임을 대조했다. 시스템 선택창 조작과 파일 생성은 각각 검증했다. [설치본 실기 및 검사 범위](../build/v034-live/README.md)
+
 ## 0.3.3 동작 검증
 
 큰 선반에서 파일 보관함을 열어 첫 행이 헤더 바로 아래에 오는지 검사했다. 달력은 4·5·6주에 걸치는 달에서 날짜 행들의 위치가 같았고, 이전·다음 달로 방향키를 넘겼을 때 선택 날짜와 포커스가 함께 이동했다. 뒤로, 도구 타일, 고정 컨트롤을 마우스로 누른 뒤 Tab과 Shift-Tab으로 왕복했다. 시각 검토에는 한·영 화면과 밝은·어두운 테마를 사용했다. [Apple 레이아웃 지침](https://developer.apple.com/design/human-interface-guidelines/layout) · [Apple 키보드 지침](https://developer.apple.com/design/human-interface-guidelines/keyboards)
