@@ -25,6 +25,10 @@ public enum DroppedShareError: LocalizedError, Equatable {
     }
 }
 
+public enum ShelfShareError: Error, Equatable {
+    case invalidSelection
+}
+
 public struct ImportReport: Sendable {
     public let added: Int
     public let duplicates: Int
@@ -179,10 +183,16 @@ public final class SessionStore {
         try update { $0.session.setActivityHidden(value) }
     }
 
-    public func beginShare() throws -> ShareAttempt? {
-        guard !isSharing, !session.files.isEmpty else { return nil }
+    public func beginShare(selectedFileIDs: Set<UUID>? = nil) throws -> ShareAttempt? {
+        guard !isSharing else { return nil }
+        let selection = try selectedFileIDs.map { ids in
+            let selected = session.files.filter { ids.contains($0.id) }
+            guard !ids.isEmpty, selected.count == ids.count else { throw ShelfShareError.invalidSelection }
+            return selected
+        }
+        guard !session.files.isEmpty else { return nil }
         var next = state
-        let attempt = next.session.start()
+        let attempt = next.session.start(selection: selection)
         try commit(next)
         return attempt
     }
@@ -215,7 +225,15 @@ public final class SessionStore {
             try updateDrop { $0.pendingDrop?.phase = .presentingShareUI }
             return true
         }
-        guard session.attempt?.id == batch.attemptID, session.phase == .preparing else { return false }
+        guard let attempt = session.attempt, attempt.id == batch.attemptID, session.phase == .preparing else {
+            return false
+        }
+        if attempt.requiresShelfSelection == true {
+            let currentIDs = Set(session.files.map(\.id))
+            guard attempt.files.allSatisfy({ currentIDs.contains($0.id) }) else {
+                throw ShelfShareError.invalidSelection
+            }
+        }
         try update { $0.session.present(bookmarks: batch.refreshedBookmarks) }
         return true
     }

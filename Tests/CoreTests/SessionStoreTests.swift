@@ -130,6 +130,87 @@ struct SessionStoreTests {
     }
 
     @Test
+    func selectedShareStagesOnlyRequestedFilesInTrayOrderAndKeepsShareAllAvailable() throws {
+        let fixture = try Fixture()
+        let originals = try ["first.txt", "excluded.txt", "last.txt"].map { name in
+            let url = try fixture.makeFile(name)
+            try Data(name.utf8).write(to: url)
+            return url
+        }
+        let store = try SessionStore(directory: fixture.store)
+        try store.add(originals)
+        let files = store.session.files
+        let attempt = try #require(try store.beginShare(selectedFileIDs: [files[2].id, files[0].id]))
+        #expect(attempt.files == [files[0], files[2]])
+        let batch = try store.vault.stage(attempt)
+        #expect(batch.urls.map(\.lastPathComponent) == ["first.txt", "last.txt"])
+        #expect(try batch.urls.map { try Data(contentsOf: $0) } == ["first.txt", "last.txt"].map { Data($0.utf8) })
+        #expect(try store.markPresenting(batch))
+        #expect(try store.finish(attempt.id, as: .completed))
+        #expect(store.session.files == files)
+        #expect(try store.beginShare()?.files == files)
+    }
+
+    @Test
+    func selectedShareRejectsEmptyAndStaleRequestsWithoutChangingTheSession() throws {
+        let fixture = try Fixture()
+        let first = try fixture.makeFile("first.txt")
+        let second = try fixture.makeFile("second.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([first, second])
+        let originalFiles = store.session.files
+        try store.remove([originalFiles[1].id])
+        try store.add([second])
+        let current = store.session
+        #expect(throws: ShelfShareError.invalidSelection) { try store.beginShare(selectedFileIDs: []) }
+        #expect(throws: ShelfShareError.invalidSelection) {
+            try store.beginShare(selectedFileIDs: [originalFiles[0].id, originalFiles[1].id])
+        }
+        #expect(store.session == current)
+        #expect(!store.isSharing)
+    }
+
+    @Test
+    func removingASelectedEntryAfterStagingPreventsHandoffAndAllowsCleanup() throws {
+        let fixture = try Fixture()
+        let originals = try [fixture.makeFile("first.txt"), fixture.makeFile("second.txt")]
+        let store = try SessionStore(directory: fixture.store)
+        try store.add(originals)
+        let ids = Set(store.session.files.map(\.id))
+        let attempt = try #require(try store.beginShare(selectedFileIDs: ids))
+        let batch = try store.vault.stage(attempt)
+
+        try store.remove([attempt.files[1].id])
+        try store.add([originals[1]])
+        #expect(throws: ShelfShareError.invalidSelection) { try store.markPresenting(batch) }
+        #expect(store.session.phase == .preparing)
+        #expect(try !store.markWillShare(attempt.id))
+        #expect(try store.preparationFailed(attempt.id))
+        #expect(!fixture.exists(fixture.stage(attempt.id)))
+        #expect(!store.isSharing)
+        #expect(originals.allSatisfy(fixture.exists))
+    }
+
+    @Test
+    func missingSelectedOriginalDiscardsTheEntireBatch() throws {
+        let fixture = try Fixture()
+        let first = try fixture.makeFile("first.txt")
+        let excluded = try fixture.makeFile("excluded.txt")
+        let missing = try fixture.makeFile("missing.txt")
+        let store = try SessionStore(directory: fixture.store)
+        try store.add([first, excluded, missing])
+        let files = store.session.files
+        let attempt = try #require(try store.beginShare(selectedFileIDs: [files[0].id, files[2].id]))
+
+        try FileManager.default.removeItem(at: missing)
+        #expect(throws: FileVaultError.unavailable) { try store.vault.stage(attempt) }
+        #expect(!fixture.exists(fixture.stage(attempt.id)))
+        #expect(try store.preparationFailed(attempt.id))
+        #expect(store.session.files == files)
+        #expect([first, excluded].allSatisfy(fixture.exists))
+    }
+
+    @Test
     func appKitCallbackWithDifferentServiceAndItemProvidersEndsTheBoundAttempt() throws {
         let fixture = try Fixture()
         let store = try SessionStore(directory: fixture.store)

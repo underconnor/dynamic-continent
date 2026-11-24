@@ -1,0 +1,19 @@
+{
+  "홈": "Home",
+  "대시보드 위젯": "Dashboard Widgets",
+  "%@ 위젯": "%@ Widget",
+  "위젯 편집": "Edit Widgets",
+  "위젯 편집 완료": "Finish Editing Widgets",
+  "위젯 추가": "Add Widget",
+  "표시할 위젯이 없습니다.": "No widgets to show.",
+  "끌어서 위젯 순서 변경": "Drag to rearrange",
+  "위젯 앞으로 이동": "Move Widget Earlier",
+  "위젯 뒤로 이동": "Move Widget Later",
+  "위젯 제거": "Remove Widget",
+  "메모가 비어 있습니다.": "No note yet",
+  "미리 알림 열기": "Open Reminders",
+  "남은 한도 보기": "View Allowances",
+  "체크리스트 열기": "Open Checklist",
+  "색상 추출": "Screen Color",
+  "색상 복사": "Copy Color"
+}

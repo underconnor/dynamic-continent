@@ -9,16 +9,18 @@ final class HostSettingsSelection: ObservableObject {
 }
 
 enum HostSettingsPane: String, CaseIterable {
-    case general, appearance, tools, usage, connections, files
+    case general, appearance, dashboard, tools, usage, connections, files, labs
 
     var title: String {
         switch self {
         case .general: DCText("일반")
         case .appearance: DCText("모양")
+        case .dashboard: DCText("대시보드")
         case .tools: DCText("도구")
         case .usage: DCText("AI 사용량")
         case .connections: DCText("연결")
         case .files: DCText("파일")
+        case .labs: DCText("실험실")
         }
     }
 
@@ -26,10 +28,12 @@ enum HostSettingsPane: String, CaseIterable {
         switch self {
         case .general: "gearshape"
         case .appearance: "paintbrush.pointed"
+        case .dashboard: "widget.small"
         case .tools: "square.grid.2x2.fill"
         case .usage: "chart.bar.fill"
         case .connections: "link"
         case .files: "tray.full.fill"
+        case .labs: "flask.fill"
         }
     }
 
@@ -37,10 +41,12 @@ enum HostSettingsPane: String, CaseIterable {
         switch self {
         case .general: .gray
         case .appearance: .purple
+        case .dashboard: .cyan
         case .tools: .blue
         case .usage: .teal
         case .connections: .indigo
         case .files: .orange
+        case .labs: .pink
         }
     }
 }
@@ -72,11 +78,14 @@ struct HostSettingsView: View {
     @AppStorage(NotchShelfPreferences.themeKey) private var theme = NotchShelfTheme.island
     @AppStorage(NotchShelfPreferences.accentKey) private var accent = NotchShelfAccent.system
     @AppStorage(NotchShelfPreferences.favoritesKey) private var favoritePreference: String?
+    @AppStorage(NotchShelfPreferences.widgetsKey) private var widgetPreference: String?
+    @AppStorage(ShelfPackingListExperiment.preferenceKey) private var packingListEnabled = false
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
     @AppStorage(Self.claudeVisibilityKey) private var claudeVisibilityOverride: Bool?
     @AppStorage(Self.antigravityVisibilityKey) private var antigravityVisibilityOverride: Bool?
     @State private var confirmPurge = false
     @State private var isTestingHaptics = false
+    @State private var showsPackingListSheet = false
 
     static func showsCodex(in defaults: UserDefaults = .standard, sourceConfigured: Bool? = nil) -> Bool {
         defaults.object(forKey: codexVisibilityKey) as? Bool
@@ -134,6 +143,24 @@ struct HostSettingsView: View {
         .onChange(of: theme) { refreshDrop() }
         .onChange(of: accent) { refreshDrop() }
         .onChange(of: favoritePreference) { refreshDrop() }
+        .onChange(of: widgetPreference) { refreshDrop() }
+        .onChange(of: packingListEnabled) {
+            if !packingListEnabled { showsPackingListSheet = false }
+            refreshDrop()
+        }
+        .sheet(isPresented: $showsPackingListSheet) {
+            VStack(spacing: 0) {
+                ShelfPackingListView(model: model)
+                Divider()
+                HStack {
+                    Spacer()
+                    Button(DCText("닫기")) { showsPackingListSheet = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
         .onChange(of: codexVisibilityOverride) { refreshDrop() }
         .onChange(of: claudeVisibilityOverride) { refreshDrop() }
         .onChange(of: antigravityVisibilityOverride) { refreshDrop() }
@@ -159,9 +186,11 @@ struct HostSettingsView: View {
                 switch selection.pane {
                 case .general: generalSettings
                 case .appearance: appearanceSettings
+                case .dashboard: dashboardSettings
                 case .tools: toolsSettings
                 case .connections: connectionSettings
                 case .files: fileSettings
+                case .labs: labsSettings
                 case .usage: EmptyView()
                 }
             }
@@ -285,6 +314,113 @@ struct HostSettingsView: View {
         return state
     }
 
+    private var dashboardWidgets: [NotchShelfWidget] {
+        NotchShelfPreferences.decodeWidgets(widgetPreference)
+    }
+
+    private var addableWidgets: [NotchShelfWidget] {
+        NotchShelfWidget.allCases.filter {
+            !dashboardWidgets.contains($0) && (packingListEnabled || $0 != .packingList)
+        }
+    }
+
+    private var dashboardSettings: some View {
+        Section {
+            if dashboardWidgets.isEmpty {
+                Text(DCText("고정된 위젯이 없습니다."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(dashboardWidgets) { widget in
+                LabeledContent {
+                    HStack(spacing: 4) {
+                        widgetMoveButton(widget, offset: -1)
+                        widgetMoveButton(widget, offset: 1)
+                        Button {
+                            saveWidgets(dashboardWidgets.filter { $0 != widget })
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .help(DCText("위젯 제거"))
+                        .accessibilityLabel(DCText("%@ 위젯 제거", widget.title))
+                    }
+                    .buttonStyle(.borderless)
+                } label: {
+                    arrangementLabel(widget.title, symbol: widget.symbol, showsInactive: widget == .packingList && !packingListEnabled)
+                }
+            }
+            if !addableWidgets.isEmpty {
+                LabeledContent(DCText("위젯 추가")) {
+                    Menu(DCText("위젯 선택")) {
+                        ForEach(addableWidgets) { widget in
+                            Button {
+                                saveWidgets(dashboardWidgets + [widget])
+                            } label: {
+                                Label(widget.title, systemImage: widget.symbol)
+                            }
+                        }
+                    }
+                }
+            }
+            if dashboardWidgets != NotchShelfWidget.defaultWidgets {
+                Button(DCText("기본 위젯 복원")) { widgetPreference = nil }
+            }
+        } header: {
+            Text(DCText("고정 위젯"))
+        } footer: {
+            Text(DCText("선반의 홈 탭에서 각 줄을 왼쪽부터 채웁니다."))
+        }
+    }
+
+    private func widgetMoveButton(_ widget: NotchShelfWidget, offset: Int) -> some View {
+        let earlier = offset < 0
+        return Button {
+            var widgets = dashboardWidgets
+            guard let index = widgets.firstIndex(of: widget), widgets.indices.contains(index + offset) else { return }
+            widgets.swapAt(index, index + offset)
+            saveWidgets(widgets)
+        } label: {
+            Image(systemName: earlier ? "arrow.up" : "arrow.down")
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .disabled(earlier ? widget == dashboardWidgets.first : widget == dashboardWidgets.last)
+        .help(earlier ? DCText("위젯을 앞으로 이동") : DCText("위젯을 뒤로 이동"))
+        .accessibilityLabel(earlier ? DCText("%@ 위젯을 앞으로 이동", widget.title) : DCText("%@ 위젯을 뒤로 이동", widget.title))
+    }
+
+    private func saveWidgets(_ widgets: [NotchShelfWidget]) {
+        widgetPreference = NotchShelfPreferences.encodeWidgets(widgets)
+    }
+
+    private func arrangementLabel(_ title: String, symbol: String, showsInactive: Bool) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if showsInactive {
+                    Text(DCText("실험실에서 꺼짐"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } icon: {
+            Image(systemName: symbol)
+        }
+    }
+
+    private var labsSettings: some View {
+        Section {
+            Toggle(DCText("체크리스트 사용"), isOn: $packingListEnabled)
+            Button(DCText("체크리스트 열기")) { showsPackingListSheet = true }
+                .disabled(!packingListEnabled)
+        } header: {
+            Label(DCText("보관함 체크리스트"), systemImage: "list.bullet.clipboard")
+        } footer: {
+            Text(DCText("요청할 때 보관함의 파일 이름, 종류와 크기를 확인합니다. Markdown 체크리스트로 복사하거나 선반의 홈 탭에 고정할 수 있습니다."))
+        }
+    }
+
     private var favorites: [NotchShelfTool] {
         NotchShelfPreferences.decodeFavorites(favoritePreference)
     }
@@ -312,7 +448,7 @@ struct HostSettingsView: View {
                     .help(DCText("교체, 순서 변경 및 제거"))
                     .accessibilityLabel(DCText("%@ 즐겨찾기 옵션", tool.title))
                 } label: {
-                    Label(tool.title, systemImage: tool.symbol)
+                    arrangementLabel(tool.title, symbol: tool.symbol, showsInactive: tool == .packingList && !packingListEnabled)
                 }
             }
             if favorites.count < NotchShelfTool.maximumFavorites {
@@ -339,7 +475,7 @@ struct HostSettingsView: View {
     }
 
     private func favoriteChoices(replacing oldTool: NotchShelfTool? = nil) -> some View {
-        ForEach(NotchShelfTool.allCases.filter { !favorites.contains($0) }) { tool in
+        ForEach(NotchShelfTool.allCases.filter { !favorites.contains($0) && (packingListEnabled || $0 != .packingList) }) { tool in
             Button {
                 var updated = favorites
                 if let oldTool, let index = updated.firstIndex(of: oldTool) {

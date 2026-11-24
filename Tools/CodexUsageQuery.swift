@@ -15,11 +15,48 @@ private struct Bucket: Decodable {
     let limitId: String?
     let primary: Limit?
     let secondary: Limit?
+
+    private enum CodingKeys: String, CodingKey { case limitId, primary, secondary }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        limitId = try fields.decodeIfPresent(String.self, forKey: .limitId)
+        primary = try? fields.decode(Limit.self, forKey: .primary)
+        secondary = try? fields.decode(Limit.self, forKey: .secondary)
+    }
+
+    func window(minutes: Int) -> Window? {
+        [primary, secondary].compactMap { $0 }.first {
+            $0.windowDurationMins == minutes && (0...100).contains($0.usedPercent)
+        }.map { Window(usedPercent: $0.usedPercent, resetsAt: $0.resetsAt) }
+    }
 }
 
 private struct RPCResult: Decodable {
-    let rateLimits: Bucket?
-    let rateLimitsByLimitId: [String: Bucket]?
+    let namedCodex: Bucket?
+    let legacy: Bucket?
+
+    private enum CodingKeys: String, CodingKey { case rateLimits, rateLimitsByLimitId }
+    private enum BucketKeys: String, CodingKey { case codex }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let buckets = try? fields.nestedContainer(keyedBy: BucketKeys.self, forKey: .rateLimitsByLimitId)
+        namedCodex = try? buckets?.decode(Bucket.self, forKey: .codex)
+        legacy = try? fields.decode(Bucket.self, forKey: .rateLimits)
+    }
+
+    func summary(observedAt: Int64) -> Summary {
+        let buckets = [namedCodex, legacy].compactMap { $0 }.filter { $0.limitId == nil || $0.limitId == "codex" }
+        for bucket in buckets {
+            let fiveHour = bucket.window(minutes: 300)
+            let weekly = bucket.window(minutes: 10_080)
+            if fiveHour != nil || weekly != nil {
+                return Summary(observedAt: observedAt, fiveHour: fiveHour, weekly: weekly)
+            }
+        }
+        return Summary(observedAt: observedAt, fiveHour: nil, weekly: nil)
+    }
 }
 
 private struct Window: Encodable {
@@ -49,7 +86,7 @@ private struct Responses {
             if let end = bytes.firstIndex(of: 10) {
                 let line = Data(bytes[..<end])
                 bytes.removeSubrange(...end)
-                guard let envelope = try JSONSerialization.jsonObject(with: line) as? [String: Any],
+                guard let envelope = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                       envelope["id"] as? Int == id else { continue }
                 if id == 2, let error = envelope["error"] as? [String: Any],
                    error["code"] as? Int == -32600,
@@ -77,10 +114,16 @@ private struct Responses {
 
 private func query() throws -> Summary {
     let fm = FileManager.default
+    #if CODEX_USAGE_QA
+    guard CommandLine.arguments.count == 2 else { throw QueryError.unavailable }
+    let candidates = [CommandLine.arguments[1]]
+    #else
+    guard CommandLine.arguments.count == 1 else { throw QueryError.unavailable }
     let candidates = [
         fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path,
         "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/Applications/Codex.app/Contents/Resources/codex"
     ]
+    #endif
     guard let executable = candidates.first(where: fm.isExecutableFile(atPath:)) else { throw QueryError.unavailable }
     let child = Process(), input = Pipe(), output = Pipe()
     child.executableURL = URL(fileURLWithPath: executable)
@@ -106,22 +149,11 @@ private func query() throws -> Summary {
     try send(#"{"method":"initialized","params":{}}"#)
     try send(#"{"id":2,"method":"account/rateLimits/read","params":{}}"#)
     let result = try JSONDecoder().decode(RPCResult.self, from: replies.result(for: 2))
-    guard let bucket = result.rateLimitsByLimitId?["codex"] ?? result.rateLimits,
-          bucket.limitId == nil || bucket.limitId == "codex" else { throw QueryError.unavailable }
-    let limits = [bucket.primary, bucket.secondary].compactMap { $0 }
-    func window(minutes: Int) -> Window? {
-        guard let limit = limits.first(where: { $0.windowDurationMins == minutes }),
-              limit.usedPercent.isFinite, (0...100).contains(limit.usedPercent) else { return nil }
-        return Window(usedPercent: limit.usedPercent, resetsAt: limit.resetsAt)
-    }
-    let summary = Summary(observedAt: Int64(Date().timeIntervalSince1970),
-                          fiveHour: window(minutes: 300), weekly: window(minutes: 10080))
-    return summary
+    return result.summary(observedAt: Int64(Date().timeIntervalSince1970))
 }
 
 signal(SIGPIPE, SIG_IGN)
 do {
-    guard CommandLine.arguments.count == 1 else { throw QueryError.unavailable }
     var bytes = try JSONEncoder().encode(query())
     bytes.append(10)
     try FileHandle.standardOutput.write(contentsOf: bytes)

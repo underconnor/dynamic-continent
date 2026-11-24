@@ -309,10 +309,19 @@ public struct FileVault: Sendable {
 
     /// Resolve the current original while its bookmark and verified descriptor are held.
     public func withOriginalURL<T>(of file: SessionFile, _ action: (URL) throws -> T) throws -> T {
+        try withResolvedOriginal(of: file) { url, _ in try action(url) }
+    }
+
+    /// Read the logical byte count from the verified original descriptor.
+    public func originalFileSize(of file: SessionFile) throws -> Int64 {
+        try withResolvedOriginal(of: file) { _, info in info.st_size }
+    }
+
+    private func withResolvedOriginal<T>(of file: SessionFile, _ action: (URL, stat) throws -> T) throws -> T {
         let url = try resolve(file).url
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        return try withOriginalDescriptor(url, selection: file) { _, _ in try action(url) }
+        return try withOriginalDescriptor(url, selection: file) { _, info in try action(url, info) }
     }
 
     private func withOriginalDescriptor<T>(_ source: URL, selection: SessionFile,

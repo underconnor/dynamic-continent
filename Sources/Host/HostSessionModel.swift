@@ -6,6 +6,11 @@ import Observation
 @Observable
 final class HostSessionModel {
     static let nativeActivityPreferenceKey = "nativeActivityEnabled"
+    static var staleSelectionMessage: String {
+        DCLanguage.current.languageCode == "ko"
+            ? "공유할 파일이 보관함에서 바뀌었습니다. 다시 선택하세요."
+            : "The files in your selection changed. Select the files you want to share again."
+    }
 
     private(set) var session: ShareSession?
     private(set) var feedback: String?
@@ -118,11 +123,11 @@ final class HostSessionModel {
         }
     }
 
-    func share(from window: NSWindow?) {
-        guard let store, canShare else { return }
+    func share(from window: NSWindow?, selectedFileIDs: Set<UUID>? = nil) {
+        guard let store, !isSharing, selectedFileIDs != nil || canShare else { return }
         var attempt: ShareAttempt?
         withStore {
-            attempt = try store.beginShare()
+            attempt = try store.beginShare(selectedFileIDs: selectedFileIDs)
             feedback = nil
         }
         guard let attempt else {
@@ -196,6 +201,8 @@ final class HostSessionModel {
             let sourceWindow = window.flatMap { $0.isVisible ? $0 : nil }
             if sourceWindow == nil { activateForAirDrop(batch.attemptID) }
             airDrop.present(service, batch: batch, sourceWindow: sourceWindow)
+        } catch is ShelfShareError {
+            preparationFailed(batch.attemptID, message: Self.staleSelectionMessage)
         } catch {
             preparationFailed(batch.attemptID, message: DCText("공유 상태를 저장할 수 없습니다. AirDrop을 열지 못했습니다."))
         }
@@ -287,7 +294,8 @@ final class HostSessionModel {
             refresh()
             return true
         } catch {
-            let message = DCText("공유 세션을 저장할 수 없습니다. 저장 공간과 접근 권한을 확인하세요.")
+            let message = error is ShelfShareError ? Self.staleSelectionMessage
+                : DCText("공유 세션을 저장할 수 없습니다. 저장 공간과 접근 권한을 확인하세요.")
             if isDrop {
                 onDropFeedback?(message)
             } else {

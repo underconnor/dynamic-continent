@@ -25,6 +25,8 @@ import sys
 
 repo, work = map(Path, sys.argv[1:])
 host = repo / "Sources" / "Host"
+for name in ("NotchShelfView.swift", "NotchShelfDashboard.swift", "AIProviderMark.swift"):
+    (work / name).write_text((host / name).read_text())
 
 def replace(source, old, new):
     if old not in source:
@@ -36,9 +38,11 @@ start = panels.index("    func systemSurface() -> ShelfSystemSurface {")
 end = panels.index("    func isTransientSystemSurface", start)
 panels = panels[:start] + """    func systemSurface() -> ShelfSystemSurface {
         if NotchPickerChecks.expandedSystemSurface { return .priority }
-        if let offset = NotchPickerChecks.hudClearance { return .transient(shelfTop: shelfTop - offset) }
+        if NotchPickerChecks.systemIndicatorVisible { return .indicator }
         return .clear
     }
+
+    func nativeIslandControlContains(_ point: NSPoint) -> Bool { NotchPickerChecks.fixtureNativeIslandControl }
 
 """ + panels[end:]
 panels = replace(panels, "guard let screen = builtIn ?? screens.first", "guard !NotchPickerChecks.fixtureScreenRemoved, let screen = builtIn ?? screens.first")
@@ -60,7 +64,6 @@ for original, fixture in [
     ("NSEvent.mouseLocation", "NotchPickerChecks.fixtureMouse"),
     ("NSEvent.pressedMouseButtons & 1 != 0", "NotchPickerChecks.fixtureLeft"),
     ("NSEvent.modifierFlags.contains(.option)", "NotchPickerChecks.fixtureOption"),
-    ("NSWorkspace.shared.accessibilityDisplayShouldReduceMotion", "NotchPickerChecks.fixtureReduceMotion"),
     ("NSPasteboard(name: .drag)", "NSPasteboard.withUniqueName()"),
 ]:
     controller = replace(controller, original, fixture)
@@ -68,9 +71,16 @@ controller += r"""
 extension NotchDropController {
     func settleForCheck() { shelfView.setExpanded(true, animated: false) }
     func recheckForCheck() { systemPriority = ShelfSystemPriority(); sampleHover() }
-    func estimateHUDForCheck(_ visible: Bool) {
-        transientIndicatorUntil = visible ? ProcessInfo.processInfo.systemUptime + 1 : 0
-        recheckForCheck()
+    func setIndicatorFallbackForCheck(_ visible: Bool) {
+        if visible { handleTransientIndicator() }
+        else { transientIndicatorUntil = 0 }
+    }
+    func islandMouseForCheck(_ type: NSEvent.EventType, at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) {
+        NotchPickerChecks.fixtureMouse = point
+        NotchPickerChecks.fixtureLeft = type != .leftMouseUp
+        let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: 0,
+                                      windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        handle(event)
     }
     func suspendForCheck() { setAvailable(\.sessionActive, false) }
     var shownMessageForCheck: String? { feedback }
@@ -127,6 +137,7 @@ extension NotchDropController {
 PY
 
 binary="$app/MacOS/NotchPickerChecks"
-xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$repo/Sources/Host/NotchShelfView.swift" "$work/NotchDropPanels.swift" \
+xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$work/AIProviderMark.swift" \
+    "$work/NotchShelfView.swift" "$work/NotchShelfDashboard.swift" "$work/NotchDropPanels.swift" \
     "$work/NotchDropController.swift" "$repo/QA/NotchPickerChecks.swift" -o "$binary"
 "$binary"

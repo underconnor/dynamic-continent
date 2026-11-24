@@ -21,6 +21,9 @@ final class CodexUsageStore: ObservableObject {
     private static let bookmarkKey = "codexUsageSessionsBookmark"
     private static let liveKey = "codexUsageLiveEnabled"
     private static let signInMessage = "Codex CLI에 로그인한 뒤 사용량을 새로 고쳐 주세요."
+    private static let liveUnavailableMessage = "Codex App Server에서 사용량을 확인할 수 없습니다."
+    private static let liveNoQuotaMessage = "Codex가 5시간 또는 주간 사용량을 제공하지 않습니다."
+    private static let sessionNoQuotaMessage = "Codex 세션에 사용량 기록이 없습니다. Codex를 사용한 뒤 새로 고쳐 주세요."
     private let defaults: UserDefaults
     private let findHelper: () -> URL?
     private let reader = CodexUsageReader()
@@ -51,7 +54,8 @@ final class CodexUsageStore: ObservableObject {
     }
 
     var isSessionsConnected: Bool { bookmark != nil }
-    var isConnected: Bool { isSessionsConnected || (isLiveEnabled && hasLiveHelper) }
+    // A helper can be installed while the app is running, even when its shelf tab is hidden.
+    var isConnected: Bool { isSessionsConnected || (isLiveEnabled && findHelper() != nil) }
     var isRefreshing: Bool { refreshTask != nil }
 
     var sourceDescription: String {
@@ -67,8 +71,8 @@ final class CodexUsageStore: ObservableObject {
         guard hasLiveHelper != available else { return }
         hasLiveHelper = available
         if isLiveEnabled {
-            resetRefresh()
-            prepareSource()
+            lastAttempt = nil
+            if measurement == nil && !isRefreshing { prepareSource() }
         }
     }
 
@@ -140,6 +144,7 @@ final class CodexUsageStore: ObservableObject {
     }
 
     func refreshIfNeeded() {
+        updateHelperAvailability()
         if let measurement, let snapshot = measurement.snapshot(at: .now, warning: readWarning), case .available = state {
             if state != .available(snapshot) { state = .available(snapshot) }
         }
@@ -151,17 +156,20 @@ final class CodexUsageStore: ObservableObject {
         guard refreshTask == nil else { return }
         lastAttempt = .now
         let helper = findHelper()
-        hasLiveHelper = helper != nil
+        if hasLiveHelper != (helper != nil) { hasLiveHelper = helper != nil }
         let live = isLiveEnabled ? helper : nil
         let bookmark = self.bookmark
         guard live != nil || bookmark != nil else {
-            measurement = nil
-            readWarning = nil
-            prepareSource()
+            if isLiveEnabled, measurement != nil {
+                showReadFailure(Self.liveUnavailableMessage, source: .appServer)
+            } else {
+                prepareSource()
+            }
             return
         }
         if case .available = state {} else { prepareSource() }
         refreshTask = Task { [weak self, reader] in
+            var liveWarning = Self.liveUnavailableMessage
             if let live {
                 do {
                     let measurement = try await CodexUsageAppServer.read(using: live)
@@ -179,6 +187,8 @@ final class CodexUsageStore: ObservableObject {
                     self.state = .unavailable(Self.signInMessage)
                     self.refreshTask = nil
                     return
+                } catch CodexUsageAppServer.ReadError.noQuota {
+                    liveWarning = Self.liveNoQuotaMessage
                 } catch {
                     // A transport failure can use the connected fallback after the last known sign-in.
                 }
@@ -193,7 +203,7 @@ final class CodexUsageStore: ObservableObject {
             }
             guard let bookmark else {
                 self.refreshTask = nil
-                self.showReadFailure("Codex App Server에서 사용량을 확인할 수 없습니다.", source: .appServer)
+                self.showReadFailure(liveWarning, source: .appServer)
                 return
             }
             do {
@@ -203,9 +213,11 @@ final class CodexUsageStore: ObservableObject {
                     self.bookmark = refreshed
                     self.defaults.set(refreshed, forKey: Self.bookmarkKey)
                 }
-                if live != nil, self.source == .appServer, let previous = self.measurement,
+                if let previous = self.measurement,
                    result.measurement.map({ $0.observedAt < previous.observedAt }) ?? true {
-                    self.showReadFailure("Codex App Server에서 사용량을 확인할 수 없습니다.", source: .appServer)
+                    let previousSource = self.source ?? .sessions
+                    let warning = live != nil || previousSource == .appServer ? liveWarning : Self.sessionNoQuotaMessage
+                    self.showReadFailure(warning, source: previousSource)
                 } else {
                     self.show(result.measurement, source: .sessions)
                 }
@@ -246,10 +258,8 @@ final class CodexUsageStore: ObservableObject {
         readWarning = nil
         if let snapshot = measurement?.snapshot(at: .now) {
             state = .available(snapshot)
-        } else if source == .appServer {
-            state = .unavailable("Codex가 5시간 또는 주간 사용량을 제공하지 않습니다.")
         } else {
-            state = .unavailable("Codex 세션에 사용량 기록이 없습니다. Codex를 사용한 뒤 새로 고쳐 주세요.")
+            state = .unavailable(Self.sessionNoQuotaMessage)
         }
     }
 

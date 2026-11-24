@@ -1,5 +1,7 @@
 # Dynamic Continent 출시 점검
 
+이 문서는 0.2 설치판의 점검 기록이다. [0.3 대시보드와 QA](dashboard.md)에서 현재 동작을 확인할 수 있다.
+
 2026-11-24 KST, macOS 27.2.1 내장 디스플레이. 설치판은 0.2.0 빌드 2다. Swift 패키지 테스트 29개와 기능별 네이티브 회귀 검사를 실행했다. [서명·설치 지문](../build/v4-checks/installed-release.txt) [최종 서명 빌드 실기](../build/v4-live/release-0.2.0-2/verified.txt)
 
 초기 계획 검토 뒤, macOS 27.2.1에서 실행할 수 있는 분리형 호스트와 27.3 이상의 시스템 Live Activity 확장을 함께 유지하는 방향으로 범위를 정했다. [계획 검토](plan-review.md) · [확장과 호스트](native.md)

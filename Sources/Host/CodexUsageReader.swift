@@ -92,7 +92,7 @@ struct CodexUsageMeasurement: Equatable, Sendable {
 
     let observedAt: Date
     private let windows: [Duration: Window]
-    fileprivate var hasWindows: Bool { !windows.isEmpty }
+    var hasWindows: Bool { !windows.isEmpty }
 
     private struct Window: Equatable, Sendable {
         let usedPercent: Double

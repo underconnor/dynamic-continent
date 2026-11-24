@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import IslandCore
+import Observation
 import SwiftUI
 
 @main
@@ -25,6 +26,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private let settingsSelection = HostSettingsSelection()
     private var usageObservation: AnyCancellable?
     private var usageTick: Timer?
+    private var dashboardRefresh: Task<Void, Never>?
     private var toolPopover: NSPopover?
     private var returnToApplication: NSRunningApplication?
     private var readingAppObservation: AnyCancellable?
@@ -49,7 +51,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             },
             shelfState: { [weak self] in self?.makeShelfState() ?? NotchShelfState() },
             onShelfAction: { [weak self] action in self?.perform(action) },
-            onShelfPresented: { [weak self] in self?.refreshVisibleUsage() },
+            onShelfPresented: { [weak self] in self?.refreshDisplayedWidgets() },
             shareInProgress: { [weak self] in self?.model.isSharing == true }
         )
     }
@@ -72,8 +74,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         installApplicationMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(applyLanguage), name: .dcLanguageDidChange, object: nil)
         notch.start()
+        observeTrayChanges()
         model.onDropFeedback = { [weak self] message in self?.notch.showFeedback(message) }
-        usageObservation = Publishers.Merge3(usage.objectWillChange, claude.objectWillChange, antigravity.objectWillChange)
+        usageObservation = Publishers.Merge4(usage.objectWillChange, claude.objectWillChange, antigravity.objectWillChange,
+                                           agenda.objectWillChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 guard let self, notch.isShelfVisible else { return }
@@ -82,7 +86,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let tick = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.notch.isShelfVisible else { return }
-                self.refreshVisibleUsage()
+                self.refreshDisplayedWidgets()
             }
         }
         tick.tolerance = 8
@@ -97,6 +101,18 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             try performNativeSessionAction(url)
         }
         #endif
+    }
+
+    private func observeTrayChanges() {
+        withObservationTracking {
+            _ = model.session?.files
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.observeTrayChanges()
+                if self.notch.isShelfVisible { self.notch.refresh() }
+            }
+        }
     }
 
     @objc private func updateStatusItem() {
@@ -309,7 +325,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             state.codex = .ready(
                 fiveHourRemaining: snapshot.fiveHour.map { Int($0.remainingPercent.rounded()) },
                 weeklyRemaining: snapshot.weekly.map { Int($0.remainingPercent.rounded()) },
-                observedAt: snapshot.observedAt, isStale: snapshot.isStale(at: .now)
+                observedAt: snapshot.observedAt, isStale: snapshot.isStale(at: .now) || snapshot.warning != nil
             )
         }
         state.trayCount = model.session?.files.count ?? 0
@@ -335,7 +351,81 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         } else {
             state.antigravity = .status(antigravity.problem?.message ?? Self.connectionStatus(connected: antigravity.isEnabled, refreshing: antigravity.isRefreshing))
         }
+        state.widgets = dashboardWidgets
+        state.showsPackingList = ShelfPackingListExperiment.isEnabled()
+        state.hasEnabledAIWidgetSource = (state.showsCodexUsage && usage.isConnected)
+            || (state.showsClaude && claude.isEnabled) || (state.showsAntigravity && antigravity.isEnabled)
+        state.widgetContent = dashboardContent(for: state)
         return state
+    }
+
+    private func dashboardContent(for state: NotchShelfState) -> [NotchShelfWidget: NotchShelfWidgetContent] {
+        let now = Date()
+        let day = now.formatted(.dateTime.locale(DCLanguage.current.locale).weekday().month(.abbreviated).day())
+        var content: [NotchShelfWidget: NotchShelfWidgetContent] = [:]
+        if state.widgets.contains(.agenda) {
+            var title = day
+            var subtitle = DCText("달력 보기")
+            if agenda.access(for: .calendar) == .connected {
+                switch agenda.calendarAgenda {
+                case .loaded(let snapshot) where snapshot.day.start <= now && now < snapshot.day.end:
+                    if let event = snapshot.today.first(where: { $0.end > now || $0.start >= now }) {
+                        title = event.displayTitle
+                        let time = event.isAllDay ? DCText("종일") :
+                            event.start.formatted(.dateTime.locale(DCLanguage.current.locale).hour().minute())
+                        subtitle = day + " · " + time
+                    } else { subtitle = DCText("오늘 남은 일정 없음") }
+                case .failed: subtitle = DCText("일정을 불러올 수 없음")
+                default: break
+                }
+            }
+            content[.agenda] = .init(title: title, subtitle: subtitle)
+        }
+        if state.widgets.contains(.reminders) {
+            var title = DCText("미리 알림 보기")
+            var subtitle: String?
+            if agenda.access(for: .reminders) == .connected {
+                switch agenda.reminders {
+                case .loaded(let items):
+                    title = items.first?.displayTitle ?? DCText("남은 미리 알림 없음")
+                    if !items.isEmpty { subtitle = DCText("미완료 %d개", items.count) }
+                case .failed: title = DCText("미리 알림을 불러올 수 없음")
+                case .idle: break
+                }
+            }
+            content[.reminders] = .init(title: title, subtitle: subtitle)
+        }
+        let files = model.session?.files ?? []
+        let fileCount = files.count == 1 ? DCText("보관 파일 1개") : DCText("보관 파일 %d개", files.count)
+        if state.widgets.contains(.tray) {
+            content[.tray] = .init(title: files.last?.name ?? DCText("파일 담기"), subtitle: fileCount)
+        }
+        if state.widgets.contains(.quickNote) {
+            let note = UserDefaults.standard.string(forKey: "shelfQuickNote") ?? ""
+            let firstLine = note.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+            content[.quickNote] = .init(title: firstLine.map { String($0.prefix(90)) } ?? DCText("메모 작성"))
+        }
+        if state.showsPackingList, state.widgets.contains(.packingList) {
+            content[.packingList] = .init(title: fileCount, subtitle: DCText("목록 만들기"))
+        }
+        if state.widgets.contains(.aiUsage), state.hasEnabledAIWidgetSource {
+            var providers: [String] = []
+            if state.showsCodexUsage && usage.isConnected { providers.append("Codex") }
+            if state.showsClaude && claude.isEnabled { providers.append("Claude") }
+            if state.showsAntigravity && antigravity.isEnabled { providers.append("Antigravity") }
+            if !providers.isEmpty {
+                if state.showsCodexUsage, case .available(let snapshot) = usage.state,
+                   !snapshot.isStale(at: now), snapshot.warning == nil,
+                   let window = snapshot.fiveHour ?? snapshot.weekly {
+                    let period = snapshot.fiveHour == nil ? DCText("주간") : DCText("5시간")
+                    let value = (window.remainingPercent / 100).formatted(.percent.locale(DCLanguage.current.locale).precision(.fractionLength(0)))
+                    content[.aiUsage] = .init(title: DCText("%@ 남음", value), subtitle: "Codex · " + period)
+                } else {
+                    content[.aiUsage] = .init(title: DCText("남은 한도 보기"), subtitle: providers.joined(separator: " · "))
+                }
+            }
+        }
+        return content
     }
 
     private static func connectionStatus(connected: Bool, refreshing: Bool) -> String {
@@ -348,9 +438,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         case .openTray:
             presentTool(ShelfFileBrowser(model: model, chooseFiles: { [weak self] in
                 self?.chooseFiles()
-            }, share: { [weak self] in
+            }, share: { [weak self] selected in
                 self?.toolPopover?.close()
-                self?.shareTray()
+                self?.model.share(from: nil, selectedFileIDs: selected)
             }, convertImage: { [weak self] selected, snapshot, format in
                 guard let self, notch.beginNativeTool(previousApplication: returnToApplication) else { return }
                 let activeNotch = notch
@@ -370,6 +460,13 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                     }
                 }
             }))
+        case .setWidgets(let widgets):
+            UserDefaults.standard.set(NotchShelfPreferences.encodeWidgets(widgets), forKey: NotchShelfPreferences.widgetsKey)
+            notch.refresh()
+            refreshDisplayedWidgets()
+        case .openPackingList:
+            guard ShelfPackingListExperiment.isEnabled() else { return }
+            presentTool(ShelfPackingListView(model: model))
         case .openSettings: showSettings()
         case .chooseFiles: chooseFiles()
         case .openUsageDetails: showUsageDetails()
@@ -452,7 +549,14 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     }
 
     private func showUsageDetails() {
-        presentTool(ShelfUsageDetailsView(usage: usage, claude: claude, antigravity: antigravity, selectedProvider: .all) { [weak self] provider in
+        let state = makeShelfState()
+        var allowed: Set<ShelfUsageProvider> = []
+        if state.showsCodexUsage { allowed.insert(.codex) }
+        if state.showsClaude { allowed.insert(.claude) }
+        if state.showsAntigravity { allowed.insert(.antigravity) }
+        guard !allowed.isEmpty else { showUsageSettings(.all); return }
+        presentTool(ShelfUsageDetailsView(usage: usage, claude: claude, antigravity: antigravity,
+                                         allowedProviders: allowed) { [weak self] provider in
             self?.showUsageSettings(provider)
         }
         .frame(width: 398, height: 352))
@@ -460,8 +564,30 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     @objc private func openShelf() { notch.showShelf() }
 
-    private func refreshVisibleUsage() {
-        guard notch.isUsagePageVisible else { return }
+    private var dashboardWidgets: [NotchShelfWidget] {
+        NotchShelfPreferences.decodeWidgets(UserDefaults.standard.string(forKey: NotchShelfPreferences.widgetsKey))
+    }
+
+    private func refreshDisplayedWidgets() {
+        if usage.isLiveEnabled { usage.updateHelperAvailability() }
+        let dashboard = notch.isDashboardVisible
+        let widgets = dashboard ? dashboardWidgets : []
+        if dashboard {
+            // An open detail popover owns its date selection and its EventKit queries.
+            if toolPopover == nil {
+                dashboardRefresh?.cancel()
+                dashboardRefresh = Task { [weak self] in
+                    guard let self, notch.isDashboardVisible else { return }
+                    agenda.updateAccess()
+                    if widgets.contains(.agenda) { await agenda.refresh(.calendar) }
+                    if widgets.contains(.reminders), !Task.isCancelled, notch.isDashboardVisible {
+                        await agenda.refresh(.reminders)
+                    }
+                    if !Task.isCancelled, notch.isDashboardVisible { notch.refresh() }
+                }
+            }
+        }
+        guard notch.isUsagePageVisible || widgets.contains(.aiUsage) else { return }
         if HostSettingsView.showsCodex(sourceConfigured: usage.isConnected) { usage.refreshIfNeeded() }
         if HostSettingsView.showsClaude() && claude.isEnabled { claude.refreshIfNeeded() }
         if HostSettingsView.showsAntigravity() && antigravity.isEnabled { antigravity.refreshIfNeeded() }
@@ -591,6 +717,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         returnToApplication = nil
         toolPopover = nil
         popover.contentViewController = nil
+        if notch.isDashboardVisible { refreshDisplayedWidgets() }
         guard !notch.isNativeToolActive, let priorApp, !priorApp.isTerminated else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.toolPopover == nil, NSApp.isActive, !self.notch.isKeyboardSession, !self.notch.isNativeToolActive,
@@ -608,7 +735,11 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     @objc private func showSettings() {
         if settingsWindow == nil {
             let view = HostSettingsView(model: model, usage: usage, agenda: agenda, claude: claude, antigravity: antigravity, selection: settingsSelection,
-                                        refreshDrop: { [weak self] in self?.notch.refresh() },
+                                        refreshDrop: { [weak self] in
+                                            guard let self else { return }
+                                            notch.refresh()
+                                            if notch.isDashboardVisible { refreshDisplayedWidgets() }
+                                        },
                                         openShelf: { [weak self] in self?.openShelfFromSettings() })
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)

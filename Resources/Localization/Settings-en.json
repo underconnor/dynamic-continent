@@ -106,5 +106,18 @@
   "선반 열기 방식": "Open shelf",
   "Finder 또는 Spotlight에서 Dynamic Continent를 여세요. 선반에서는 톱니바퀴나 ⌘,로 설정을 엽니다.": "Open Dynamic Continent from Finder or Spotlight. On the shelf, use the gear or Command–Comma for Settings.",
   "선반 및 파일 드래그 햅틱": "Haptics for shelf and file drags",
-  "테스트할 때 Force Touch 트랙패드에 손가락을 올려 두세요. 시스템 설정에서 ‘세게 클릭 및 햅틱 피드백’을 켜세요.": "Keep a finger on a Force Touch trackpad during the test. Enable Force Click and haptic feedback in System Settings."
+  "테스트할 때 Force Touch 트랙패드에 손가락을 올려 두세요. 시스템 설정에서 ‘세게 클릭 및 햅틱 피드백’을 켜세요.": "Keep a finger on a Force Touch trackpad during the test. Enable Force Click and haptic feedback in System Settings.",
+  "고정된 위젯이 없습니다.": "No widgets pinned.",
+  "고정 위젯": "Pinned Widgets",
+  "위젯 제거": "Remove Widget",
+  "%@ 위젯 제거": "Remove %@ Widget",
+  "위젯 추가": "Add Widget",
+  "위젯 선택": "Choose Widget",
+  "기본 위젯 복원": "Restore Default Widgets",
+  "위젯을 앞으로 이동": "Move Widget Earlier",
+  "위젯을 뒤로 이동": "Move Widget Later",
+  "%@ 위젯을 앞으로 이동": "Move %@ Widget Earlier",
+  "%@ 위젯을 뒤로 이동": "Move %@ Widget Later",
+  "대시보드": "Dashboard",
+  "선반의 홈 탭에서 각 줄을 왼쪽부터 채웁니다.": "Widgets fill each row of the shelf’s Home tab from left to right."
 }

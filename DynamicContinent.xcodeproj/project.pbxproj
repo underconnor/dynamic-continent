@@ -32,7 +32,9 @@
 			};
 		};
 		DC1000000000000000000002 /* Localization in Resources */ = {isa = PBXBuildFile; fileRef = DC1000000000000000000001; };
+		DC1100000000000000000002 /* ProviderMarks in Resources */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000001; };
 		DC1000000000000000000003 /* Localization in Resources */ = {isa = PBXBuildFile; fileRef = DC1000000000000000000001; };
+		DC1100000000000000000003 /* ProviderMarks in Resources */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -113,6 +115,7 @@
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 		DC1000000000000000000001 /* Localization */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Localization; path = Resources/Localization; sourceTree = "<group>"; };
+		DC1100000000000000000001 /* ProviderMarks */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ProviderMarks; path = Resources/ProviderMarks; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -200,6 +203,7 @@
 				DF15305CC141D8294713EBA4,
 				DFBA7AADE0868074C2861C98,
 				DC1000000000000000000001 /* Localization */,
+				DC1100000000000000000001 /* ProviderMarks */,
 				7B1FD037BA9644448B9F89A1 /* AppIcon.icon */,
 				FBDC4F23F93125BBEEAE800C,
 			);
@@ -318,6 +322,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DC1000000000000000000002 /* Localization in Resources */,
+				DC1100000000000000000002 /* ProviderMarks in Resources */,
 				9AE7B92D96DA4F85830BEA0B /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -327,6 +332,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DC1000000000000000000003 /* Localization in Resources */,
+				DC1100000000000000000003 /* ProviderMarks in Resources */,
 				DADC10DFEDBE46D5B066B3C3 /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -373,8 +379,8 @@
 				SUPPORTED_PLATFORMS = macosx;
 				MACOSX_DEPLOYMENT_TARGET = 27.2;
 				SWIFT_VERSION = 6.0;
-				MARKETING_VERSION = 0.2.0;
-				CURRENT_PROJECT_VERSION = 2;
+				MARKETING_VERSION = 0.3.0;
+				CURRENT_PROJECT_VERSION = 3;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				SWIFT_OPTIMIZATION_LEVEL = -Onone;
 				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -392,8 +398,8 @@
 				SUPPORTED_PLATFORMS = macosx;
 				MACOSX_DEPLOYMENT_TARGET = 27.2;
 				SWIFT_VERSION = 6.0;
-				MARKETING_VERSION = 0.2.0;
-				CURRENT_PROJECT_VERSION = 2;
+				MARKETING_VERSION = 0.3.0;
+				CURRENT_PROJECT_VERSION = 3;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = -O;
 				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;

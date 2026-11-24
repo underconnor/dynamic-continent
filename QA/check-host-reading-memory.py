@@ -38,6 +38,7 @@ if len(fields.splitlines()) != 3:
 staged = 'final class CheckedHost {\n' + fields + '''
     private let statusItem: FixtureStatusItem? = nil
     let notch = FixtureNotch()
+    func refreshDisplayedWidgets() {}
     var popover: NSPopover? { toolPopover }
     var remembered: NSRunningApplication? { returnToApplication }
     var observing: Bool { readingAppObservation != nil }

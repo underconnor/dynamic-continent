@@ -2,7 +2,9 @@
 
 Finder 파일을 노치에 놓으면 시스템 AirDrop이 열린다. ⌥를 누르고 놓으면 파일을 보관한다. 마우스 포인터를 화면 상단 아일랜드 중앙에 두면 선반이 열린다. 바로 아래에서도 열리게 하려면 설정에서 열기 범위를 바꾼다. 선반 가장자리를 잠시 벗어났다 돌아와도 읽던 위치를 유지한다. Finder나 Spotlight에서 실행 중인 앱을 다시 열면 키보드로 선반을 탐색할 수 있다. Esc로 닫는다. 메뉴 막대 아이콘은 기본으로 숨기며 **설정 → 일반**에서 켤 수 있다.
 
-[검은 선반과 통합 AI 사용량](docs/media/island-black-allowances.png) · [영문 모양 설정](docs/media/shelf-appearance-en.png) · [호버 실기 영상](docs/media/shelf-v4-hover.mp4) · [Finder를 사용하며 프롬프터 읽기](docs/media/shelf-v3-reading.mp4) · [QA 기록](docs/shelf-v4.md)
+아일랜드를 클릭하면 포인터가 벗어나도 선반이 열린다. 선반의 핀으로도 고정할 수 있다. 음량·밝기 표시가 뜨면 선반은 닫힌다. **홈 → 위젯 편집**에서 달력, 보관함, 메모, 미리 알림 등의 위치를 바꾼다. **설정 → 실험실**에서는 보관 파일을 Markdown 체크리스트로 복사할 수 있다.
+
+[0.3 변경 사항과 검증](docs/dashboard.md) · [AI 사용량 화면](docs/media/dashboard-usage-ko.png) · [이전 호버 실기 영상](docs/media/shelf-v4-hover.mp4)
 
 ## 실행
 

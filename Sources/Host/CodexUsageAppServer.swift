@@ -7,9 +7,19 @@ enum CodexUsageAppServer {
         let requiresSignIn: Bool?
         let fiveHour: CodexUsageMeasurement.ReportedWindow?
         let weekly: CodexUsageMeasurement.ReportedWindow?
+
+        private enum CodingKeys: String, CodingKey { case observedAt, requiresSignIn, fiveHour, weekly }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            observedAt = try fields.decode(Int64.self, forKey: .observedAt)
+            requiresSignIn = try fields.decodeIfPresent(Bool.self, forKey: .requiresSignIn)
+            fiveHour = try? fields.decode(CodexUsageMeasurement.ReportedWindow.self, forKey: .fiveHour)
+            weekly = try? fields.decode(CodexUsageMeasurement.ReportedWindow.self, forKey: .weekly)
+        }
     }
 
-    enum ReadError: Error { case invalidResponse, timeout, requiresSignIn }
+    enum ReadError: Error { case invalidResponse, timeout, requiresSignIn, noQuota }
 
     static var installedHelper: URL? { UsageUserScript.installed(named: "codex-usage") }
 
@@ -29,7 +39,9 @@ enum CodexUsageAppServer {
         let observedAt = Date(timeIntervalSince1970: Double(payload.observedAt))
         guard abs(observedAt.timeIntervalSince(now)) <= 60 else { throw ReadError.invalidResponse }
         if payload.requiresSignIn == true { throw ReadError.requiresSignIn }
-        return CodexUsageMeasurement(observedAt: observedAt, fiveHour: payload.fiveHour, weekly: payload.weekly)
+        let measurement = CodexUsageMeasurement(observedAt: observedAt, fiveHour: payload.fiveHour, weekly: payload.weekly)
+        guard measurement.hasWindows else { throw ReadError.noQuota }
+        return measurement
     }
 }
 

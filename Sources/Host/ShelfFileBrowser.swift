@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 struct ShelfFileBrowser: View {
     let model: HostSessionModel
     let chooseFiles: () -> Void
-    let share: () -> Void
+    let share: (Set<UUID>?) -> Void
     let convertImage: (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void
+    @State private var selectedFileIDs: Set<UUID> = []
     @State private var previewFile: SessionFile?
     @State private var snapshot: ShelfFileSnapshot?
     @State private var canConvertImage = false
@@ -16,7 +17,7 @@ struct ShelfFileBrowser: View {
     @State private var message: String?
     @State private var copyingForFinder = false
 
-    init(model: HostSessionModel, chooseFiles: @escaping () -> Void, share: @escaping () -> Void,
+    init(model: HostSessionModel, chooseFiles: @escaping () -> Void, share: @escaping (Set<UUID>?) -> Void,
          convertImage: @escaping (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void) {
         self.model = model
         self.chooseFiles = chooseFiles
@@ -34,9 +35,15 @@ struct ShelfFileBrowser: View {
         }
         .padding(14)
         .frame(width: 410)
-        .onDisappear { closePreview() }
+        .onChange(of: model.session?.files.map(\.id) ?? []) { _, ids in
+            // A removed row invalidates the entire selection rather than shrinking the batch.
+            guard !selectedFileIDs.isSubset(of: ids) else { return }
+            selectedFileIDs.removeAll()
+            message = HostSessionModel.staleSelectionMessage
+        }
+        .onDisappear { closeBrowser() }
         .background {
-            ShelfPopoverDismissal(onClose: closePreview)
+            ShelfPopoverDismissal(onClose: closeBrowser)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -45,13 +52,19 @@ struct ShelfFileBrowser: View {
     private var browser: some View {
         let files = model.session?.files ?? []
         let filesByName = Dictionary(grouping: files, by: \.name)
+        let korean = DCLanguage.current.languageCode == "ko"
         return Group {
             HStack {
                 Label(DCText("파일 보관함"), systemImage: "tray").font(.headline)
                 Spacer()
-                Text(DCText("파일 %d개", files.count))
+                Text(selectedFileIDs.isEmpty ? DCText("파일 %d개", files.count)
+                     : korean ? "선택 \(selectedFileIDs.count)개" : "Selected: \(selectedFileIDs.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                if !selectedFileIDs.isEmpty {
+                    Button(korean ? "선택 해제" : "Clear Selection") { selectedFileIDs.removeAll() }
+                        .controlSize(.small)
+                }
             }
 
             if files.isEmpty {
@@ -78,18 +91,32 @@ struct ShelfFileBrowser: View {
             }
 
             Divider()
-            HStack {
+            HStack(spacing: 8) {
                 Button(action: chooseFiles) { Label(DCText("파일 담기…"), systemImage: "plus") }
                     .disabled(model.session == nil)
-                Spacer()
-                Button(action: share) { Label("AirDrop…", systemImage: "square.and.arrow.up") }
+                Spacer(minLength: 0)
+                Button(korean ? "전체 AirDrop…" : "AirDrop All…") { share(nil) }
                     .disabled(!model.canShare)
+                Button(korean ? "선택 AirDrop…" : "AirDrop Selected…") { shareSelectedFiles() }
+                    .disabled(!model.canShare || selectedFileIDs.isEmpty)
             }
         }
     }
 
     private func row(_ file: SessionFile, showsFolder: Bool) -> some View {
         HStack(spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { selectedFileIDs.contains(file.id) },
+                set: { selected in
+                    message = nil
+                    if selected { selectedFileIDs.insert(file.id) }
+                    else { selectedFileIDs.remove(file.id) }
+                }
+            )) {
+                Text(showsFolder ? "\(file.name), \(file.selectedFolder)" : file.name)
+            }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
             HStack(spacing: 7) {
                 Image(systemName: "line.3.horizontal")
                     .foregroundStyle(.tertiary)
@@ -220,6 +247,16 @@ struct ShelfFileBrowser: View {
         previewFile = nil
         snapshot = nil
         canConvertImage = false
+    }
+
+    private func closeBrowser() {
+        closePreview()
+        selectedFileIDs.removeAll()
+    }
+
+    private func shareSelectedFiles() {
+        guard model.canShare, !selectedFileIDs.isEmpty else { return }
+        share(selectedFileIDs)
     }
 
     private func copyForFinder(_ id: UUID) {

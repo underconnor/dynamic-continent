@@ -2,8 +2,7 @@ import AppKit
 import EventKit
 import SwiftUI
 
-// swiftc -swift-version 6 Sources/Host/{DCLocalization,ShelfAgenda}.swift QA/AgendaChecks.swift -o build/agenda-qa/checks
-// build/agenda-qa/checks build/agenda-qa
+// Run with QA/check-agenda.sh, which bundles the app's translation resources with the fixture.
 @main
 @MainActor
 struct AgendaChecks {
@@ -21,6 +20,8 @@ struct AgendaChecks {
         Task { @MainActor in
             await checkAccess()
             await checkCalendar()
+            checkMonthGrid()
+            await checkSelectedDates()
             await checkReminders()
             let folder = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0, isDirectory: true) }
             do {
@@ -120,6 +121,75 @@ struct AgendaChecks {
         print("Calendar: Seoul day boundary, overlapping/all-day/zero-duration events, recurring IDs, next and 30-day limit.")
     }
 
+    private static func checkMonthGrid() {
+        var mondayFirst = calendar
+        mondayFirst.firstWeekday = 2
+        let december = ShelfCalendarMonth(containing: date(2026, 12, 31), calendar: mondayFirst)!
+        precondition(december.weeks.flatMap { $0 }.compactMap { $0 }.count == 31)
+        precondition(december.weeks.first?[0] == nil && december.weeks.first?[1] == date(2026, 12, 1))
+        let januaryDate = mondayFirst.date(byAdding: .month, value: 1, to: december.interval.start)!
+        let january = ShelfCalendarMonth(containing: januaryDate, calendar: mondayFirst)!
+        precondition(january.interval.start == date(2027, 1, 1) && january.weeks.first?[4] == date(2027, 1, 1))
+        let february = ShelfCalendarMonth(containing: date(2028, 2, 29), calendar: mondayFirst)!
+        precondition(february.weeks.flatMap { $0 }.compactMap { $0 }.last == date(2028, 2, 29))
+
+        var newYork = mondayFirst
+        newYork.timeZone = TimeZone(identifier: "America/New_York")!
+        let civilDate = ShelfCalendarDay(date(2026, 3, 8), calendar: calendar)
+        let localDate = civilDate.date(in: newYork)!
+        let day = newYork.dateInterval(of: .day, for: localDate)!
+        precondition(day.duration == 23 * 3_600 && newYork.component(.day, from: day.start) == 8)
+        let march = ShelfCalendarMonth(containing: localDate, calendar: newYork)!
+        precondition(march.weeks.flatMap { $0 }.compactMap { $0 }.count == 31)
+        precondition(march.weeks.allSatisfy { $0.count == 7 })
+        print("Month grid: Monday-first alignment, December/January rollover, leap day and DST calendar day.")
+    }
+
+    private static func checkSelectedDates() async {
+        let fixture = Fixture()
+        let store = makeStore(fixture)
+        let first = calendar.dateInterval(of: .day, for: date(2026, 12, 1))!
+        let second = calendar.dateInterval(of: .day, for: date(2026, 12, 2))!
+        fixture.permissions[.calendar] = .granted
+        await store.refreshSelectedDay(first)
+        precondition(fixture.requests.isEmpty && fixture.eventQueries.isEmpty)
+        await store.enableFromSettings(.calendar)
+        fixture.events = [
+            event("overnight", start: second.start - 300, end: second.start + 300),
+            event("previous-only", start: first.start, end: second.start),
+            event("all-day", start: second.start, end: second.end, allDay: true),
+            event("after-selection", start: second.end, end: second.end + 600),
+            event("selected", start: second.start + 3_600, end: second.start + 5_400)
+        ]
+        fixture.holdNextEventFetch = true
+        let older = Task { await store.refreshSelectedDay(first) }
+        await waitUntil { fixture.pendingEventFetch != nil }
+        await store.refreshSelectedDay(second)
+        fixture.finishEventFetch()
+        await older.value
+        precondition(fixture.eventQueries == [first, second])
+        guard case .idle = store.events(for: first), case .loaded(let events) = store.events(for: second) else {
+            preconditionFailure("Out-of-order selection overwrote the latest day")
+        }
+        precondition(events.map(\.identifier) == ["overnight", "all-day", "selected"])
+        fixture.fetchThrows = true
+        await store.refreshSelectedDay(second)
+        guard case .failed = store.events(for: second) else { preconditionFailure("Selected day read failure was hidden") }
+        fixture.fetchThrows = false
+
+        fixture.holdNextEventFetch = true
+        let revoked = Task { await store.refreshSelectedDay(first) }
+        await waitUntil { fixture.pendingEventFetch != nil }
+        fixture.permissions[.calendar] = .denied
+        store.updateAccess()
+        fixture.finishEventFetch()
+        await revoked.value
+        guard case .idle = store.events(for: first), case .idle = store.events(for: second) else {
+            preconditionFailure("Revoked selection retained personal data")
+        }
+        print("Selected events: one authorized day, exclusive end, overlap and all-day events, late responses and revocation.")
+    }
+
     private static func checkReminders() async {
         let fixture = Fixture()
         let store = makeStore(fixture)
@@ -194,6 +264,14 @@ struct AgendaChecks {
             let disabledView = calendarPopover.contentViewController!.view
             await waitUntil { names(in: disabledView).contains(where: { $0.contains("설정 › 연결") }) }
             precondition(button(named: "캘린더 앱 열기", in: disabledView) != nil)
+            press("다음 달", in: disabledView)
+            await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: disabledView) != nil }
+            press(dayLabel(date(2026, 12, 1)), in: disabledView)
+            await waitUntil { names(in: disabledView).filter { $0 == dayLabel(date(2026, 12, 1)) }.count >= 2 }
+            press("이전 달", in: disabledView)
+            await waitUntil { button(named: dayLabel(now), in: disabledView) != nil }
+            press("오늘로 이동", in: disabledView)
+            await waitUntil { names(in: disabledView).filter { $0 == dayLabel(now) }.count >= 2 }
             precondition(fixture.requests.isEmpty && fixture.eventQueries.isEmpty)
             try capture(disabledView, name: "calendar-off", in: evidence)
             close(calendarPopover)
@@ -220,6 +298,7 @@ struct AgendaChecks {
         close(emptyCalendar)
 
         await checkCalendarClock(on: settings)
+        try await checkCalendarSelection(on: settings, evidence: evidence)
 
         press("미리 알림 접근 허용", in: settings)
         await waitUntil { store.access(for: .reminders) == .connected }
@@ -235,7 +314,97 @@ struct AgendaChecks {
         precondition(fixture.writes == ["sample-reminder"])
         try capture(reminderView, name: "reminders-empty", in: evidence)
         close(reminderPopover)
+        try await checkEnglishCalendar(on: settings, evidence: evidence)
         print("Native popovers: accessible settings, refresh, complete and companion-app button names; rendered empty and filled states.")
+    }
+
+    private static func checkCalendarSelection(on anchor: NSView, evidence: URL?) async throws {
+        let fixture = Fixture()
+        let clock = CalendarClock(now: now, calendar: calendar)
+        let store = ShelfAgendaStore(source: fixture, now: { clock.now }, calendar: { clock.calendar }, sleep: clock.sleep)
+        await store.enableFromSettings(.calendar)
+        let december = date(2026, 12, 1)
+        let january = date(2027, 1, 1)
+        fixture.events = [
+            event("12월 합성 일정", start: december + 3_600, end: december + 7_200),
+            event("1월 합성 일정", start: january + 3_600, end: january + 7_200)
+        ]
+        let popover = show(on: anchor, view: ShelfAgendaView(store: store, kind: .calendar))
+        let view = popover.contentViewController!.view
+        await waitUntil { names(in: view).contains("오늘 일정이 없습니다.") }
+        press("다음 달", in: view)
+        await waitUntil { button(named: dayLabel(december), in: view) != nil }
+        precondition(fixture.eventQueries.count == 1)
+        fixture.holdNextEventFetch = true
+        press(dayLabel(december), in: view)
+        await waitUntil { fixture.pendingEventFetch != nil }
+        press("다음 달", in: view)
+        await waitUntil { button(named: dayLabel(january), in: view) != nil }
+        press(dayLabel(january), in: view)
+        await waitUntil { names(in: view).contains(where: { $0.contains("1월 합성 일정") }) }
+        precondition(isSelected(button(named: dayLabel(january), in: view)!))
+        fixture.finishEventFetch()
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(!names(in: view).contains(where: { $0.contains("12월 합성 일정") }))
+        precondition(fixture.eventQueries.count == 3 &&
+                     fixture.eventQueries.last == calendar.dateInterval(of: .day, for: january))
+        try capture(view, name: "calendar-selected-ko", in: evidence)
+
+        clock.calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let januaryInNewYork = clock.calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+        let newYorkDay = clock.calendar.dateInterval(of: .day, for: januaryInNewYork)!
+        NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        await waitUntil {
+            fixture.eventQueries.last == newYorkDay && names(in: view).contains("선택한 날짜에 일정이 없습니다.")
+        }
+        precondition(isSelected(button(named: dayLabel(january), in: view)!))
+        clock.calendar = calendar
+        NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        await waitUntil { names(in: view).contains(where: { $0.contains("1월 합성 일정") }) }
+
+        press(dayLabel(date(2027, 1, 2)), in: view)
+        await waitUntil { names(in: view).contains("선택한 날짜에 일정이 없습니다.") }
+        press("오늘로 이동", in: view)
+        await waitUntil { button(named: dayLabel(now), in: view) != nil && names(in: view).contains("다음 일정") }
+        precondition(fixture.requests == [.calendar])
+        close(popover)
+        print("Calendar interaction: browse before permission, native date controls, year rollover, stable selection across time zones, stale response and Today.")
+    }
+
+    private static func checkEnglishCalendar(on anchor: NSView, evidence: URL?) async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain([DCLanguage.defaultsKey: DCLanguage.english.rawValue], forName: UserDefaults.argumentDomain)
+        defer {
+            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            if !previous.isEmpty { defaults.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        }
+        precondition(DCText("이전 달") == "Previous month", "Run QA using the bundled translation resources")
+        let fixture = Fixture()
+        let store = makeStore(fixture)
+        let popover = show(on: anchor, view: ShelfAgendaView(store: store, kind: .calendar))
+        let view = popover.contentViewController!.view
+        await waitUntil { button(named: "Next month", in: view) != nil }
+        precondition(button(named: "Previous month", in: view) != nil && button(named: "Go to today", in: view) != nil)
+        precondition(names(in: view).contains("November 2026"))
+        press("Next month", in: view)
+        let december = date(2026, 12, 1)
+        await waitUntil { button(named: dayLabel(december), in: view) != nil }
+        press(dayLabel(december), in: view)
+        await waitUntil { names(in: view).filter { $0 == dayLabel(december) }.count >= 2 }
+        precondition(button(named: "Open Calendar", in: view) != nil)
+        precondition(fixture.requests.isEmpty && fixture.eventQueries.isEmpty)
+        try capture(view, name: "calendar-unconnected-en", in: evidence)
+        await store.enableFromSettings(.calendar)
+        await waitUntil { names(in: view).contains("No events on the selected date.") }
+        fixture.events = [event("Synthetic planning session", start: december + 3_600, end: december + 5_400)]
+        press("Refresh", in: view)
+        await waitUntil { names(in: view).contains(where: { $0.contains("Synthetic planning session") }) }
+        precondition(fixture.requests == [.calendar] &&
+                     fixture.eventQueries.allSatisfy { $0 == calendar.dateInterval(of: .day, for: december) })
+        try capture(view, name: "calendar-selected-en", in: evidence)
+        close(popover)
+        print("Calendar localization: English month and date names, accessible navigation and connection hint.")
     }
 
     private static func checkCalendarClock(on anchor: NSView) async {
@@ -304,7 +473,8 @@ struct AgendaChecks {
         let popover = NSPopover()
         popover.animates = false
         popover.behavior = .applicationDefined
-        popover.contentViewController = NSHostingController(rootView: view.environment(\.accessibilityEnabled, true))
+        popover.contentViewController = NSHostingController(rootView:
+            view.background(Color(nsColor: .windowBackgroundColor)).environment(\.accessibilityEnabled, true))
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
         precondition(popover.isShown)
         return popover
@@ -356,6 +526,11 @@ struct AgendaChecks {
         }
     }
 
+    private static func isSelected(_ element: NSObject) -> Bool {
+        let target: AnyObject = element
+        return target.isAccessibilitySelected?() == true
+    }
+
     private static func press(_ name: String, in root: NSView) {
         guard let element = button(named: name, in: root) else {
             preconditionFailure("Accessible press unavailable for \(name)")
@@ -380,6 +555,19 @@ struct AgendaChecks {
     private static func reminder(_ id: String, title: String, due: ShelfAgendaReminder.Due? = nil,
                                  canComplete: Bool = true) -> ShelfAgendaReminder {
         ShelfAgendaReminder(id: id, title: title, list: "합성 목록", due: due, canComplete: canComplete)
+    }
+
+    private static func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    private static func dayLabel(_ day: Date) -> String {
+        day.formatted(Date.FormatStyle(date: .complete, time: .omitted, locale: DCLanguage.current.locale,
+                                      calendar: calendar, timeZone: calendar.timeZone))
+    }
+
+    private static func event(_ title: String, start: Date, end: Date, allDay: Bool = false) -> ShelfAgendaEvent {
+        ShelfAgendaEvent(identifier: title, title: title, start: start, end: end, isAllDay: allDay)
     }
 
     private static func reminderIDs(_ store: ShelfAgendaStore) -> [String] {
@@ -427,6 +615,9 @@ struct AgendaChecks {
         var writes: [String] = []
         var events: [ShelfAgendaEvent] = []
         var items: [ShelfAgendaReminder] = []
+        var holdNextEventFetch = false
+        private(set) var pendingEventFetch: CheckedContinuation<[ShelfAgendaEvent], Never>?
+        private var pendingEvents: [ShelfAgendaEvent] = []
         var holdNextFetch = false
         private(set) var pendingFetch: CheckedContinuation<[ShelfAgendaReminder], Never>?
         private var pendingItems: [ShelfAgendaReminder] = []
@@ -440,10 +631,21 @@ struct AgendaChecks {
             return requestResult == .granted
         }
 
-        func events(in interval: DateInterval) throws -> [ShelfAgendaEvent] {
+        func events(in interval: DateInterval) async throws -> [ShelfAgendaEvent] {
             eventQueries.append(interval)
             if fetchThrows { throw Failure.fixture }
+            if holdNextEventFetch {
+                holdNextEventFetch = false
+                pendingEvents = events
+                return await withCheckedContinuation { pendingEventFetch = $0 }
+            }
             return events
+        }
+
+        func finishEventFetch() {
+            pendingEventFetch!.resume(returning: pendingEvents)
+            pendingEventFetch = nil
+            pendingEvents = []
         }
 
         func incompleteReminders(calendar: Calendar) async throws -> [ShelfAgendaReminder] {

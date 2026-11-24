@@ -7,6 +7,7 @@ private final class RecordingPopover: NSPopover {
     var capturedAnchor: NSWindow?
     var capturedRect = NSRect.zero
     var capturedEdge: NSRectEdge?
+    var beforeCloseNotification: (() -> Void)?
     override var isShown: Bool { showing }
     private var showing = false
 
@@ -20,6 +21,7 @@ private final class RecordingPopover: NSPopover {
     override func close() {
         guard showing else { return }
         showing = false
+        beforeCloseNotification?()
         NotificationCenter.default.post(name: NSPopover.didCloseNotification, object: self)
     }
 }
@@ -28,8 +30,8 @@ private final class RecordingPopover: NSPopover {
 @MainActor
 enum NotchPickerChecks {
     static var expandedSystemSurface = false
-    static var hudClearance: CGFloat?
-    static var fixtureReduceMotion = false
+    static var systemIndicatorVisible = false
+    static var fixtureNativeIslandControl = false
     static var keyboardAppIsActive = true
     private static var defersActivationForHaptics = false
     static var fixtureMouse = NSPoint.zero
@@ -77,7 +79,8 @@ enum NotchPickerChecks {
     private static func run() async {
         let geometry = NotchDropGeometry.current()!
         let near = geometry.cameraPopoverAnchorFrame
-        let shelf = geometry.shelfFrame(showsFeedback: false, size: NotchShelfView.panelSize)
+        let shelf = geometry.shelfFrame(showsFeedback: false,
+                                       size: NotchShelfView.bodySize(for: NotchShelfState(), page: .tools))
         check(near.size == NSSize(width: 2, height: 2) && near.midX == shelf.midX,
               "transparent anchor is 2 × 2 pt and centered under the notch")
         check(near.maxY == shelf.maxY && near.maxY + NotchDropGeometry.gapBelowNotch == geometry.dropFrame.maxY - geometry.systemBandHeight,
@@ -90,7 +93,8 @@ enum NotchPickerChecks {
         fixtureNotchless = true
         let fallback = NotchDropGeometry.current()!
         fixtureNotchless = false
-        check(fallback.topGuideWidth == 54, "notchless display uses the centered fallback geometry")
+        check(fallback.topGuideWidth == 54 && !fallback.allowsIslandClick(at: NSPoint(x: fallback.hoverFrame.midX, y: fallback.hoverFrame.midY)),
+              "notchless display keeps fallback hover without treating its menu bar as a physical island")
         checkHoverGeometry(fallback)
 
         var sharing = false
@@ -168,12 +172,13 @@ enum NotchPickerChecks {
         shortTool.close()
 
         let sharingTool = makePopover()
-        let popupFrame = NSRect(x: near.midX - 170, y: near.minY - 318, width: 340, height: 316)
+        let popupBottom = shelf.minY - 65
+        let popupFrame = NSRect(x: near.midX - 170, y: popupBottom, width: 340, height: near.minY - popupBottom - 2)
         let fixturePopup = makeFixtureWindow(popupFrame)
         fixturePopup.orderBack(nil)
         sharingTool.contentViewController = fixturePopup.contentViewController
         check(controller.showPopover(sharingTool, closeToCamera: true), "camera tool opens before AirDrop collision")
-        let pickerFrame = NSRect(x: near.midX - 150, y: near.minY - 300, width: 300, height: 40)
+        let pickerFrame = NSRect(x: near.midX - 150, y: shelf.minY - 48, width: 300, height: 40)
         check(pickerFrame.intersects(popupFrame) && !pickerFrame.intersects(shelf), "fixture overlaps only the tool")
         let picker = makeFixtureWindow(pickerFrame)
         picker.title = "AirDrop"
@@ -192,6 +197,7 @@ enum NotchPickerChecks {
         check(!sleeping.isShown && sleeping.capturedAnchor?.isVisible == false && !controller.isKeyboardSession,
               "sleep or session suspension clears tool, anchor and keyboard session")
         await checkDefaultHoverEntry(geometry)
+        await checkIslandPin(geometry)
         await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
         checkNativeToolFocus(geometry)
@@ -433,7 +439,7 @@ enum NotchPickerChecks {
         controller.refresh()
         let island = geometry.hoverFrame
         let requests = activationRequests
-        defer { fixtureMouse = .zero; expandedSystemSurface = false; hudClearance = nil }
+        defer { fixtureMouse = .zero; expandedSystemSurface = false; systemIndicatorVisible = false }
 
         func dwell(at point: NSPoint) async {
             fixtureMouse = point
@@ -469,57 +475,162 @@ enum NotchPickerChecks {
         await dwell(at: center)
         controller.refresh()
         check(pulses == 1, "dwelling and refreshing an open shelf never repeat the haptic")
-        hudClearance = 46
+        systemIndicatorVisible = true
         controller.recheckForCheck()
-        let originalTop = geometry.shelfTop
-        check(controller.isShelfVisible && abs(controller.shelfWindowForCheck.frame.maxY - (originalTop - 46)) <= 1,
-              "a transient HUD moves the existing shelf below the obstruction without reopening")
-        check(pulses == 1 && activationRequests == requests, "moving the shelf does not activate or send a haptic")
-        check(!controller.showPopover(makePopover(), closeToCamera: true), "a near-camera tool cannot cover the visible HUD")
-        let shifted = controller.shelfWindowForCheck.frame
-        fixtureMouse = NSPoint(x: shifted.midX, y: shifted.maxY + 28)
-        await dwell(at: fixtureMouse)
-        check(controller.isShelfVisible, "crossing the island-to-shelf corridor keeps the shifted shelf open")
-        fixtureMouse = center
-        hudClearance = nil
-        try? await Task.sleep(for: .milliseconds(26))
-        controller.recheckForCheck()
-        let returningTop = controller.shelfWindowForCheck.frame.maxY
-        check(returningTop > shifted.maxY && returningTop < originalTop,
-              "the shelf starts returning toward the original anchor without jumping")
-        hudClearance = 60
-        controller.recheckForCheck()
-        check(controller.shelfWindowForCheck.frame.maxY == originalTop - 60,
-              "another HUD interrupts the return and restores clearance immediately")
-        hudClearance = nil
-        fixtureReduceMotion = true
-        controller.recheckForCheck()
-        check(controller.shelfWindowForCheck.frame.maxY == originalTop,
-              "Reduce Motion returns directly to the notch anchor")
-        fixtureReduceMotion = false
-        controller.estimateHUDForCheck(true)
-        check(controller.isShelfVisible && controller.shelfWindowForCheck.frame.maxY == originalTop - 72,
-              "a media indicator with no exported frame reserves bounded clearance")
-        hudClearance = 92
-        controller.recheckForCheck()
-        check(controller.shelfWindowForCheck.frame.maxY == originalTop - 92,
-              "measured clearance can replace the media-key estimate")
-        hudClearance = nil
+        check(!controller.isShelfVisible && controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
+              "a window-backed system indicator closes the passive shelf without moving it")
+        systemIndicatorVisible = false
+        await dwell(at: center)
+        check(!controller.isShelfVisible && pulses == 1, "a stationary pointer cannot reopen after the indicator clears")
+        await dwell(at: .zero)
+        await dwell(at: center)
+        check(controller.isShelfVisible && pulses == 2, "leaving and hovering again opens at the original anchor")
         expandedSystemSurface = true
         await dwell(at: center)
         check(!controller.isShelfVisible && activationRequests == requests,
               "an expanded system surface wins while the pointer is in the island")
         fixtureMouse = .zero
         expandedSystemSurface = false
-        controller.estimateHUDForCheck(false)
+        controller.recheckForCheck()
         UserDefaults.standard.set(false, forKey: haptics)
         UserDefaults.standard.set(ShelfHoverPlacement.belowMenuBar.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
         defer { UserDefaults.standard.removeObject(forKey: ShelfHoverPlacement.defaultsKey) }
         controller.refresh()
-        hudClearance = 46
-        await dwell(at: NSPoint(x: island.midX, y: originalTop - 46 - 4))
-        check(controller.isShelfVisible && pulses == 1 && controller.shelfWindowForCheck.frame.maxY == originalTop - 46,
-              "the shifted below-menu trigger opens at the same 8-point clearance without a haptic")
+        await dwell(at: tabCenter)
+        check(controller.isShelfVisible && pulses == 2 && controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
+              "the optional below-island hover still opens at the original anchor")
+    }
+
+    private static func checkIslandPin(_ geometry: NotchDropGeometry) async {
+        let center = NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.maxY - 10)
+        guard geometry.allowsIslandClick(at: center) else { return }
+        let defaults = UserDefaults.standard
+        let pageKey = "lastNotchShelfPage"
+        let savedPage = defaults.object(forKey: pageKey)
+        let savedPlacement = defaults.object(forKey: ShelfHoverPlacement.defaultsKey)
+        defaults.removeObject(forKey: pageKey)
+        defaults.set(ShelfHoverPlacement.manual.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
+        defer {
+            defaults.set(savedPage, forKey: pageKey)
+            defaults.set(savedPlacement, forKey: ShelfHoverPlacement.defaultsKey)
+            fixtureMouse = .zero
+            fixtureLeft = false
+            fixtureNativeIslandControl = false
+        }
+        var visibleDashboardUpdates = 0
+        var pulses = 0
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
+                                             onShelfPresented: { visibleDashboardUpdates += 1 }, performHaptic: { _ in pulses += 1 })
+        controller.refresh()
+        let requests = activationRequests
+        let waitForClick = Duration.milliseconds(130)
+
+        func click(at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) async {
+            controller.islandMouseForCheck(.leftMouseDown, at: point, modifiers: modifiers)
+            controller.islandMouseForCheck(.leftMouseUp, at: point, modifiers: modifiers)
+            try? await Task.sleep(for: waitForClick)
+        }
+
+        await click(at: NSPoint(x: geometry.belowMenuBarHoverFrame.midX, y: geometry.belowMenuBarHoverFrame.midY))
+        await click(at: center, modifiers: .option)
+        fixtureNativeIslandControl = true
+        await click(at: center)
+        fixtureNativeIslandControl = false
+        check(!controller.isShelfVisible && visibleDashboardUpdates == 0, "tab-area, modified and native activity clicks never pin the shelf")
+        controller.islandMouseForCheck(.leftMouseDown, at: center)
+        controller.islandMouseForCheck(.leftMouseUp, at: center)
+        fixtureNativeIslandControl = true
+        try? await Task.sleep(for: waitForClick)
+        fixtureNativeIslandControl = false
+        check(!controller.isShelfVisible && visibleDashboardUpdates == 0,
+              "a native activity that appears after mouse-up vetoes the pending pin")
+
+        controller.islandMouseForCheck(.leftMouseDown, at: center)
+        controller.islandMouseForCheck(.leftMouseDragged, at: center)
+        controller.islandMouseForCheck(.leftMouseUp, at: center)
+        try? await Task.sleep(for: waitForClick)
+        check(!controller.isShelfVisible, "an island press that becomes a drag never pins the shelf")
+
+        await click(at: center)
+        check(controller.isShelfPinned && controller.isDashboardVisible && visibleDashboardUpdates == 1 &&
+              pulses == 1 && activationRequests == requests,
+              "a completed island click opens and pins the fresh dashboard without activating")
+        fixtureMouse = .zero
+        controller.recheckForCheck()
+        try? await Task.sleep(for: .milliseconds(370))
+        controller.recheckForCheck()
+        await click(at: .zero)
+        check(controller.isShelfPinned && controller.isShelfVisible, "leaving and clicking outside preserve the pinned shelf")
+
+        let ordinaryTool = makePopover()
+        check(controller.showPopover(ordinaryTool), "a pinned shelf can open a tool")
+        ordinaryTool.close()
+        check(controller.isShelfPinned && controller.isShelfVisible, "closing a tool keeps the pinned shelf open")
+        await click(at: center)
+        check(!controller.isShelfPinned && !controller.isShelfVisible, "a second island click intentionally closes the pinned shelf")
+
+        await click(at: center)
+        controller.shelfWindowForCheck.sendEvent(key("\u{1B}", code: 53, to: controller.shelfWindowForCheck))
+        check(!controller.isShelfPinned && !controller.isShelfVisible, "Escape intentionally closes a pinned shelf")
+
+        await click(at: center)
+        let interruptedTool = makePopover()
+        var dashboardVisibleDuringClosure: Bool?
+        interruptedTool.beforeCloseNotification = { [weak controller] in
+            dashboardVisibleDuringClosure = controller?.isDashboardVisible
+        }
+        check(controller.showPopover(interruptedTool), "pinned shelf stays open while a tool is presenting")
+        controller.setIndicatorFallbackForCheck(true)
+        check(!controller.isShelfPinned && !controller.isShelfVisible &&
+              controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
+              "a frame-less indicator actively closes the pin without moving the shelf")
+        check(!interruptedTool.isShown && dashboardVisibleDuringClosure == false,
+              "indicator dismissal marks the dashboard hidden before the tool can restart its queries")
+        await click(at: center)
+        check(!controller.isShelfVisible, "a click cannot reopen while a fallback indicator is active")
+        controller.setIndicatorFallbackForCheck(false)
+        controller.recheckForCheck()
+        check(!controller.isShelfVisible && !controller.isShelfPinned, "the pin is not restored when the indicator ends")
+        await click(at: center)
+        check(controller.isShelfPinned && controller.isDashboardVisible,
+              "a fresh explicit island click can reopen after the indicator clears")
+        systemIndicatorVisible = true
+        controller.recheckForCheck()
+        check(!controller.isShelfPinned && !controller.isShelfVisible &&
+              controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
+              "a window-backed indicator also closes a pinned shelf without changing its anchor")
+        systemIndicatorVisible = false
+        await click(at: center)
+        controller.dismissForSettings()
+        check(!controller.isShelfPinned && !controller.isShelfVisible, "explicit Settings dismisses the pinned shelf")
+
+        controller.showShelf(page: .dashboard)
+        let window = controller.shelfWindowForCheck
+        for _ in NotchShelfState().pages { window.selectNextKeyView(nil) }
+        guard let pin = window.firstResponder as? NSButton, pin.accessibilityLabel() == "선반 고정" else {
+            fatalError("Keyboard navigation did not reach the shelf pin")
+        }
+        pin.performClick(nil)
+        check(controller.isShelfPinned, "the real shelf pin action is reachable from the keyboard")
+        pin.performClick(nil)
+        check(!controller.isShelfPinned && !controller.isShelfVisible,
+              "the focused pin action can explicitly close the shelf")
+
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+            let previousForeground = frontmostApplication
+            let previousActive = keyboardAppIsActive
+            frontmostApplication = finder
+            controller.showShelf(page: .dashboard)
+            pin.performClick(nil)
+            let returns = restorationRequests
+            controller.setIndicatorFallbackForCheck(true)
+            check(!controller.isShelfVisible && !controller.isShelfPinned && restorationRequests == returns + 1 &&
+                  restoredApplication === finder, "a volume indicator also returns a keyboard pin to its prior application")
+            controller.setIndicatorFallbackForCheck(false)
+            frontmostApplication = previousForeground
+            keyboardAppIsActive = previousActive
+        }
     }
 
     private static func checkReadingPrompter(_ geometry: NotchDropGeometry) {

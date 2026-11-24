@@ -80,6 +80,7 @@ struct FixtureStatusItem { var button: FixtureStatusButton? }
 
 @MainActor
 final class FixtureNotch {
+    let isDashboardVisible = false
     var applicationBeforeKeyboardShelf: FixtureApplication?
     var isKeyboardSession = false
     var isNativeToolActive = false

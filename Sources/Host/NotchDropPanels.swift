@@ -26,7 +26,7 @@ struct ShelfSessionAvailability {
 
 enum ShelfSystemSurface: Equatable {
     case clear
-    case transient(shelfTop: CGFloat)
+    case indicator
     case priority
 }
 
@@ -59,6 +59,7 @@ struct NotchDropGeometry {
     let topGuideWidth: CGFloat
     let shelfTop: CGFloat
     private let screenTop: CGFloat
+    private let hasPhysicalIsland: Bool
     private let visibleFrame: NSRect
     let displayID: CGDirectDisplayID
     let systemAnchor: CGPoint // Window Server display coordinates, measured from the top left.
@@ -85,9 +86,11 @@ struct NotchDropGeometry {
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, left.maxX < right.minX {
             center = (left.maxX + right.minX) / 2
             topGuideWidth = right.minX - left.maxX
+            hasPhysicalIsland = true
         } else {
             center = frame.midX
             topGuideWidth = 54
+            hasPhysicalIsland = false
         }
         let topBand = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
         displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
@@ -106,25 +109,24 @@ struct NotchDropGeometry {
         approachFrame = dropFrame.insetBy(dx: -46, dy: -38).intersection(frame)
     }
 
-    var belowMenuBarHoverFrame: NSRect { belowMenuBarHoverFrame(at: shelfTop) }
+    var belowMenuBarHoverFrame: NSRect { belowMenuBarHoverFrame(continuing: false) }
 
-    private func belowMenuBarHoverFrame(at top: CGFloat, continuing: Bool = false) -> NSRect {
-        if continuing { return NSRect(x: hoverFrame.midX - 55, y: top - 10, width: 110, height: 18) }
-        return NSRect(x: hoverFrame.midX - 47, y: top - 6, width: 94, height: 12)
+    private func belowMenuBarHoverFrame(continuing: Bool) -> NSRect {
+        if continuing { return NSRect(x: hoverFrame.midX - 55, y: shelfTop - 10, width: 110, height: 18) }
+        return NSRect(x: hoverFrame.midX - 47, y: shelfTop - 6, width: 94, height: 12)
     }
 
-    func mayShiftHover(to point: NSPoint) -> Bool {
-        abs(point.x - hoverFrame.midX) <= 55 && point.y >= shelfTop - 150 && point.y <= screenTop
+    func allowsIslandClick(at point: NSPoint) -> Bool {
+        hasPhysicalIsland && hoverFrame.contains(point)
     }
 
-    func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement, shelfTop: CGFloat? = nil,
-                     continuing: Bool = false) -> Bool {
+    func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement, continuing: Bool = false) -> Bool {
         let island = continuing ? notchApproachFrame : hoverFrame
         switch placement {
         case .notch: return island.contains(point)
         case .belowMenuBar:
             return island.contains(point)
-                || belowMenuBarHoverFrame(at: shelfTop ?? self.shelfTop, continuing: continuing).contains(point)
+                || belowMenuBarHoverFrame(continuing: continuing).contains(point)
         case .manual: return false
         }
     }
@@ -140,32 +142,50 @@ struct NotchDropGeometry {
     }
 
     func systemSurface() -> ShelfSystemSurface {
-        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return .clear }
-        var transientTop = shelfTop
-        for row in rows {
-            guard let dict = row[kCGWindowBounds as String] as? [String: CGFloat],
-                  let x = dict["X"], let y = dict["Y"], let width = dict["Width"], let height = dict["Height"],
-                  let level = row[kCGWindowLayer as String] as? Int else { continue }
-            let bounds = CGRect(x: x, y: y, width: width, height: height)
-            let alpha = row[kCGWindowAlpha as String] as? Double ?? 1
-            guard isExpandedSystemSurface(bounds, level: level, alpha: alpha, extensionBelowBand: 0),
-                  let pid = row[kCGWindowOwnerPID as String] as? pid_t,
-                  let owner = NSRunningApplication(processIdentifier: pid),
-                  owner.bundleURL?.path.hasPrefix("/System/Library/") == true,
-                  owner.activationPolicy != .regular else { continue }
-            if isTransientSystemSurface(bounds, owner: owner.bundleIdentifier) {
-                transientTop = min(transientTop, shelfTop(below: bounds))
-            } else if isExpandedSystemSurface(bounds, level: level, alpha: alpha) {
+        var indicator = false
+        for window in systemWindowsNearIsland() {
+            if isExpandedSystemSurface(window.bounds, level: window.level, alpha: window.alpha, extensionBelowBand: 0),
+               isTransientSystemSurface(window.bounds, owner: window.owner) {
+                indicator = true
+            } else if isExpandedSystemSurface(window.bounds, level: window.level, alpha: window.alpha) {
                 return .priority
             }
         }
-        return transientTop < shelfTop ? .transient(shelfTop: transientTop) : .clear
+        return indicator ? .indicator : .clear
+    }
+
+    func nativeIslandControlContains(_ point: NSPoint) -> Bool {
+        let windowPoint = CGPoint(x: systemAnchor.x + point.x - hoverFrame.midX,
+                                  y: systemAnchor.y + screenTop - point.y)
+        return systemWindowsNearIsland().contains { window in
+            window.bounds.minY <= systemAnchor.y + systemBandHeight && window.bounds.contains(windowPoint)
+        }
+    }
+
+    private func systemWindowsNearIsland() -> [(bounds: CGRect, level: Int, alpha: Double, owner: String?)] {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            guard let dict = row[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = dict["X"], let y = dict["Y"], let width = dict["Width"], let height = dict["Height"],
+                  let level = row[kCGWindowLayer as String] as? Int else { return nil }
+            let bounds = CGRect(x: x, y: y, width: width, height: height)
+            let alpha = row[kCGWindowAlpha as String] as? Double ?? 1
+            let top = bounds.minY - systemAnchor.y
+            guard alpha > 0.04, level >= 0, width >= 24, width < 900,
+                  top >= -12, top <= systemBandHeight + Self.gapBelowNotch,
+                  bounds.minX < systemAnchor.x + topGuideWidth / 2,
+                  bounds.maxX > systemAnchor.x - topGuideWidth / 2,
+                  let pid = row[kCGWindowOwnerPID as String] as? pid_t,
+                  let owner = NSRunningApplication(processIdentifier: pid),
+                  owner.bundleURL?.path.hasPrefix("/System/Library/") == true,
+                  owner.activationPolicy != .regular else { return nil }
+            return (bounds, level, alpha, owner.bundleIdentifier)
+        }
     }
 
     func isTransientSystemSurface(_ bounds: CGRect, owner: String?) -> Bool {
-        // Only the shallow centered indicator is eligible to move the shelf.
-        // Larger system surfaces retain exclusive use of the island region.
+        // Shallow indicators and larger interactive surfaces both take priority.
         guard abs(bounds.midX - systemAnchor.x) <= 8, bounds.width <= 420 else { return false }
         switch owner {
         case "com.apple.controlcenter":
@@ -175,10 +195,6 @@ struct NotchDropGeometry {
         default:
             return false
         }
-    }
-
-    func shelfTop(below systemBounds: CGRect) -> CGFloat {
-        min(shelfTop, screenTop - (systemBounds.maxY - systemAnchor.y) - Self.gapBelowNotch)
     }
 
     static let shelfFeedbackHeight: CGFloat = 36
@@ -198,16 +214,16 @@ struct NotchDropGeometry {
         visibleFrame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= shelfTop + 1
     }
 
-    func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136), top: CGFloat? = nil) -> NSRect {
+    func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136)) -> NSRect {
         let height = size.height + (showsFeedback ? Self.shelfFeedbackHeight : 0)
-        return NSRect(x: dropFrame.midX - size.width / 2, y: (top ?? shelfTop) - height,
+        return NSRect(x: dropFrame.midX - size.width / 2, y: shelfTop - height,
                       width: size.width, height: height)
     }
 
     func fitsShelf(_ frame: NSRect) -> Bool { frame.minY >= visibleFrame.minY }
 
-    func keepsShelfOpen(at point: NSPoint, size: NSSize, showsFeedback: Bool, top: CGFloat? = nil) -> Bool {
-        let shelf = shelfFrame(showsFeedback: showsFeedback, size: size, top: top)
+    func keepsShelfOpen(at point: NSPoint, size: NSSize, showsFeedback: Bool) -> Bool {
+        let shelf = shelfFrame(showsFeedback: showsFeedback, size: size)
         let approach = notchApproachFrame.union(NSRect(x: notchApproachFrame.minX, y: shelf.maxY - 10,
                                                         width: notchApproachFrame.width, height: 10))
         return approach.contains(point) || shelf.insetBy(dx: -8, dy: -7).contains(point)

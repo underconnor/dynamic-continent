@@ -40,6 +40,14 @@ public enum ShareOutcome: String, Codable, Sendable {
 public struct ShareAttempt: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let files: [SessionFile]
+    // Absent in older sessions and in attempts that share the whole tray.
+    let requiresShelfSelection: Bool?
+
+    init(id: UUID, files: [SessionFile], requiresShelfSelection: Bool? = nil) {
+        self.id = id
+        self.files = files
+        self.requiresShelfSelection = requiresShelfSelection
+    }
 }
 
 public struct ShareSession: Codable, Equatable, Sendable {
@@ -69,8 +77,9 @@ public struct ShareSession: Codable, Equatable, Sendable {
         activityHidden = value
     }
 
-    mutating func start() -> ShareAttempt {
-        let newAttempt = ShareAttempt(id: UUID(), files: files)
+    mutating func start(selection: [SessionFile]?) -> ShareAttempt {
+        let newAttempt = ShareAttempt(id: UUID(), files: selection ?? files,
+                                      requiresShelfSelection: selection == nil ? nil : true)
         attempt = newAttempt
         lastOutcome = nil
         phase = .preparing

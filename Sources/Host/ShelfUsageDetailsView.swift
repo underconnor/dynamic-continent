@@ -4,6 +4,15 @@ import SwiftUI
 enum ShelfUsageProvider: String, CaseIterable, Identifiable {
     case all, codex, claude, antigravity
 
+    var mark: AIProviderMark.Provider? {
+        switch self {
+        case .all: nil
+        case .codex: .codex
+        case .claude: .claude
+        case .antigravity: .antigravity
+        }
+    }
+
     var id: Self { self }
 
     var title: String {
@@ -99,30 +108,35 @@ struct ShelfUsageDetailsView: View {
     @ObservedObject var antigravity: AntigravityUsageStore
     let openSettings: ((ShelfUsageProvider) -> Void)?
     let visibility: Visibility?
+    private let allowedProviders: Set<ShelfUsageProvider>
     private let providerSelection: Binding<ShelfUsageProvider>?
     @State private var localProvider: ShelfUsageProvider
     @State private var comparisonPeriod = UsageOverviewPeriod.automatic
     @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
 
     init(usage: CodexUsageStore, claude: ClaudeUsageStore, antigravity: AntigravityUsageStore,
-         selectedProvider: ShelfUsageProvider = .all, openSettings: ((ShelfUsageProvider) -> Void)? = nil,
+         selectedProvider: ShelfUsageProvider = .all,
+         allowedProviders: Set<ShelfUsageProvider> = Set(ShelfUsageProvider.allCases), openSettings: ((ShelfUsageProvider) -> Void)? = nil,
          visibility: Visibility? = nil, providerSelection: Binding<ShelfUsageProvider>? = nil) {
         self.usage = usage
         self.claude = claude
         self.antigravity = antigravity
         self.openSettings = openSettings
         self.visibility = visibility
+        self.allowedProviders = allowedProviders.union([.all])
         self.providerSelection = providerSelection
         _localProvider = State(initialValue: selectedProvider)
     }
 
     private var providerBinding: Binding<ShelfUsageProvider> { providerSelection ?? $localProvider }
-    private var provider: ShelfUsageProvider { providerBinding.wrappedValue }
+    private var provider: ShelfUsageProvider {
+        allowedProviders.contains(providerBinding.wrappedValue) ? providerBinding.wrappedValue : .all
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Picker(DCText("사용량 서비스"), selection: providerBinding) {
-                ForEach(ShelfUsageProvider.allCases) { Text($0.title).tag($0) }
+                ForEach(ShelfUsageProvider.allCases.filter(allowedProviders.contains)) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -167,7 +181,7 @@ struct ShelfUsageDetailsView: View {
     }
 
     private func includes(_ value: ShelfUsageProvider) -> Bool {
-        provider == .all || provider == value
+        allowedProviders.contains(value) && (provider == .all || provider == value)
     }
 
     private var canRefresh: Bool {
@@ -205,28 +219,34 @@ struct ShelfUsageDetailsView: View {
             .pickerStyle(.menu)
             .controlSize(.small)
 
-            TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                codexOverview(at: timeline.date)
+            if allowedProviders.contains(.codex) {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    codexOverview(at: timeline.date)
+                }
             }
-            TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                let quota = claude.lastQuota
-                let metrics = quota.map { comparisonPeriod.claudeWindows(from: $0) }?.map {
-                    UsageOverviewMetric(title: comparisonPeriod.claudeTitle(for: $0), remaining: $0.remainingFraction)
-                } ?? []
-                let previous = quota?.isStale(at: timeline.date) == true || (quota != nil && claude.problem != nil)
-                overviewRow(.claude, symbol: "asterisk", metrics: metrics, previous: previous,
-                            status: overviewStatus(enabled: claude.isEnabled, refreshing: claude.isRefreshing,
-                                                   hasError: claude.problem != nil, previous: previous, hasQuota: quota != nil))
+            if allowedProviders.contains(.claude) {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    let quota = claude.lastQuota
+                    let metrics = quota.map { comparisonPeriod.claudeWindows(from: $0) }?.map {
+                        UsageOverviewMetric(title: comparisonPeriod.claudeTitle(for: $0), remaining: $0.remainingFraction)
+                    } ?? []
+                    let previous = quota?.isStale(at: timeline.date) == true || (quota != nil && claude.problem != nil)
+                    overviewRow(.claude, metrics: metrics, previous: previous,
+                                status: overviewStatus(enabled: claude.isEnabled, refreshing: claude.isRefreshing,
+                                                       hasError: claude.problem != nil, previous: previous, hasQuota: quota != nil))
+                }
             }
-            TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                let quota = antigravity.lastQuota
-                let metrics = quota.map { comparisonPeriod.antigravityMetrics(from: $0) } ?? []
-                let previous = quota?.isStale(at: timeline.date) == true || (quota != nil && antigravity.problem != nil)
-                overviewRow(.antigravity, symbol: "chart.bar.xaxis", metrics: metrics, previous: previous,
-                            status: overviewStatus(enabled: antigravity.isEnabled, refreshing: antigravity.isRefreshing,
-                                                   hasError: antigravity.problem != nil, previous: previous, hasQuota: quota != nil))
-                    .help(comparisonPeriod == .automatic && !metrics.isEmpty
-                          ? DCText("모델 그룹별로 가장 적게 남은 기간을 표시합니다.") : DCText("Antigravity 상세 보기"))
+            if allowedProviders.contains(.antigravity) {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    let quota = antigravity.lastQuota
+                    let metrics = quota.map { comparisonPeriod.antigravityMetrics(from: $0) } ?? []
+                    let previous = quota?.isStale(at: timeline.date) == true || (quota != nil && antigravity.problem != nil)
+                    overviewRow(.antigravity, metrics: metrics, previous: previous,
+                                status: overviewStatus(enabled: antigravity.isEnabled, refreshing: antigravity.isRefreshing,
+                                                       hasError: antigravity.problem != nil, previous: previous, hasQuota: quota != nil))
+                        .help(comparisonPeriod == .automatic && !metrics.isEmpty
+                              ? DCText("모델 그룹별로 가장 적게 남은 기간을 표시합니다.") : DCText("Antigravity 상세 보기"))
+                }
             }
         }
     }
@@ -237,7 +257,7 @@ struct ShelfUsageDetailsView: View {
         let status: String
         if case .available(let quota) = usage.state {
             metrics = comparisonPeriod.codexMetrics(from: quota)
-            previous = quota.isStale(at: now)
+            previous = quota.isStale(at: now) || quota.warning != nil
             status = overviewStatus(enabled: usage.isConnected, refreshing: usage.isRefreshing,
                                     hasError: false, previous: previous, hasQuota: true)
         } else {
@@ -248,10 +268,10 @@ struct ShelfUsageDetailsView: View {
             status = overviewStatus(enabled: usage.isConnected, refreshing: usage.isRefreshing,
                                     hasError: hasError, previous: false, hasQuota: false)
         }
-        return overviewRow(.codex, symbol: "terminal", metrics: metrics, previous: previous, status: status)
+        return overviewRow(.codex, metrics: metrics, previous: previous, status: status)
     }
 
-    private func overviewRow(_ service: ShelfUsageProvider, symbol: String, metrics: [UsageOverviewMetric],
+    private func overviewRow(_ service: ShelfUsageProvider, metrics: [UsageOverviewMetric],
                              previous: Bool, status: String) -> some View {
         let lines = metrics.isEmpty && comparisonPeriod != .automatic
             ? [UsageOverviewMetric(title: "", remaining: nil)] : metrics
@@ -259,11 +279,9 @@ struct ShelfUsageDetailsView: View {
             providerBinding.wrappedValue = service
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.tint)
-                    .frame(width: 25)
-                    .accessibilityHidden(true)
+                if let mark = service.mark {
+                    AIProviderMark(provider: mark).frame(width: 22, height: 22)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(service.title).fontWeight(.medium)
                     Text(status)
@@ -275,10 +293,21 @@ struct ShelfUsageDetailsView: View {
                     VStack(alignment: .trailing, spacing: 3) {
                         ForEach(lines.indices, id: \.self) { index in
                             let line = lines[index]
-                            Text(line.text)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(previous || line.remaining == nil ? .secondary : .primary)
-                                .multilineTextAlignment(.trailing)
+                            if let remaining = line.remaining {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(line.title)
+                                        .font(.callout).foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.trailing)
+                                    Text(usagePercentage(remaining))
+                                        .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(.primary)
+                                        .fixedSize()
+                                }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(line.text)
+                            } else {
+                                Text(line.text).font(.callout).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -298,7 +327,7 @@ struct ShelfUsageDetailsView: View {
         if refreshing { return DCText("조회 중") }
         if hasError { return DCText("조회할 수 없음") }
         if !enabled { return DCText("연결되지 않음") }
-        return hasQuota ? DCText("연결됨") : DCText("조회 대기")
+        return hasQuota ? DCText("남은 한도") : DCText("조회 대기")
     }
 
     private var codexSection: some View {
@@ -333,7 +362,7 @@ struct ShelfUsageDetailsView: View {
                 EmptyView()
             }
         } header: {
-            serviceHeader(.codex, symbol: "terminal")
+            serviceHeader(.codex)
         }
     }
 
@@ -401,7 +430,7 @@ struct ShelfUsageDetailsView: View {
                 Link(DCText("Claude 계정의 사용량 설정 열기"), destination: HostCompanionApplication.claude.fallbackURL)
             }
         } header: {
-            serviceHeader(.claude, symbol: "asterisk")
+            serviceHeader(.claude)
         }
     }
 
@@ -444,13 +473,16 @@ struct ShelfUsageDetailsView: View {
                 Text(DCText("AI 사용량 설정에서 Antigravity를 연결할 수 있습니다.")).foregroundStyle(.secondary)
             }
         } header: {
-            serviceHeader(.antigravity, symbol: "chart.bar.xaxis")
+            serviceHeader(.antigravity)
         }
     }
 
-    private func serviceHeader(_ service: ShelfUsageProvider, symbol: String) -> some View {
-        Label(service.title, systemImage: symbol)
-            .accessibilityAddTraits(.isHeader)
+    private func serviceHeader(_ service: ShelfUsageProvider) -> some View {
+        HStack(spacing: 7) {
+            if let mark = service.mark { AIProviderMark(provider: mark).frame(width: 17, height: 17) }
+            Text(service.title)
+        }
+        .accessibilityAddTraits(.isHeader)
     }
 
     private func statusMessage(_ message: String) -> some View {
@@ -472,8 +504,14 @@ private struct UsageQuotaMeter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             LabeledContent(DCText(title)) {
-                Text(DCText("%@ 남음", percentage))
-                    .monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(percentage)
+                        .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                    Text(DCText("남음")).font(.callout).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(DCText("%@ 남음", percentage))
             }
             ProgressView(value: remaining)
                 .accessibilityHidden(true)

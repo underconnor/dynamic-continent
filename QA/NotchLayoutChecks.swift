@@ -69,22 +69,16 @@ private enum NotchLayoutChecks {
         precondition(!geometry.isTransientSystemSurface(shallow, owner: "com.apple.WindowManager"))
         precondition(!geometry.isTransientSystemSurface(shallow.offsetBy(dx: 16, dy: 0), owner: "com.apple.controlcenter"))
         precondition(!geometry.isTransientSystemSurface(expanded, owner: "com.apple.controlcenter"))
-        let shiftedTop = geometry.shelfTop(below: expanded)
-        precondition(shiftedTop == geometry.shelfTop - 85)
-        precondition(geometry.shelfTop(below: compact) == geometry.shelfTop)
-        let shiftedPoint = NSPoint(x: island.midX, y: shiftedTop - 5)
-        precondition(geometry.allowsHover(at: shiftedPoint, placement: .belowMenuBar, shelfTop: shiftedTop))
-        precondition(!geometry.allowsHover(at: shiftedPoint, placement: .notch, shelfTop: shiftedTop))
-        precondition(!geometry.allowsHover(at: lowerPoint, placement: .belowMenuBar, shelfTop: shiftedTop))
-        precondition(geometry.keepsShelfOpen(at: NSPoint(x: island.midX, y: shiftedTop + 30),
-                                            size: NSSize(width: 340, height: 136), showsFeedback: false, top: shiftedTop))
+        precondition(!geometry.allowsIslandClick(at: lowerPoint) && !geometry.allowsIslandClick(at: menuPoint))
+        if NSScreen.screens.contains(where: { $0.auxiliaryTopLeftArea != nil && $0.auxiliaryTopRightArea != nil }) {
+            precondition(geometry.allowsIslandClick(at: islandPoint))
+        }
         var priority = ShelfSystemPriority()
         precondition(priority.current(at: 1, recheck: false, tracking: false) { .clear } == .clear)
         precondition(priority.current(at: 1.02, recheck: false, tracking: false) { fatalError("Cached") } == .clear)
         precondition(priority.current(at: 1.03, recheck: true, tracking: true) { .priority } == .priority)
         precondition(priority.current(at: 1.04, recheck: false, tracking: true) { fatalError("Cached") } == .priority)
-        precondition(priority.current(at: 1.10, recheck: false, tracking: true) { .transient(shelfTop: shiftedTop) }
-                     == .transient(shelfTop: shiftedTop))
+        precondition(priority.current(at: 1.10, recheck: false, tracking: true) { .indicator } == .indicator)
         for feedback in [false, true] {
             let shelf = geometry.shelfFrame(showsFeedback: feedback)
             precondition(shelf.midX == geometry.dropFrame.midX)
