@@ -75,8 +75,10 @@ enum NotchPickerChecks {
         checkHoverGeometry(fallback)
 
         await checkDefaultHoverEntry(geometry)
+        await checkIndependentHoverPolling(geometry)
         await checkIslandClick(geometry)
         await checkInlineDetails(geometry)
+        checkDetailSizeFloor(geometry)
         await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
         checkNativeToolFocus(geometry)
@@ -195,11 +197,34 @@ enum NotchPickerChecks {
         let strip = geometry.belowMenuBarHoverFrame
         let nativeWidth = geometry.topGuideWidth
         let inset = min(8, floor(nativeWidth / 8))
+        let center = NSPoint(x: island.midX, y: island.midY)
+        let physical = geometry.allowsIslandClick(at: center)
         check(island.midX == geometry.dropFrame.midX && strip.midX == island.midX &&
-              island.width == nativeWidth - 2 * inset && island.height == geometry.systemBandHeight + 3 &&
-              strip.size == NSSize(width: 94, height: 12) && island.minY == strip.maxY,
-              "opening regions stay centered and meet at the narrowed boundary")
-        let islandRim = NSPoint(x: island.maxX + 2, y: island.midY)
+              strip.size == NSSize(width: 94, height: 12),
+              "opening regions stay centered and the optional below-menu lane retains its size")
+        if physical {
+            check(island.width == nativeWidth && island.height > 0 && island.height <= geometry.systemBandHeight,
+                  "the primary opening range uses the full physical camera gap")
+            for point in [NSPoint(x: island.minX, y: island.maxY),
+                          NSPoint(x: island.maxX - 0.25, y: island.minY + 0.25),
+                          NSPoint(x: island.minX + 0.25, y: island.midY),
+                          NSPoint(x: island.maxX - 0.25, y: island.midY)] {
+                check(geometry.allowsHover(at: point, placement: .notch) && geometry.allowsIslandClick(at: point),
+                      "each physical edge accepts hover and click")
+            }
+            for point in [NSPoint(x: island.minX - 0.25, y: island.midY),
+                          NSPoint(x: island.maxX, y: island.midY),
+                          NSPoint(x: island.midX, y: island.minY),
+                          NSPoint(x: island.midX, y: island.maxY + 0.25)] {
+                check(!geometry.allowsHover(at: point, placement: .notch) && !geometry.allowsIslandClick(at: point),
+                      "each point just outside the physical notch remains inert")
+            }
+        } else {
+            check(island.width == nativeWidth - 2 * inset && island.height == geometry.systemBandHeight + 3 &&
+                  island.minY == strip.maxY, "the notchless display keeps its existing fallback target")
+        }
+        let islandRim = physical ? NSPoint(x: island.midX, y: island.minY - 1)
+            : NSPoint(x: island.maxX + 2, y: island.midY)
         let tabShoulder = NSPoint(x: strip.maxX + 3, y: strip.midY)
         let tabRow = NSPoint(x: strip.midX, y: strip.minY - 2)
         check(geometry.allowsHover(at: NSPoint(x: island.midX, y: island.midY), placement: .notch),
@@ -215,7 +240,7 @@ enum NotchPickerChecks {
         }
         check(!geometry.allowsHover(at: NSPoint(x: island.midX, y: island.midY), placement: .manual),
               "manual placement remains inert")
-        print("HOVER display guide=\(nativeWidth) original=\(nativeWidth)×\(geometry.systemBandHeight + 7) opening=\(island.width)×\(island.height) below=110×18→94×12")
+        print("HOVER physical=\(physical) system band=\(geometry.systemBandHeight) opening=\(island.width)×\(island.height) below=94×12")
     }
 
     private static func checkNativeHapticDriver(_ geometry: NotchDropGeometry) async {
@@ -336,13 +361,15 @@ enum NotchPickerChecks {
         let tabCenter = NSPoint(x: lane.midX, y: lane.midY)
         await dwell(at: tabCenter)
         check(!controller.isShelfVisible && pulses == 0, "central tab below the island remains outside default hover entry")
-        let formerIslandEdge = NSPoint(x: island.maxX + 2, y: island.midY)
+        let center = NSPoint(x: island.midX, y: island.maxY - 10)
+        let formerIslandEdge = geometry.allowsIslandClick(at: center)
+            ? NSPoint(x: island.midX, y: island.minY - 1)
+            : NSPoint(x: island.maxX + 2, y: island.midY)
         for point in [formerIslandEdge, NSPoint(x: lane.maxX + 3, y: lane.midY),
                       NSPoint(x: lane.midX, y: lane.minY - 2)] {
             await dwell(at: point)
             check(!controller.isShelfVisible && pulses == 0, "dwelling in a trimmed tab-area point does not open the shelf")
         }
-        let center = NSPoint(x: island.midX, y: island.maxY - 10)
         fixtureMouse = center
         controller.recheckForCheck()
         check(!controller.isShelfVisible, "central hover waits for the existing dwell")
@@ -381,6 +408,89 @@ enum NotchPickerChecks {
         await dwell(at: tabCenter)
         check(controller.isShelfVisible && pulses == 2 && controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
               "the optional below-island hover still opens at the original anchor")
+    }
+
+    private static func checkIndependentHoverPolling(_ geometry: NotchDropGeometry) async {
+        let island = geometry.hoverFrame
+        let center = NSPoint(x: island.midX, y: island.midY)
+        guard geometry.allowsIslandClick(at: center) else { return }
+        let preferences = UserDefaults.standard
+        let placementKey = ShelfHoverPlacement.defaultsKey
+        let previousPlacement = preferences.object(forKey: placementKey)
+        preferences.set(ShelfHoverPlacement.notch.rawValue, forKey: placementKey)
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in }, performHaptic: { _ in })
+        let adjacentTab = NSPoint(x: island.midX, y: island.minY - 1)
+        let left = NSPoint(x: island.minX + 0.5, y: island.maxY)
+        let right = NSPoint(x: island.maxX - 0.5, y: island.minY + 0.5)
+        fixtureMouse = adjacentTab
+        controller.refresh()
+        controller.setHoverPollingForCheck(true)
+        defer {
+            controller.setHoverPollingForCheck(false)
+            controller.dismissForSettings()
+            fixtureMouse = .zero
+            fixtureLeft = false
+            systemIndicatorVisible = false
+            preferences.set(previousPlacement, forKey: placementKey)
+        }
+
+        func waitForVisibility(_ visible: Bool) async -> Bool {
+            for _ in 0..<30 {
+                if controller.isShelfVisible == visible { return true }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return false
+        }
+
+        try? await Task.sleep(for: .milliseconds(200))
+        check(!controller.isShelfVisible, "polling never opens one point below the physical edge in the adjacent tab row")
+        fixtureMouse = left
+        let leftOpened = await waitForVisibility(true)
+        check(leftOpened, "a quick jump to the upper left and stop opens via the actual polling timer alone")
+        controller.dismissForSettings()
+        try? await Task.sleep(for: .milliseconds(200))
+        check(!controller.isShelfVisible, "explicit dismissal remains suppressed under a stationary pointer")
+        fixtureMouse = adjacentTab
+        try? await Task.sleep(for: .milliseconds(110))
+        fixtureMouse = right
+        let rightOpened = await waitForVisibility(true)
+        check(rightOpened, "a short exit just below the notch re-arms hover at the opposite physical edge")
+
+        systemIndicatorVisible = true
+        let hudClosed = await waitForVisibility(false)
+        check(hudClosed, "a window-backed HUD still takes priority during timer-driven hover")
+        systemIndicatorVisible = false
+        try? await Task.sleep(for: .milliseconds(270))
+        check(!controller.isShelfVisible, "HUD expiry does not reopen the shelf while the pointer stays in the notch")
+        fixtureMouse = adjacentTab
+        try? await Task.sleep(for: .milliseconds(110))
+        fixtureMouse = center
+        let afterHUD = await waitForVisibility(true)
+        check(afterHUD, "a normal exit and re-entry after the HUD re-arms hover")
+
+        systemIndicatorVisible = true
+        let secondHUDClosed = await waitForVisibility(false)
+        check(secondHUDClosed, "a second HUD closes the shelf while the pointer is inside")
+        fixtureMouse = adjacentTab
+        try? await Task.sleep(for: .milliseconds(200))
+        fixtureMouse = right
+        try? await Task.sleep(for: .milliseconds(200))
+        check(!controller.isShelfVisible, "a re-entry during the HUD remains hidden while the HUD owns the island")
+        systemIndicatorVisible = false
+        let afterHUDReentry = await waitForVisibility(true)
+        check(afterHUDReentry, "an exit and re-entry during the HUD is remembered when the HUD clears")
+
+        fixtureMouse = adjacentTab
+        controller.dismissForSettings()
+        try? await Task.sleep(for: .milliseconds(110))
+        controller.setIndicatorFallbackForCheck(true)
+        fixtureMouse = left
+        try? await Task.sleep(for: .milliseconds(220))
+        check(!controller.isShelfVisible, "the frame-less HUD also blocks a newly parked pointer while active")
+        controller.setIndicatorFallbackForCheck(false)
+        let afterFallback = await waitForVisibility(true)
+        check(afterFallback, "entering from outside during a frame-less HUD works after it clears without a second exit")
     }
 
     private static func checkIslandClick(_ geometry: NotchDropGeometry) async {
@@ -567,14 +677,22 @@ enum NotchPickerChecks {
         check(note.window === window && controller.isCurrentInlineDetail(note) && !controller.isDashboardVisible && presented == 1 &&
               controller.inlineMotionInProgressForCheck && field.currentEditor() != nil,
               "the same panel focuses inline input and no longer reports Dashboard visible")
+        check(note.frame.size == NSSize(width: initial.width - 24, height: initial.height - 54),
+              "destination has its final reading width before the first frame, so Calendar never passes through its narrow layout")
+        guard let root = window.contentView as? NotchShelfPanelRoot, let surface = root.activeDetailSurface else {
+            fatalError("Opening a detail must select its input surface")
+        }
+        let centerHit = root.hitTest(NSPoint(x: root.bounds.midX, y: root.bounds.midY))
+        check(centerHit == nil || centerHit === surface || centerHit?.isDescendant(of: surface) == true,
+              "the first frame of a forward transition cannot dispatch a second click to the old Home tiles")
         controller.sampleInlineMotionForCheck(after: 0.092)
         FileHandle.standardError.write(Data("Inline expand sample \(window.frame), expected top \(geometry.shelfTop) and center \(geometry.dropFrame.midX), content opacity \(controller.detailOpacityForCheck)\n".utf8))
         check(window.frame.maxY == geometry.shelfTop && window.frame.midX == geometry.dropFrame.midX &&
               window.frame.width > NotchShelfView.bodySize(for: state, page: .dashboard).width && window.frame.width < initial.width,
               "the gradual resize preserves the island top and center throughout")
-        check(controller.detailOpacityForCheck > 0.6 && controller.detailOpacityForCheck < 1 && note.window === window,
+        check(controller.detailOpacityForCheck > 0.2 && controller.detailOpacityForCheck < 1 && note.window === window,
               "destination detail content is visible during the anchored expansion")
-        controller.sampleInlineMotionForCheck(after: 0.24)
+        controller.sampleInlineMotionForCheck(after: 0.26)
         check(window.frame.size == initial && note.frame.size == NSSize(width: initial.width - 24, height: initial.height - 54),
               "the detail receives the requested panel dimensions and the common insets")
         state.theme = .light
@@ -596,7 +714,7 @@ enum NotchPickerChecks {
               note.superview == nil && controller.isCurrentInlineDetail(prompter),
               "a pushed detail preserves the inactive note instance offscreen")
         controller.resizeInlineDetail(note, to: initial)
-        check(window.frame.size == NSSize(width: 425, height: 240), "a stale nested detail cannot change the active panel size")
+        check(window.frame.size == resized, "a short nested detail keeps its parent's width and height, including after stale callbacks")
         controller.setInlineReading(true, for: note)
         check(controller.isKeyboardSession, "a stale view cannot relinquish the current keyboard session")
         controller.setInlineReading(true, for: prompter)
@@ -724,6 +842,36 @@ enum NotchPickerChecks {
         controller.suspendForCheck()
         check(!controller.isShelfVisible && !controller.isInlineDetailVisible && dismissed.suffix(2) == ["editor", "files"] &&
               note.superview == nil && prompter.superview == nil, "session suspension disposes the entire detail stack from top down")
+    }
+
+    private static func checkDetailSizeFloor(_ geometry: NotchDropGeometry) {
+        let prior = reducesMotion
+        defer { reducesMotion = prior }
+        let state = NotchShelfState()
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                            shelfState: { state }, onShelfAction: { _ in })
+        controller.refresh()
+        controller.showShelf(page: .dashboard)
+        controller.settleForCheck()
+        let origin = NotchShelfView.bodySize(for: state, page: .dashboard)
+        let short = NSSize(width: 436, height: 166)
+        let view = NSView()
+        reducesMotion = false
+        check(controller.showInlineDetail(view, title: "Reminders", symbol: "list.bullet", size: short),
+              "a short reminder list opens from Home")
+        let window = controller.shelfWindowForCheck
+        for time in [0.025, 0.09, 0.18, 0.26] {
+            controller.sampleInlineMotionForCheck(after: time)
+            check(window.frame.height >= origin.height && window.frame.width >= origin.width && window.frame.maxY == geometry.shelfTop,
+                  "opening a short list keeps both original dimensions and the island's top throughout")
+        }
+        reducesMotion = true
+        controller.resizeInlineDetail(view, to: NSSize(width: short.width, height: origin.height + 50))
+        controller.resizeInlineDetail(view, to: short)
+        check(window.frame.size == NSSize(width: max(short.width, origin.width), height: max(short.height, origin.height)),
+              "emptying or refreshing the list preserves the origin floor without retaining its former maximum height")
+        controller.hideInlineDetail()
+        controller.dismissForSettings()
     }
 
     private static func button(in view: NSView, labeled label: String) -> NSButton? {

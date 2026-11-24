@@ -3,6 +3,8 @@
   "도구 편집 완료": "Finish Editing Tools",
   "표시할 도구가 없습니다.": "No tools to show.",
   "끌어서 순서 변경": "Drag to rearrange",
+  "타일을 끌어 이동": "Drag tiles to move",
+  "타일을 끌거나 방향키로 이동합니다.": "Drag or use the arrow keys to move this tile.",
   "도구 편집판": "Tool Board",
   "도구 앞으로 이동": "Move Tool Earlier",
   "도구 뒤로 이동": "Move Tool Later",

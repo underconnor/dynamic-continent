@@ -93,7 +93,8 @@ struct NotchDropGeometry {
             topGuideWidth = 54
             hasPhysicalIsland = false
         }
-        let topBand = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        let safeTop = screen.safeAreaInsets.top
+        let topBand = max(safeTop, NSStatusBar.system.thickness)
         displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
         let display = CGDisplayBounds(displayID)
         systemAnchor = CGPoint(x: display.minX + center - frame.minX, y: display.minY)
@@ -102,9 +103,14 @@ struct NotchDropGeometry {
         let notch = NSRect(x: center - topGuideWidth / 2, y: top - topBand - 6,
                            width: topGuideWidth, height: topBand + 7)
         notchApproachFrame = notch
-        let sideInset = min(8, floor(topGuideWidth / 8))
-        hoverFrame = NSRect(x: notch.minX + sideInset, y: notch.minY + 4,
-                            width: notch.width - 2 * sideInset, height: notch.height - 4)
+        if hasPhysicalIsland {
+            let height = safeTop > 0 ? safeTop : topBand
+            hoverFrame = NSRect(x: notch.minX, y: top - height, width: notch.width, height: height)
+        } else {
+            let sideInset = min(8, floor(topGuideWidth / 8))
+            hoverFrame = NSRect(x: notch.minX + sideInset, y: notch.minY + 4,
+                                width: notch.width - 2 * sideInset, height: notch.height - 4)
+        }
         dropFrame = NSRect(x: center - Self.capsuleWidth / 2, y: shelfTop - Self.cardHeight,
                           width: Self.capsuleWidth, height: top - shelfTop + Self.cardHeight)
         approachFrame = dropFrame.insetBy(dx: -46, dy: -38).intersection(frame)
@@ -118,18 +124,24 @@ struct NotchDropGeometry {
     }
 
     func allowsIslandClick(at point: NSPoint) -> Bool {
-        hasPhysicalIsland && hoverFrame.contains(point)
+        hasPhysicalIsland && containsPrimaryHoverPoint(point)
     }
 
     func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement, continuing: Bool = false) -> Bool {
-        let island = continuing ? notchApproachFrame : hoverFrame
+        let inIsland = continuing ? notchApproachFrame.contains(point) : containsPrimaryHoverPoint(point)
         switch placement {
-        case .notch: return island.contains(point)
+        case .notch: return inIsland
         case .belowMenuBar:
-            return island.contains(point)
-                || belowMenuBarHoverFrame(continuing: continuing).contains(point)
+            return inIsland || belowMenuBarHoverFrame(continuing: continuing).contains(point)
         case .manual: return false
         }
+    }
+
+    private func containsPrimaryHoverPoint(_ point: NSPoint) -> Bool {
+        guard hasPhysicalIsland else { return hoverFrame.contains(point) }
+        // The topmost screen row belongs to the notch. The first row below its safe area does not.
+        return point.x >= hoverFrame.minX && point.x < hoverFrame.maxX
+            && point.y > hoverFrame.minY && point.y <= hoverFrame.maxY
     }
 
     // Expanded system surfaces can extend below the menu bar. Inspect bounds and
@@ -284,10 +296,14 @@ final class NotchPanel: NSPanel {
 @MainActor
 final class NotchShelfPanelRoot: NSView {
     var acceptsShelfClicks = true
+    weak var activeDetailSurface: NSView?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard acceptsShelfClicks else { return nil }
         let hit = super.hitTest(point)
+        if let activeDetailSurface {
+            guard let hit, hit === activeDetailSurface || hit.isDescendant(of: activeDetailSurface) else { return nil }
+        }
         return hit === self ? nil : hit
     }
 }
@@ -316,6 +332,7 @@ final class NotchInlineDetailView: NSView {
     private let heading = NSTextField(labelWithString: "")
     private let content = NSView()
     private(set) var detail: NSView?
+    private var destinationSize: NSSize?
     private var theme = NotchShelfTheme.current()
     private var showsSurface = true
 
@@ -362,6 +379,8 @@ final class NotchInlineDetailView: NSView {
         heading.stringValue = title
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         back.isEnabled = true
+        layoutSubtreeIfNeeded()
+        view.frame = content.bounds
         content.addSubview(view)
         detail = view
         needsLayout = true
@@ -375,6 +394,11 @@ final class NotchInlineDetailView: NSView {
     }
 
     func setDetailOpacity(_ opacity: CGFloat) { content.alphaValue = opacity }
+
+    func setDestinationSize(_ size: NSSize) {
+        destinationSize = size
+        needsLayout = true
+    }
 
     func setSurfaceVisible(_ visible: Bool) {
         guard showsSurface != visible else { return }
@@ -453,7 +477,11 @@ final class NotchInlineDetailView: NSView {
         icon.frame = NSRect(x: titleX, y: bounds.maxY - 29, width: 16, height: 16)
         heading.frame = NSRect(x: titleX + 22, y: bounds.maxY - 31, width: max(0, bounds.width - titleX - 34), height: 19)
         divider.frame = NSRect(x: 12, y: bounds.maxY - 36, width: max(0, bounds.width - 24), height: 1)
-        content.frame = NSRect(x: 12, y: 12, width: max(0, bounds.width - 24), height: max(0, bounds.height - 54))
+        // Lay the destination out once at its reading width. Animating the mask
+        // reveals it without switching Calendar between stacked and split layouts.
+        let size = destinationSize ?? bounds.size
+        content.frame = NSRect(x: bounds.midX - size.width / 2 + 12, y: bounds.maxY - size.height + 12,
+                               width: max(0, size.width - 24), height: max(0, size.height - 54))
         detail?.frame = content.bounds
         let path = NotchDropGeometry.shelfOutline(in: convertToLayer(bounds))
         CATransaction.begin()

@@ -2,7 +2,6 @@ import AppKit
 
 @MainActor
 final class NotchShelfTools: NSView {
-    static let pasteboardType = NSPasteboard.PasteboardType("kr.flyjung.DynamicContinent.shelf-tool")
     fileprivate static let columns = 3
     private static let gridGap: CGFloat = 7
     private static let toolbarHeight: CGFloat = 24
@@ -14,7 +13,7 @@ final class NotchShelfTools: NSView {
     private let edit = ShelfControl(title: DCText("도구 편집"), style: .link)
     private let add = ShelfControl(title: DCText("도구 추가"), icon: "plus")
     private let empty = NSTextField(labelWithString: DCText("표시할 도구가 없습니다."))
-    private let dragHint = NSTextField(labelWithString: DCText("끌어서 순서 변경"))
+    private let dragHint = NSTextField(labelWithString: DCText("타일을 끌어 이동"))
     private var state = NotchShelfState()
     private var editing = false
     private var menuTracking = false
@@ -47,7 +46,12 @@ final class NotchShelfTools: NSView {
             setEditing(!editing)
         }
         for tile in tiles.values {
-            tile.attach(to: self) { [weak self] in self?.dragTracking = $0 }
+            let tool = tile.tool
+            tile.onReorder = { [weak self] point, finished in self?.reorder(tool, at: point, finished: finished) }
+            tile.onDragTracking = { [weak self] tracking in
+                self?.dragTracking = tracking
+                if !tracking { self?.dropTarget = nil }
+            }
             tile.handler = { [weak self, weak tile] in
                 guard let self, let tile else { return }
                 if editing { showEditMenu(tile) } else { onAction?(tile.tool.action) }
@@ -59,7 +63,6 @@ final class NotchShelfTools: NSView {
             addSubview(remove)
         }
         [empty, dragHint, add, edit].forEach { addSubview($0) }
-        registerForDraggedTypes([Self.pasteboardType])
     }
 
     @available(*, unavailable)
@@ -247,41 +250,34 @@ final class NotchShelfTools: NSView {
         onAction?(.setTools(updated))
     }
 
-    private func dragPair(_ info: any NSDraggingInfo) -> (source: NotchShelfTool, target: NotchShelfTool)? {
-        guard editing, let raw = ShelfBoardDragHandle.identifier(from: info, in: self, type: Self.pasteboardType),
-              let source = NotchShelfTool(rawValue: raw) else { return nil }
-        let point = convert(info.draggingLocation, from: nil)
-        guard let target = state.visibleTools.first(where: { tiles[$0]?.frame.contains(point) == true }),
-              source != target else { return nil }
-        return (source, target)
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
-
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        dropTarget = dragPair(sender)?.target
-        return dropTarget == nil ? [] : .move
-    }
-
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) { dropTarget = nil }
-
-    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { dragPair(sender) != nil }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        defer { dropTarget = nil }
-        guard let pair = dragPair(sender) else { return false }
-        move(pair.source, to: pair.target)
-        return true
+    private func reorder(_ source: NotchShelfTool, at point: NSPoint, finished: Bool) {
+        let location = convert(point, from: nil)
+        let order = state.visibleTools
+        let halfGap = Self.gridGap / 2
+        guard editing, order.contains(source), bounds.contains(location) else { dropTarget = nil; return }
+        let tile = order.first { tiles[$0]?.frame.insetBy(dx: -halfGap, dy: -halfGap).contains(location) == true }
+        // The unoccupied slots after the final tile represent the end of the board.
+        let last = order.last.flatMap { tool -> NotchShelfTool? in
+            guard let frame = tiles[tool]?.frame, location.x >= frame.maxX,
+                  location.y >= frame.minY && location.y <= frame.maxY else { return nil }
+            return tool
+        }
+        let target = tile ?? last
+        if finished {
+            if let target { move(source, to: target) }
+        } else {
+            dropTarget = target == source ? nil : target
+        }
     }
 }
 
 @MainActor
-private final class ShelfToolTile: ShelfControl {
+private final class ShelfToolTile: ShelfBoardTile {
     let tool: NotchShelfTool
     private let iconPlate = NSView()
     private let icon = NSImageView()
     private let name: NSTextField
-    private let drag: ShelfBoardDragHandle
+    private let grip = NSImageView()
     private var tileAccent = NSColor.controlAccentColor
     private var sampledColor: String?
 
@@ -289,7 +285,9 @@ private final class ShelfToolTile: ShelfControl {
         didSet {
             setAccessibilityRole(editing ? .menuButton : .button)
             updateAccessibilityLabel()
-            drag.isHidden = !editing
+            allowsReordering = editing
+            grip.isHidden = !editing
+            setAccessibilityHelp(editing ? DCText("타일을 끌거나 방향키로 이동합니다.") : nil)
             name.textColor = editing ? .secondaryLabelColor : .labelColor
             updateBorder()
             needsLayout = true
@@ -299,7 +297,6 @@ private final class ShelfToolTile: ShelfControl {
 
     init(tool: NotchShelfTool) {
         self.tool = tool
-        drag = ShelfBoardDragHandle(identifier: tool.rawValue, type: NotchShelfTools.pasteboardType)
         name = NSTextField(labelWithString: tool == .colorPicker ? DCText("색상 추출") : tool.title)
         super.init(label: DCText("%@ 열기", tool.title), style: .hero)
         iconPlate.wantsLayer = true
@@ -308,17 +305,19 @@ private final class ShelfToolTile: ShelfControl {
         icon.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
         icon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
         icon.imageScaling = .scaleProportionallyDown
+        grip.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)
+        grip.symbolConfiguration = .init(pointSize: 10, weight: .medium)
+        grip.contentTintColor = .secondaryLabelColor
+        grip.isHidden = true
         configureLabel(name, size: 12, weight: .semibold)
         name.alignment = .center
         name.maximumNumberOfLines = 2
         name.cell?.wraps = true
         name.cell?.usesSingleLineMode = false
         name.lineBreakMode = .byWordWrapping
-        for child in [iconPlate, icon, name, drag] { child.setAccessibilityElement(false) }
+        for child in [iconPlate, icon, name, grip] { child.setAccessibilityElement(false) }
         iconPlate.addSubview(icon)
-        [iconPlate, name, drag].forEach { addSubview($0) }
-        drag.tile = self
-        drag.isHidden = true
+        [iconPlate, name, grip].forEach { addSubview($0) }
     }
 
     @available(*, unavailable)
@@ -337,22 +336,12 @@ private final class ShelfToolTile: ShelfControl {
         toolTip = label
     }
 
-    func attach(to board: NSView, onTracking: @escaping (Bool) -> Void) {
-        drag.board = board
-        drag.onTracking = onTracking
-    }
-
     func applyTilePalette(accent: NSColor, dark: Bool) {
         tileAccent = accent
         applyPalette(accent: accent, dark: dark)
         iconPlate.layer?.backgroundColor = accent.withAlphaComponent(dark ? 0.16 : 0.12).cgColor
         icon.contentTintColor = accent
         updateBorder()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard super.hitTest(point) != nil else { return nil }
-        return editing ? drag : self
     }
 
     override func keyDown(with event: NSEvent) {
@@ -372,7 +361,7 @@ private final class ShelfToolTile: ShelfControl {
         place(iconPlate, x: (bounds.width - 27) / 2, top: top, width: 27, height: 27)
         place(icon, x: 5, top: 5, width: 17, height: 17)
         place(name, x: 4, top: top + 27, width: bounds.width - 8, height: 31)
-        drag.frame = bounds
+        place(grip, x: 10, top: 9, width: 13, height: 13)
     }
 
     private func updateBorder() {

@@ -1,7 +1,12 @@
 {
-  "달력 보기": "View calendar",
+  "캘린더 미연결": "Not connected",
+  "캘린더 접근 필요": "Access needed",
+  "캘린더 접근 제한": "Access restricted",
+  "일정 확인 중…": "Checking events…",
+  "오늘 일정 없음": "No events today",
   "오늘 남은 일정 없음": "No more events today",
   "일정을 불러올 수 없음": "Couldn’t load events",
+  "진행 중": "In progress",
   "미리 알림 보기": "View reminders",
   "남은 미리 알림 없음": "No reminders left",
   "미완료 %d개": "%d incomplete",

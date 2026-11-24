@@ -3,6 +3,7 @@ import CoreAudio
 import IOKit.hidsystem
 import os
 import QuartzCore
+import SwiftUI
 
 @MainActor
 enum ShelfHapticFeedback {
@@ -57,6 +58,7 @@ final class NotchDropController {
         let title: String
         let symbol: String
         var size: NSSize
+        let minimumSize: NSSize
         let focusesInput: Bool
         let onDismiss: (() -> Void)?
         weak var focusedControl: NSView?
@@ -72,6 +74,8 @@ final class NotchDropController {
         let from: NSRect
         let to: NSRect
         let started: TimeInterval
+        let revealStarted: TimeInterval
+        let velocity: CGSize
         let progressed: ((CGFloat) -> Void)?
         let finished: () -> Void
     }
@@ -101,6 +105,7 @@ final class NotchDropController {
     private(set) var applicationBeforeKeyboardShelf: NSRunningApplication?
     private var ignoreTriggerUntilExit = false
     private var requiresFreshHoverAfterSystemSurface = false
+    private var systemSurfaceWasBlockingHover = false
     private var systemPriority = ShelfSystemPriority()
     private var transientIndicatorUntil: TimeInterval = 0
     private var audioObservation: ShelfAudioIndicatorObservation?
@@ -112,7 +117,10 @@ final class NotchDropController {
     private var inlineDetails: [InlineDetail] = []
     private var inlineReturn: InlineReturn?
     private var inlineMotion: InlineMotion?
-    private var inlineMotionTimer: Timer?
+    private var inlineDisplayLink: CADisplayLink?
+    private var inlineMotionCompletion: Task<Void, Never>?
+    private static let inlineSpring = Spring(duration: 0.20, bounce: 0)
+    private static let inlineDuration: TimeInterval = 0.24
     private var isReturningFromInline = false
 
     private lazy var shelfView = NotchShelfView(
@@ -173,7 +181,8 @@ final class NotchDropController {
         hoverTimer?.invalidate()
         islandClickTask?.cancel()
         audioObservation?.stop()
-        inlineMotionTimer?.invalidate()
+        inlineDisplayLink?.invalidate()
+        inlineMotionCompletion?.cancel()
         for detail in inlineDetails.reversed() { detail.onDismiss?() }
         dragHideTask?.cancel()
         shelfHoldTask?.cancel()
@@ -380,10 +389,13 @@ final class NotchDropController {
     @discardableResult
     func showInlineDetail(_ view: NSView, title: String, symbol: String, size requestedSize: NSSize,
                           focusesInput: Bool = false, onDismiss: (() -> Void)? = nil, pushes: Bool = false) -> Bool {
-        guard isShelfVisible, available, !isNativeToolActive, !dropPanel.isVisible, let geometry,
-              let size = roundedInlineDetailSize(requestedSize, geometry: geometry) else { return false }
+        guard isShelfVisible, available, !isNativeToolActive, !dropPanel.isVisible, let geometry else { return false }
         if isCurrentInlineDetail(view) { return true }
         guard !inlineDetails.contains(where: { $0.view === view }), view.superview == nil else { return false }
+        // The idle panel reserves invisible space below the shelf. Only the visible
+        // page, or its parent detail for a push, contributes a minimum reading size.
+        let minimum = inlineDetails.last?.size ?? normalShelfFrame(geometry).size
+        guard let size = roundedInlineDetailSize(requestedSize, minimum: minimum, geometry: geometry) else { return false }
         let frame = geometry.shelfFrame(showsFeedback: false, size: size)
         guard !shelfMustYield(geometry, proposedFrame: frame, recheck: true) else { return false }
 
@@ -393,7 +405,7 @@ final class NotchDropController {
         if let index = inlineDetails.indices.last { inlineDetails[index].focusedControl = focusedShelfControl }
         let discarded = pushes ? [] : inlineDetails
         if !pushes { inlineDetails.removeAll() }
-        inlineDetails.append(InlineDetail(view: view, title: title, symbol: symbol, size: size,
+        inlineDetails.append(InlineDetail(view: view, title: title, symbol: symbol, size: size, minimumSize: minimum,
                                           focusesInput: focusesInput, onDismiss: onDismiss))
         mountInlineDetail(inlineDetails.last!, frame: frame, geometry: geometry)
         for detail in discarded.reversed() { detail.onDismiss?() }
@@ -450,18 +462,22 @@ final class NotchDropController {
 
     func resizeInlineDetail(_ view: NSView, to requestedSize: NSSize) {
         guard isCurrentInlineDetail(view), let index = inlineDetails.indices.last, let geometry,
-              let size = roundedInlineDetailSize(requestedSize, geometry: geometry),
+              let size = roundedInlineDetailSize(requestedSize, minimum: inlineDetails[index].minimumSize, geometry: geometry),
               inlineDetails[index].size != size else { return }
         let frame = geometry.shelfFrame(showsFeedback: false, size: size)
         guard !shelfMustYield(geometry, proposedFrame: frame, recheck: true) else { return }
         previousPageRegion = (shelfPanel.frame, ProcessInfo.processInfo.systemUptime + 0.45)
         inlineDetails[index].size = size
-        inlineView.setDetailOpacity(1)
-        moveInlinePanel(to: frame)
+        inlineView.setDestinationSize(size)
+        let previous = inlineMotion
+        moveInlinePanel(to: frame, revealStarted: previous?.revealStarted, progressed: previous?.progressed,
+                        finished: previous?.finished ?? {})
     }
 
-    private func roundedInlineDetailSize(_ requested: NSSize, geometry: NotchDropGeometry) -> NSSize? {
-        guard let size = geometry.inlineDetailSize(requested) else { return nil }
+    private func roundedInlineDetailSize(_ requested: NSSize, minimum: NSSize, geometry: NotchDropGeometry) -> NSSize? {
+        guard let allowed = geometry.inlineDetailSize(requested) else { return nil }
+        let preferred = NSSize(width: max(allowed.width, minimum.width), height: max(allowed.height, minimum.height))
+        guard let size = geometry.inlineDetailSize(preferred) else { return nil }
         let scale = shelfPanel.backingScaleFactor
         return NSSize(width: floor(size.width * scale) / scale, height: floor(size.height * scale) / scale)
     }
@@ -475,6 +491,8 @@ final class NotchDropController {
     private func mountInlineDetail(_ detail: InlineDetail, frame: NSRect, geometry: NotchDropGeometry) {
         let showsInlineChrome = !inlineView.isHidden
         let startingFrame = showsInlineChrome ? shelfPanel.frame : normalShelfFrame(geometry)
+        let showsOrigin = !showsInlineChrome || isReturningFromInline
+        let velocity = inlineVelocity(at: CACurrentMediaTime())
         cancelInlineMotion()
         isReturningFromInline = false
         hoverStarted = nil
@@ -485,19 +503,34 @@ final class NotchDropController {
         feedback = nil
 
         shelfPanel.makeFirstResponder(nil)
-        shelfView.isHidden = true
+        shelfView.isHidden = !showsOrigin
+        shelfView.setAccessibilityHidden(true)
         setInlineBackOpacity(nil)
         inlineView.applyTheme(shelfState().theme)
         inlineView.isHidden = false
+        shelfContainer.activeDetailSurface = inlineView
         setShelfInteractionEnabled(true)
+        inlineView.setDestinationSize(frame.size)
         inlineView.display(detail.view, title: detail.title, symbol: detail.symbol)
         setShelfPanelFrame(startingFrame)
         shelfPanel.recalculateKeyViewLoop()
-        moveInlinePanel(to: frame, progressed: { [weak self] progress in
-            self?.inlineView.setDetailOpacity(0.6 + 0.4 * progress)
+        moveInlinePanel(to: frame, velocity: velocity, progressed: { [weak self] progress in
+            guard let self else { return }
+            if showsOrigin {
+                shelfView.setInlineReturnContentOpacity(max(0, 1 - progress * 2.5))
+                inlineView.setSurfaceVisible(false)
+                inlineView.alphaValue = min(1, max(0, (progress - 0.12) / 0.88))
+            } else {
+                inlineView.setDetailOpacity(progress)
+            }
+        }, finished: { [weak self] in
+            guard let self else { return }
+            shelfView.isHidden = true
+            setInlineBackOpacity(nil)
+            inlineView.setDetailOpacity(1)
+            NSAccessibility.post(element: inlineView, notification: .layoutChanged)
         })
         focusMountedInlineDetail(detail)
-        NSAccessibility.post(element: inlineView, notification: .layoutChanged)
     }
 
     private func focusMountedInlineDetail(_ detail: InlineDetail) {
@@ -532,9 +565,11 @@ final class NotchDropController {
 
     private func prepareInlineBack() {
         shelfPanel.makeFirstResponder(nil)
+        shelfContainer.activeDetailSurface = nil
         inlineView.detachDetail()
         isReturningFromInline = true
         setShelfInteractionEnabled(false)
+        shelfView.setAccessibilityHidden(false)
         setInlineBackOpacity(0)
         shelfView.isHidden = false
         updateNormalShelf(state: shelfState(), animated: false)
@@ -593,8 +628,20 @@ final class NotchDropController {
         shelfPanel.ignoresMouseEvents = !enabled
     }
 
-    private func moveInlinePanel(to frame: NSRect, progressed: ((CGFloat) -> Void)? = nil,
+    private func inlineVelocity(at time: TimeInterval) -> CGSize {
+        guard let motion = inlineMotion else { return .zero }
+        let elapsed = max(0, time - motion.started)
+        return CGSize(width: Self.inlineSpring.velocity(target: motion.to.width - motion.from.width,
+                                                        initialVelocity: motion.velocity.width, time: elapsed),
+                      height: Self.inlineSpring.velocity(target: motion.to.height - motion.from.height,
+                                                         initialVelocity: motion.velocity.height, time: elapsed))
+    }
+
+    private func moveInlinePanel(to frame: NSRect, revealStarted: TimeInterval? = nil, velocity: CGSize? = nil,
+                                 progressed: ((CGFloat) -> Void)? = nil,
                                  finished: @escaping () -> Void = {}) {
+        let now = CACurrentMediaTime()
+        let speed = velocity ?? inlineVelocity(at: now)
         cancelInlineMotion()
         let from = shelfPanel.frame
         guard (from != frame || progressed != nil), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
@@ -603,31 +650,43 @@ final class NotchDropController {
             finished()
             return
         }
-        progressed?(0)
-        inlineMotion = InlineMotion(from: from, to: frame, started: CACurrentMediaTime(),
-                                    progressed: progressed, finished: finished)
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stepInlineMotion() }
+        inlineMotion = InlineMotion(from: from, to: frame, started: now, revealStarted: revealStarted ?? now,
+                                   velocity: speed, progressed: progressed, finished: finished)
+        guard let screen = shelfPanel.screen ?? NSScreen.main else { finishInlineMotion(); return }
+        let link = screen.displayLink(target: self, selector: #selector(inlineDisplayTick(_:)))
+        link.add(to: .main, forMode: .common)
+        inlineDisplayLink = link
+        // AppKit can suspend display callbacks when another surface occludes this
+        // nonactivating panel. Commit its final layout even if the last frame is skipped.
+        inlineMotionCompletion = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.inlineDuration))
+            if !Task.isCancelled { self?.finishInlineMotion() }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        inlineMotionTimer = timer
+        stepInlineMotion()
     }
+
+    @objc private func inlineDisplayTick(_ link: CADisplayLink) { stepInlineMotion() }
 
     private func stepInlineMotion() {
         guard let motion = inlineMotion else { return }
-        let progress = min(1, (CACurrentMediaTime() - motion.started) / 0.22)
-        if progress == 1 {
+        let now = CACurrentMediaTime()
+        let elapsed = max(0, now - motion.started)
+        if elapsed >= Self.inlineDuration {
             finishInlineMotion()
         } else {
-            let eased = progress * progress * (3 - 2 * progress)
+            func length(_ from: CGFloat, _ to: CGFloat, velocity: CGFloat) -> CGFloat {
+                let position = from + Self.inlineSpring.value(target: to - from, initialVelocity: velocity, time: elapsed)
+                return min(max(from, to), max(min(from, to), position))
+            }
             // Keeping both horizontal edges on whole points prevents the window
             // server from rounding only one side and shifting the visual center.
-            let width = motion.from.width + (motion.to.width - motion.from.width) * eased
-            let height = motion.from.height + (motion.to.height - motion.from.height) * eased
+            let width = length(motion.from.width, motion.to.width, velocity: motion.velocity.width)
+            let height = length(motion.from.height, motion.to.height, velocity: motion.velocity.height)
             let size = NSSize(width: (width / 2).rounded() * 2, height: height.rounded())
             setShelfPanelFrame(NSRect(x: motion.to.midX - size.width / 2, y: motion.to.maxY - size.height,
                                       width: size.width, height: size.height))
-            motion.progressed?(progress)
+            let reveal = min(1, max(0, (now - motion.revealStarted) / 0.18))
+            motion.progressed?(reveal * reveal * (3 - 2 * reveal))
         }
     }
 
@@ -640,8 +699,10 @@ final class NotchDropController {
     }
 
     private func cancelInlineMotion() {
-        inlineMotionTimer?.invalidate()
-        inlineMotionTimer = nil
+        inlineDisplayLink?.invalidate()
+        inlineDisplayLink = nil
+        inlineMotionCompletion?.cancel()
+        inlineMotionCompletion = nil
         inlineMotion = nil
     }
 
@@ -732,6 +793,7 @@ final class NotchDropController {
             guard available, !isNativeToolActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == press.foregroundPID,
                   systemSurface(geometry, recheck: true) == .clear, !geometry.nativeIslandControlContains(point) else { return }
             if presentShelf(recheckSystemPriority: true, hapticOnOpening: true) {
+                systemSurfaceWasBlockingHover = false
                 requiresFreshHoverAfterSystemSurface = false
                 ignoreTriggerUntilExit = false
             }
@@ -743,6 +805,7 @@ final class NotchDropController {
             isShelfPinned = false
             outsideSince = nil
         } else if presentShelf(recheckSystemPriority: true, hapticOnOpening: true) {
+            systemSurfaceWasBlockingHover = false
             requiresFreshHoverAfterSystemSurface = false
             ignoreTriggerUntilExit = false
             isShelfPinned = true
@@ -763,7 +826,12 @@ final class NotchDropController {
     }
 
     private func dismissForSystemSurface(_ surface: ShelfSystemSurface) {
-        requiresFreshHoverAfterSystemSurface = true
+        if !systemSurfaceWasBlockingHover, let geometry {
+            let mouse = NSEvent.mouseLocation
+            requiresFreshHoverAfterSystemSurface = geometry.allowsHover(at: mouse, placement: hoverPlacement)
+                || geometry.allowsIslandClick(at: mouse)
+        }
+        systemSurfaceWasBlockingHover = true
         hoverStarted = nil
         cancelIslandClick()
         nativeToolSession?.wasPinned = false
@@ -817,32 +885,37 @@ final class NotchDropController {
     }
 
     private func sampleHover() {
-        guard !isNativeToolActive, available, let geometry else { return }
+        guard available, let geometry else { return }
         let mouse = NSEvent.mouseLocation
+        let inOpeningZone = geometry.allowsHover(at: mouse, placement: hoverPlacement)
+        if !inOpeningZone && !geometry.allowsIslandClick(at: mouse) {
+            if ignoreTriggerUntilExit && (!isShelfClosing || !keepsShelfOpen(at: mouse, geometry: geometry)) {
+                ignoreTriggerUntilExit = false
+            }
+            requiresFreshHoverAfterSystemSurface = false
+        }
+        guard !isNativeToolActive else { return }
         let visible = shelfPanel.isVisible
-        let inTrigger = geometry.allowsHover(at: mouse, placement: hoverPlacement, continuing: shelfPanel.isVisible)
-        let onIsland = geometry.allowsIslandClick(at: mouse)
-        if requiresFreshHoverAfterSystemSurface && !visible && (inTrigger || onIsland) { return }
-        let checksSystem = visible || inTrigger || requiresFreshHoverAfterSystemSurface
+        let inTrigger = visible ? geometry.allowsHover(at: mouse, placement: hoverPlacement, continuing: true) : inOpeningZone
+        let checksSystem = visible || systemSurfaceWasBlockingHover || (inTrigger && !requiresFreshHoverAfterSystemSurface)
         let surface = checksSystem ? systemSurface(geometry, tracking: visible) : .clear
         if surface != .clear {
             dismissForSystemSurface(surface)
             return
         }
-        if requiresFreshHoverAfterSystemSurface {
-            requiresFreshHoverAfterSystemSurface = false
-            return
-        }
+        systemSurfaceWasBlockingHover = false
+        if visible { requiresFreshHoverAfterSystemSurface = false }
+        if requiresFreshHoverAfterSystemSurface { return }
         if visible && shelfMustYield(geometry, proposedFrame: activeShelfFrame(geometry), surface: surface) {
             hideShelfPreservingFeedback()
             return
         }
-        guard !leftButtonDown, pressDragChangeCount == nil, dragHideTask == nil else { return }
-        presentDeferredFeedback()
-        if !inTrigger {
+        guard !leftButtonDown, pressDragChangeCount == nil, dragHideTask == nil else {
             hoverStarted = nil
-            if ignoreTriggerUntilExit && !keepsShelfOpen(at: mouse, geometry: geometry) { ignoreTriggerUntilExit = false }
+            return
         }
+        presentDeferredFeedback()
+        if !inTrigger { hoverStarted = nil }
         guard shelfPanel.isVisible || (inTrigger && !ignoreTriggerUntilExit) else { return }
         if !isInlineDetailVisible && shelfView.tracksToolMenu { outsideSince = nil; return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -1124,11 +1197,13 @@ final class NotchDropController {
         inlineReturn = nil
         isReturningFromInline = false
         if hadInline {
+            shelfContainer.activeDetailSurface = nil
             shelfPanel.makeFirstResponder(nil)
             inlineView.detachDetail()
             inlineView.isHidden = true
             setInlineBackOpacity(nil)
             shelfView.isHidden = false
+            shelfView.setAccessibilityHidden(false)
             setShelfInteractionEnabled(true)
         }
         keyboardSession = false
@@ -1212,6 +1287,7 @@ final class NotchDropController {
         transientIndicatorUntil = 0
         ignoreTriggerUntilExit = false
         requiresFreshHoverAfterSystemSurface = false
+        systemSurfaceWasBlockingHover = false
         cancelIslandClick()
         if keepingReader && canKeepReadingPrompter(on: nextGeometry) {
             finishPress(allowDrop: false)

@@ -15,6 +15,7 @@ private enum WritingToolChecks {
     private static let bundleID = "kr.flyjung.DynamicContinent.QA.WritingTools"
     private static let firstTask = "합성 항목 하나"
     private static let secondTask = "합성 항목 둘"
+    private static let newTask = "나중에 추가한 항목"
     private static let script = (1...24).map { "합성 대본 \($0)번 줄입니다." }.joined(separator: "\n")
 
     static func main() {
@@ -56,22 +57,70 @@ private enum WritingToolChecks {
     }
 
     private static func checkChecklist(_ defaults: UserDefaults) async {
+        defaults.set("Existing note", forKey: "shelfQuickNote")
         let window = show(ShelfChecklist(), using: defaults)
         let view = window.contentView!
         defer { window.close() }
         await wait("checklist initially empty") { node("등록한 할 일이 없습니다.", in: view) != nil }
-        for title in [firstTask, secondTask] {
-            try? await Task.sleep(for: .milliseconds(100))
-            guard let field = node(role: .textField, in: view) else { preconditionFailure("No checklist field") }
-            setValue(" \(title) ", on: field)
-            await press("할 일 추가", in: view)
-            await wait("checklist adds trimmed item \(title)") { rows(defaults).contains { $0.title == title } }
-        }
+        for title in [firstTask, secondTask] { await addChecklistItem(title, in: view, using: defaults) }
         await wait("checklist exposes checkbox") { node(firstTask, role: .checkBox, in: view) != nil }
         await press(firstTask, role: .checkBox, in: view)
         await wait("checklist persists completion") { rows(defaults).first?.done == true }
+        await press(firstTask, role: .checkBox, in: view)
+        await wait("unchecking preserves the task and reverses completion") { rows(defaults).first?.done == false }
+        await press(firstTask, role: .checkBox, in: view)
+        await wait("completion can be toggled again") { rows(defaults).first?.done == true }
+
         await press(secondTask + " 삭제", in: view)
-        await wait("checklist deletes only the requested item") { rows(defaults).map(\.title) == [firstTask] }
+        await wait("trash immediately removes the requested item from storage and exposes its deleted state") {
+            rows(defaults).map(\.title) == [firstTask] && isDeleted(secondTask, in: view)
+        }
+        await press(firstTask + " 삭제", in: view)
+        await wait("consecutive deletes keep each original row readable while clearing stored tasks") {
+            rows(defaults).isEmpty && [firstTask, secondTask].allSatisfy { isDeleted($0, in: view) } &&
+                node("등록한 할 일이 없습니다.", in: view) == nil
+        }
+        await addChecklistItem(newTask, in: view, using: defaults)
+        await wait("a newly added checkbox appears alongside the deleted rows") {
+            rows(defaults).map(\.title) == [newTask] && node(newTask, role: .checkBox, in: view) != nil &&
+                [firstTask, secondTask].allSatisfy { isDeleted($0, in: view) }
+        }
+
+        await press(firstTask + " 삭제 실행 취소", in: view)
+        await wait("undo restores the original checked state before new additions") {
+            rows(defaults).map(\.title) == [firstTask, newTask] && rows(defaults).first?.done == true &&
+                node(firstTask, role: .checkBox, in: view) != nil
+        }
+        await press(secondTask + " 삭제 실행 취소", in: view)
+        await wait("undo in reverse deletion order restores the original sequence before the new item") {
+            rows(defaults).map(\.title) == [firstTask, secondTask, newTask] && node(secondTask, role: .checkBox, in: view) != nil
+        }
+        await press(secondTask + " 삭제", in: view)
+        await wait("a repeatedly deleted item is removed from storage") {
+            rows(defaults).map(\.title) == [firstTask, newTask] && isDeleted(secondTask, in: view)
+        }
+        precondition(defaults.string(forKey: "shelfQuickNote") == "Existing note")
+        window.contentView = nil
+        let reopened = show(ShelfChecklist(), using: defaults)
+        defer { reopened.close() }
+        await wait("reopening clears deleted rows and Undo while preserving the surviving tasks") {
+            let current = reopened.contentView!
+            return node(firstTask, role: .checkBox, in: current) != nil && node(newTask, role: .checkBox, in: current) != nil &&
+                node(secondTask + " 삭제됨", in: current) == nil && node(secondTask + " 삭제 실행 취소", in: current) == nil
+        }
+    }
+
+    private static func addChecklistItem(_ title: String, in view: NSView, using defaults: UserDefaults) async {
+        try? await Task.sleep(for: .milliseconds(100))
+        guard let field = node(role: .textField, in: view) else { preconditionFailure("No checklist field") }
+        setValue(" \(title) ", on: field)
+        await press("할 일 추가", in: view)
+        await wait("checklist adds trimmed item \(title)") { rows(defaults).contains { $0.title == title } }
+    }
+
+    private static func isDeleted(_ title: String, in view: NSView) -> Bool {
+        node(title + " 삭제됨", in: view) != nil && node(title, role: .checkBox, in: view) == nil &&
+            node(title + " 삭제", role: .button, in: view) == nil && node(title + " 삭제 실행 취소", role: .button, in: view) != nil
     }
 
     private static func checkNoteTransfer(_ defaults: UserDefaults) async {
@@ -151,13 +200,14 @@ private enum WritingToolChecks {
     }
 
     private static func verifyReopened(_ defaults: UserDefaults) async {
-        precondition(rows(defaults).count == 1 && rows(defaults).first?.title == firstTask && rows(defaults).first?.done == true)
+        precondition(rows(defaults).map(\.title) == [firstTask, newTask] && rows(defaults).first?.done == true)
         let checklist = show(ShelfChecklist(), using: defaults)
         await wait("fresh process restores checked item, with deleted item absent") {
             let view = checklist.contentView!
             guard let checkbox = node(firstTask, role: .checkBox, in: view) else { return false }
             let checked = attribute(#selector(NSAccessibilityProtocol.accessibilityValue), of: checkbox) as? NSNumber
-            return checked?.intValue == 1 && node(secondTask, role: .checkBox, in: view) == nil
+            return checked?.intValue == 1 && node(newTask, role: .checkBox, in: view) != nil &&
+                node(secondTask, role: .checkBox, in: view) == nil && node(secondTask + " 삭제됨", in: view) == nil
         }
         checklist.close()
 

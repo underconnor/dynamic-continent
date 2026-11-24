@@ -175,14 +175,17 @@ struct AgendaChecks {
         send("\r", 36)
         precondition(connectionsCount == 2 && fixture.requests.isEmpty)
         let reminder = ShelfAgendaReminder(id: "keyboard", title: "Fixture", list: nil, due: nil, canComplete: true)
-        fixture.items = [reminder]
+        let nextReminder = ShelfAgendaReminder(id: "next", title: "Next fixture", list: nil, due: nil, canComplete: true)
+        fixture.items = [reminder, nextReminder]
         await store.enableFromSettings(.reminders)
         await waitUntil { button(named: reminder.completionLabel, in: reminders) != nil }
         shell.focusDetail(prefersInput: false)
         await tab(to: reminder.completionLabel, in: reminders)
         send(" ", 49)
-        await waitUntil { fixture.writes == [reminder.id] }
-        print("Reminders keyboard: Tab and Shift-Tab through both footer actions, Return on Connections, and Space completes a focused writable item.")
+        await waitUntil { fixture.writes == [reminder.id] && focus(nextReminder.completionLabel, in: reminders) }
+        send(" ", 49)
+        await waitUntil { fixture.writes == [reminder.id, nextReminder.id] && focus(DCText("새로 고침"), in: reminders) }
+        print("Reminders keyboard: native Back through the footer, Return on Connections, and Space completes items while moving focus to the next item or refresh.")
     }
 
     private static func checkEmbeddedViews(evidence: URL?) async throws {
@@ -225,6 +228,33 @@ struct AgendaChecks {
             }
             try capture(view, name: "embedded-calendar-empty-\(code)", in: evidence)
             await waitUntil { names(in: view).contains(DCText("오늘 일정이 없습니다.")) }
+            let tomorrow = date(2026, 11, 25)
+            let allDayTitle = dark ? "학교 축제" : "University festival"
+            let nextTitle = dark ? "프로젝트 회의" : "Project meeting"
+            let nextDayTitle = dark ? "논문 제출" : "Submit research paper"
+            fixture.events = [
+                event(allDayTitle, start: calendar.startOfDay(for: now), end: tomorrow, allDay: true),
+                event(nextTitle, start: now + 3_600, end: now + 5_400),
+                event(nextDayTitle, start: tomorrow + 3_600, end: tomorrow + 7_200)
+            ]
+            press(refresh, in: view)
+            await waitUntil {
+                names(in: view).contains { $0.contains(nextTitle) && $0.contains(DCText("다음 일정")) }
+            }
+            precondition(names(in: view).contains { $0.contains(allDayTitle) && $0.contains(DCText("종일")) })
+            let todayDate = button(named: dayLabel(now), in: view)!
+            precondition(isSelected(todayDate) && names(for: todayDate).contains(DCText("오늘")))
+            try capture(calendarWindow.contentView!, name: "island-calendar-today-\(code)", in: evidence)
+            press(dayLabel(tomorrow), in: view)
+            await waitUntil {
+                button(named: dayLabel(tomorrow), in: view).map(isSelected) == true &&
+                    names(in: view).contains { $0.contains(nextDayTitle) }
+            }
+            let unselectedToday = button(named: dayLabel(now), in: view)!
+            precondition(!isSelected(unselectedToday) && names(for: unselectedToday).contains(DCText("오늘")))
+            try capture(calendarWindow.contentView!, name: "island-calendar-today-unselected-\(code)", in: evidence)
+            press(today, in: view)
+            await waitUntil { button(named: dayLabel(now), in: view).map(isSelected) == true }
             press(next, in: view)
             await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: view) != nil }
             press(next, in: view)
@@ -299,25 +329,65 @@ struct AgendaChecks {
             fixture.writeThrows = true
             press(complete, in: reminderView)
             await waitUntil { names(in: reminderView).contains(where: { $0.contains(DCText("%@ 완료를 저장하지 못했습니다. 다시 시도해 주세요.", writable)) }) }
+            precondition(button(named: complete, in: reminderView) != nil && !shownCompletedReminder(writable, in: reminderView))
             fixture.writeThrows = false
+            fixture.holdNextFetch = true
+            press(refresh, in: reminderView)
+            await waitUntil { fixture.pendingFetch != nil }
             press(complete, in: reminderView)
-            await waitUntil { fixture.writes == ["write", "write"] && !names(in: reminderView).contains(where: { $0.contains(writable) }) }
+            fixture.finishFetch()
+            await waitUntil {
+                fixture.writes == ["write", "write"] && reminderIDs(store) == ["read"] &&
+                    shownCompletedReminder(writable, in: reminderView) && button(named: complete, in: reminderView) == nil
+            }
+            precondition(names(in: reminderView).contains(DCText("미완료 %d개 · 완료 %d개", 1, 1)))
+            await waitUntil { reminderView.bounds.height == 155 }
+            try capture(reminderWindow.contentView!, name: "island-reminders-completed-\(code)", in: evidence)
+
+            let secondTitle = dark ? "결과 검토" : "Review results"
+            let second = reminder("second", title: secondTitle)
+            fixture.items.append(second)
+            press(refresh, in: reminderView)
+            await waitUntil { button(named: second.completionLabel, in: reminderView) != nil }
+            press(second.completionLabel, in: reminderView)
+            await waitUntil { shownCompletedReminder(secondTitle, in: reminderView) }
+
+            // Reopen one of the two reminders in the simulated companion app.
+            fixture.items = shortList
+            NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil)
+            await waitUntil {
+                reminderIDs(store) == ["write", "read"] && button(named: complete, in: reminderView) != nil &&
+                    shownCompletedReminder(secondTitle, in: reminderView) && !shownCompletedReminder(writable, in: reminderView)
+            }
+            precondition(fixture.writes == ["write", "write", "second"])
+            fixture.fetchThrows = true
+            press(refresh, in: reminderView)
+            await waitUntil { names(in: reminderView).contains(DCText("미리 알림을 불러오지 못했습니다. 새로 고침해 주세요.")) }
+            precondition(shownCompletedReminder(secondTitle, in: reminderView) && !shownCompletedReminder(writable, in: reminderView))
+            fixture.fetchThrows = false
             fixture.items = []
             press(refresh, in: reminderView)
-            await waitUntil { names(in: reminderView).contains(DCText("완료할 미리 알림이 없습니다.")) }
-            await waitUntil { reminderView.bounds.height == 112 }
-            try capture(reminderView, name: "embedded-reminders-empty-\(code)", in: evidence)
+            await waitUntil { names(in: reminderView).contains(DCText("완료된 항목")) }
+            precondition(shownCompletedReminder(secondTitle, in: reminderView) && !shownCompletedReminder(writable, in: reminderView))
+            (reminderWindow.contentView as? NotchInlineDetailView)?.detachDetail()
+            reminderWindow.orderOut(nil)
+            let (reopenedWindow, reopenedReminders) = embed(store, .reminders, width: 412, dark: dark) {}
+            defer { reopenedWindow.orderOut(nil) }
+            await waitUntil { names(in: reopenedReminders).contains(DCText("완료할 미리 알림이 없습니다.")) }
+            await waitUntil { reopenedReminders.bounds.height == 112 }
+            precondition(!names(in: reopenedReminders).contains { $0.contains(writable) || $0.contains(secondTitle) })
+            try capture(reopenedReminders, name: "embedded-reminders-empty-\(code)", in: evidence)
             fixture.permissions[.reminders] = .restricted
             store.updateAccess()
-            await waitUntil { names(in: reminderView).contains(DCText("이 Mac에서는 %@ 접근이 제한되어 있습니다.", AgendaKind.reminders.title)) }
+            await waitUntil { names(in: reopenedReminders).contains(DCText("이 Mac에서는 %@ 접근이 제한되어 있습니다.", AgendaKind.reminders.title)) }
             precondition(fixture.requests == [.calendar, .reminders])
 
             let (narrow, narrowView) = embed(makeStore(Fixture()), .calendar, width: 298, dark: dark, openConnections: {})
             defer { narrow.orderOut(nil) }
-            await waitUntil { button(named: connect, in: narrowView) != nil && narrowView.bounds.height == 322 }
+            await waitUntil { button(named: connect, in: narrowView) != nil && narrowView.bounds.height == 348 }
             try capture(narrowView, name: "embedded-calendar-narrow-\(code)", in: evidence)
         }
-        print("Embedded KO/EN: 496 pt two-column and 298 pt vertical calendars, six weeks, Today, Connections callback, denial/restriction, refresh failure, compact empty reminders, scrolling, completion and read-only.")
+        print("Embedded KO/EN: two-column and vertical calendars, six weeks, Today and independent selection, all-day and next events, connection/refresh failure, retained completion, and externally reopened reminders.")
     }
 
     private static func embed(_ store: ShelfAgendaStore, _ kind: AgendaKind, width: CGFloat, dark: Bool,
@@ -617,10 +687,16 @@ struct AgendaChecks {
         precondition(fixture.writes.isEmpty)
         try capture(reminderView, name: "reminders-filled", in: evidence)
         press("합성 장보기 완료로 표시", in: reminderView)
-        await waitUntil { names(in: reminderView).contains("완료할 미리 알림이 없습니다.") }
+        await waitUntil { shownCompletedReminder("합성 장보기", in: reminderView) }
         precondition(fixture.writes == ["sample-reminder"])
-        try capture(reminderView, name: "reminders-empty", in: evidence)
+        try capture(reminderView, name: "reminders-completed", in: evidence)
         close(reminderPopover)
+        let reopened = show(on: settings, view: ShelfAgendaView(store: store, kind: .reminders))
+        let reopenedView = reopened.contentViewController!.view
+        await waitUntil { names(in: reopenedView).contains("완료할 미리 알림이 없습니다.") }
+        precondition(!shownCompletedReminder("합성 장보기", in: reopenedView))
+        try capture(reopenedView, name: "reminders-empty", in: evidence)
+        close(reopened)
         try await checkEnglishCalendar(on: settings, evidence: evidence)
         print("Native popovers: accessible settings, refresh, complete and companion-app button names; rendered empty and filled states.")
     }
@@ -839,6 +915,13 @@ struct AgendaChecks {
     private static func isSelected(_ element: NSObject) -> Bool {
         let target: AnyObject = element
         return target.isAccessibilitySelected?() == true
+    }
+
+    private static func shownCompletedReminder(_ title: String, in root: NSView) -> Bool {
+        elements(in: root).contains { element in
+            let values = names(for: element)
+            return values.contains(DCText("완료됨")) && values.contains { $0.contains(title) }
+        }
     }
 
     private static func press(_ name: String, in root: NSView) {

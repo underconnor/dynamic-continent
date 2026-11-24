@@ -9,14 +9,28 @@ struct ShelfChecklist: View {
         var done: Bool
     }
 
+    private struct RemovedItem {
+        let item: Item
+        let position: Int
+    }
+
     @AppStorage("shelfChecklist") private var saved = Data()
     @State private var draft = ""
+    @State private var removed: [RemovedItem] = []
     @FocusState private var entering: Bool
 
     private var items: [Item] { (try? JSONDecoder().decode([Item].self, from: saved)) ?? [] }
 
+    private var displayedItems: [Item] {
+        var displayed = items
+        for entry in removed.sorted(by: { $0.position < $1.position }) {
+            displayed.insert(entry.item, at: min(entry.position, displayed.count))
+        }
+        return displayed
+    }
+
     var body: some View {
-        let checklist = items
+        let checklist = displayedItems
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField(DCText("할 일 추가"), text: $draft).focused($entering).onSubmit(add)
@@ -36,23 +50,32 @@ struct ShelfChecklist: View {
             resize(36 + CGFloat(max(1, min(5, count))) * 32)
         }
         .onAppear { entering = true }
+        .onDisappear { removed.removeAll() }
     }
 
     private func checklistRows(_ items: [Item]) -> some View {
         VStack(spacing: 8) {
             ForEach(items) { item in
                 HStack {
-                    Toggle(isOn: Binding(get: { item.done }, set: { flag in
-                        edit { rows in
-                            if let i = rows.firstIndex(where: { $0.id == item.id }) { rows[i].done = flag }
-                        }
-                    })) { Text(item.title).strikethrough(item.done).lineLimit(3) }
-                        .toggleStyle(.checkbox)
-                    Spacer()
-                    Button(role: .destructive) { edit { $0.removeAll { $0.id == item.id } } } label: {
-                        Image(systemName: "trash")
+                    if removed.contains(where: { $0.item.id == item.id }) {
+                        Text(item.title).strikethrough().foregroundStyle(.secondary).lineLimit(3)
+                            .accessibilityLabel(DCText("%@ 삭제됨", item.title))
+                        Text(DCText("삭제됨")).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize().accessibilityHidden(true)
+                        Spacer()
+                        Button(DCText("실행 취소")) { undoRemoval(item) }
+                            .buttonStyle(.borderless).accessibilityLabel(DCText("%@ 삭제 실행 취소", item.title))
+                    } else {
+                        Toggle(isOn: Binding(get: { item.done }, set: { flag in
+                            edit { rows in
+                                if let i = rows.firstIndex(where: { $0.id == item.id }) { rows[i].done = flag }
+                            }
+                        })) { Text(item.title).strikethrough(item.done).lineLimit(3) }
+                            .toggleStyle(.checkbox)
+                        Spacer()
+                        Button(role: .destructive) { remove(item) } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).accessibilityLabel(Text(DCText("%@ 삭제", item.title)))
                     }
-                    .buttonStyle(.borderless).accessibilityLabel(Text(DCText("%@ 삭제", item.title)))
                 }
             }
         }
@@ -66,10 +89,29 @@ struct ShelfChecklist: View {
         entering = true
     }
 
-    private func edit(_ change: (inout [Item]) -> Void) {
+    private func remove(_ item: Item) {
+        guard let current = items.first(where: { $0.id == item.id }),
+              let position = displayedItems.firstIndex(where: { $0.id == item.id }),
+              edit({ $0.removeAll { $0.id == item.id } }) else { return }
+        removed.append(RemovedItem(item: current, position: position))
+    }
+
+    private func undoRemoval(_ item: Item) {
+        let displayed = displayedItems
+        guard let position = displayed.firstIndex(where: { $0.id == item.id }) else { return }
+        let active = Set(items.map(\.id))
+        let insertion = displayed.prefix(position).count(where: { active.contains($0.id) })
+        guard !active.contains(item.id), edit({ $0.insert(item, at: insertion) }) else { return }
+        removed.removeAll { $0.item.id == item.id }
+    }
+
+    @discardableResult
+    private func edit(_ change: (inout [Item]) -> Void) -> Bool {
         var rows = items
         change(&rows)
-        if let data = try? JSONEncoder().encode(rows) { saved = data }
+        guard let data = try? JSONEncoder().encode(rows) else { return false }
+        saved = data
+        return true
     }
 }
 

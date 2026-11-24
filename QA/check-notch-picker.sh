@@ -56,8 +56,8 @@ panels = replace(panels, "let frame = screen.frame", "let frame = screen.frame.o
 panels = replace(panels, "visibleFrame = screen.visibleFrame", "visibleFrame = screen.visibleFrame.offsetBy(dx: NotchPickerChecks.fixtureScreenOffset, dy: 0)")
 panels = replace(panels, "center = (left.maxX + right.minX) / 2", "center = (left.maxX + right.minX) / 2 + NotchPickerChecks.fixtureScreenOffset")
 panels = replace(panels, "if let left = screen.auxiliaryTopLeftArea,", "if !NotchPickerChecks.fixtureNotchless, let left = screen.auxiliaryTopLeftArea,")
-panels = replace(panels, "let topBand = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)",
-                 "let topBand = max(NotchPickerChecks.fixtureNotchless ? 0 : screen.safeAreaInsets.top, NSStatusBar.system.thickness)")
+panels = replace(panels, "let safeTop = screen.safeAreaInsets.top",
+                 "let safeTop = NotchPickerChecks.fixtureNotchless ? 0 : screen.safeAreaInsets.top")
 (work / "NotchDropPanels.swift").write_text(panels)
 
 controller = (host / "NotchDropController.swift").read_text()
@@ -79,6 +79,10 @@ controller += r"""
 extension NotchDropController {
     func settleForCheck() { shelfView.setExpanded(true, animated: false) }
     func recheckForCheck() { systemPriority = ShelfSystemPriority(); sampleHover() }
+    func setHoverPollingForCheck(_ enabled: Bool) {
+        started = enabled
+        updateHoverSampling()
+    }
     func setIndicatorFallbackForCheck(_ visible: Bool) {
         if visible { handleTransientIndicator() }
         else { transientIndicatorUntil = 0 }
@@ -99,7 +103,7 @@ extension NotchDropController {
     var boardForCheck: NSPasteboard { dragPasteboard }
     var shelfWindowForCheck: NSWindow { shelfPanel }
     var inlineMotionInProgressForCheck: Bool { inlineMotion != nil }
-    var detailOpacityForCheck: CGFloat { inlineView.detail?.superview?.alphaValue ?? 0 }
+    var detailOpacityForCheck: CGFloat { inlineView.alphaValue * (inlineView.detail?.superview?.alphaValue ?? 0) }
     var normalShelfOpacityForCheck: CGFloat { shelfView.isHidden ? 0 : shelfView.contentOpacityForCheck }
     var normalSurfaceForCheck: CALayer { shelfView.layer! }
     var inlineSurfaceForCheck: CALayer { inlineView.layer! }

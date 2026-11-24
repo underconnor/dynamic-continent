@@ -355,25 +355,40 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func dashboardContent(for state: NotchShelfState) -> [NotchShelfWidget: NotchShelfWidgetContent] {
         let now = Date()
-        let day = now.formatted(.dateTime.locale(DCLanguage.current.locale).weekday().month(.abbreviated).day())
         var content: [NotchShelfWidget: NotchShelfWidgetContent] = [:]
         if state.widgets.contains(.agenda) {
-            var title = day
-            var subtitle = DCText("달력 보기")
-            if agenda.access(for: .calendar) == .connected {
+            let summary: NotchShelfWidgetContent.CalendarSummary
+            let locale = DCLanguage.current.locale
+            let calendar = Calendar.autoupdatingCurrent
+            switch agenda.access(for: .calendar) {
+            case .off: summary = .notConnected
+            case .needsPermission, .denied: summary = .needsPermission
+            case .restricted: summary = .restricted
+            case .connected:
                 switch agenda.calendarAgenda {
                 case .loaded(let snapshot) where snapshot.day.start <= now && now < snapshot.day.end:
-                    if let event = snapshot.today.first(where: { $0.end > now || $0.start >= now }) {
-                        title = event.displayTitle
-                        let time = event.isAllDay ? DCText("종일") :
-                            event.start.formatted(.dateTime.locale(DCLanguage.current.locale).hour().minute())
-                        subtitle = day + " · " + time
-                    } else { subtitle = DCText("오늘 남은 일정 없음") }
-                case .failed: subtitle = DCText("일정을 불러올 수 없음")
-                default: break
+                    let remaining = snapshot.today.lazy.filter { $0.end > now || $0.start >= now }
+                    if let event = remaining.first(where: { !$0.isAllDay }) ?? remaining.first {
+                        let title = event.displayTitle.split(whereSeparator: \.isNewline).joined(separator: " ")
+                            .trimmingCharacters(in: .whitespaces)
+                        let timing: String
+                        if event.isAllDay {
+                            timing = DCText("종일")
+                        } else if event.start < now {
+                            timing = DCText("진행 중")
+                        } else {
+                            let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+                            timing = event.start.formatted(style.hour().minute())
+                        }
+                        summary = .event(title: title.isEmpty ? DCText("제목 없는 일정") : title, timing: timing)
+                    } else {
+                        summary = snapshot.today.isEmpty ? .noEvents : .finished
+                    }
+                case .failed: summary = .failed
+                default: summary = .checking
                 }
             }
-            content[.agenda] = .init(title: title, subtitle: subtitle)
+            content[.agenda] = .calendar(now: now, summary: summary, locale: locale, calendar: calendar)
         }
         if state.widgets.contains(.reminders) {
             var title = DCText("미리 알림 보기")

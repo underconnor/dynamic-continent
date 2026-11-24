@@ -39,8 +39,17 @@ private enum NotchLayoutChecks {
         let lowerOutsidePoint = NSPoint(x: lane.maxX + 12, y: lowerPoint.y)
         precondition(island.midX == geometry.dropFrame.midX && lane.midX == island.midX)
         let sideInset = min(8, floor(geometry.topGuideWidth / 8))
-        precondition(island.width == geometry.topGuideWidth - 2 * sideInset && lane.size == NSSize(width: 94, height: 12))
-        let oldCameraEdge = NSPoint(x: island.maxX + 2, y: islandPoint.y)
+        let hasNotch = geometry.allowsIslandClick(at: islandPoint)
+        precondition(island.width == geometry.topGuideWidth - (hasNotch ? 0 : 2 * sideInset) &&
+                     lane.size == NSSize(width: 94, height: 12))
+        if hasNotch {
+            for point in [NSPoint(x: island.minX, y: island.maxY), NSPoint(x: island.maxX - 0.25, y: island.minY + 0.25)] {
+                precondition(geometry.allowsHover(at: point, placement: .notch) && geometry.allowsIslandClick(at: point))
+            }
+            precondition(!geometry.allowsHover(at: NSPoint(x: island.midX, y: island.minY), placement: .notch))
+        }
+        let oldCameraEdge = hasNotch ? NSPoint(x: island.midX, y: island.minY - 1)
+            : NSPoint(x: island.maxX + 2, y: islandPoint.y)
         let oldLaneEdge = NSPoint(x: lane.maxX + 3, y: lane.midY)
         let oldLaneBottom = NSPoint(x: lane.midX, y: lane.minY - 2)
         for point in [oldCameraEdge, oldLaneEdge, oldLaneBottom] {
@@ -107,7 +116,7 @@ private enum NotchLayoutChecks {
         let x = (upperMiddle.x - anchorX) * transform.m11 + transform.m41 + anchorX
         let y = (upperMiddle.y - anchorY) * transform.m22 + transform.m42 + anchorY
         precondition(abs(x - upperMiddle.x) < 0.01 && abs(y - upperMiddle.y) < 0.01)
-        print("Default hover accepts central island and below-menu lane; ordinary menu bar and manual placement remain inert.")
+        print("Default hover uses the physical notch or notchless fallback. Optional below-menu hover remains separate.")
         print("island=\(island) below_menu=\(lane) inside=\(islandPoint) below=\(lowerPoint) outside_menu=\(menuPoint)")
         print("Passed top-center anchor, detached capsule, stable camera and capsule hits, clear gap, and rounded corners.")
     }

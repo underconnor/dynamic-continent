@@ -32,13 +32,47 @@ enum NotchShelfWidget: String, CaseIterable, Identifiable {
 }
 
 struct NotchShelfWidgetContent: Equatable {
+    struct CalendarDate: Equatable {
+        let weekday: String
+        let day: String
+        let fullDate: String
+    }
+
+    enum CalendarSummary {
+        case notConnected, needsPermission, restricted, checking, failed, noEvents, finished
+        case event(title: String, timing: String)
+    }
+
     let title: String
     var subtitle: String? = nil
+    var calendarDate: CalendarDate? = nil
+
+    static func calendar(now: Date, summary: CalendarSummary, locale: Locale = DCLanguage.current.locale,
+                         calendar: Calendar = .autoupdatingCurrent) -> Self {
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let weekday = now.formatted(style.weekday(locale.language.languageCode?.identifier == "ko" ? .wide : .abbreviated))
+        let date = CalendarDate(
+            weekday: weekday.uppercased(with: locale),
+            day: calendar.component(.day, from: now).formatted(.number.grouping(.never).locale(locale)),
+            fullDate: now.formatted(style.weekday(.wide).month(.wide).day())
+        )
+        let title: String
+        switch summary {
+        case .notConnected: title = DCText("캘린더 미연결")
+        case .needsPermission: title = DCText("캘린더 접근 필요")
+        case .restricted: title = DCText("캘린더 접근 제한")
+        case .checking: title = DCText("일정 확인 중…")
+        case .failed: title = DCText("일정을 불러올 수 없음")
+        case .noEvents: title = DCText("오늘 일정 없음")
+        case .finished: title = DCText("오늘 남은 일정 없음")
+        case .event(let event, let timing): return .init(title: event, subtitle: timing, calendarDate: date)
+        }
+        return .init(title: title, calendarDate: date)
+    }
 }
 
 @MainActor
 final class NotchShelfDashboard: NSView {
-    static let widgetPasteboardType = NSPasteboard.PasteboardType("kr.flyjung.DynamicContinent.shelf-widget")
     private static let gridGap: CGFloat = 8
     private static let toolbarHeight: CGFloat = 24
     private let tiles = Dictionary(uniqueKeysWithValues: NotchShelfWidget.allCases.map { ($0, ShelfWidgetTile(widget: $0)) })
@@ -49,7 +83,7 @@ final class NotchShelfDashboard: NSView {
     private var state = NotchShelfState()
     private var editing = false
     private var menuTracking = false
-    fileprivate var dragTracking = false
+    private var dragTracking = false
     private var highlightedWidget: NotchShelfWidget? {
         didSet {
             if let oldValue { tiles[oldValue]?.dropTarget = false }
@@ -78,7 +112,12 @@ final class NotchShelfDashboard: NSView {
             setEditing(!editing)
         }
         for tile in tiles.values {
-            tile.attach(to: self) { [weak self] in self?.dragTracking = $0 }
+            let widget = tile.widget
+            tile.onReorder = { [weak self] point, finished in self?.reorder(widget, at: point, finished: finished) }
+            tile.onDragTracking = { [weak self] tracking in
+                self?.dragTracking = tracking
+                if !tracking { self?.highlightedWidget = nil }
+            }
             tile.handler = { [weak self, weak tile] in
                 guard let self, let tile else { return }
                 if editing { showWidgetMenu(tile) } else { onOpen?(tile.widget) }
@@ -86,7 +125,6 @@ final class NotchShelfDashboard: NSView {
             addSubview(tile)
         }
         [empty, dragHint, add, edit].forEach { addSubview($0) }
-        registerForDraggedTypes([Self.widgetPasteboardType])
     }
 
     @available(*, unavailable)
@@ -155,7 +193,7 @@ final class NotchShelfDashboard: NSView {
     private func placeholder(for widget: NotchShelfWidget) -> NotchShelfWidgetContent {
         switch widget {
         case .agenda:
-            .init(title: Date.now.formatted(.dateTime.weekday(.abbreviated).month().day().locale(DCLanguage.current.locale)))
+            .calendar(now: .now, summary: .checking)
         case .tray:
             .init(title: localizedNotchFileCount(max(0, state.trayCount)))
         case .quickNote:
@@ -261,48 +299,38 @@ final class NotchShelfDashboard: NSView {
         onChange?(order)
     }
 
-    private func dragPair(_ info: any NSDraggingInfo) -> (source: NotchShelfWidget, target: NotchShelfWidget)? {
-        guard editing, let raw = ShelfBoardDragHandle.identifier(from: info, in: self, type: Self.widgetPasteboardType),
-              let source = NotchShelfWidget(rawValue: raw) else { return nil }
-        let point = convert(info.draggingLocation, from: nil)
-        guard let target = state.visibleWidgets.first(where: { tiles[$0]?.frame.contains(point) == true }),
-              target != source else { return nil }
-        return (source, target)
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
-
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        highlightedWidget = dragPair(sender)?.target
-        return highlightedWidget == nil ? [] : .move
-    }
-
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) { highlightedWidget = nil }
-
-    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { dragPair(sender) != nil }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        defer { highlightedWidget = nil }
-        guard let pair = dragPair(sender) else { return false }
-        move(pair.source, to: pair.target)
-        return true
+    private func reorder(_ source: NotchShelfWidget, at point: NSPoint, finished: Bool) {
+        let location = convert(point, from: nil)
+        let halfGap = Self.gridGap / 2
+        let visible = state.visibleWidgets
+        guard editing, visible.contains(source), bounds.contains(location) else { highlightedWidget = nil; return }
+        let target = visible.first {
+            tiles[$0]?.frame.insetBy(dx: -halfGap, dy: -halfGap).contains(location) == true
+        }
+        if finished {
+            if let target { move(source, to: target) }
+        } else {
+            highlightedWidget = target == source ? nil : target
+        }
     }
 }
 
 @MainActor
-private final class ShelfWidgetTile: ShelfControl {
+private final class ShelfWidgetTile: ShelfBoardTile {
     let widget: NotchShelfWidget
     private let symbol = NSImageView()
     private let caption: NSTextField
     private let value: NSTextField
     private let subtitle = NSTextField(labelWithString: "")
-    private let drag: ShelfBoardDragHandle
+    private let calendarDay: NSTextField?
+    private let calendarDivider: NSView?
     private let editMark = NSImageView()
     private var widgetAccent = NSColor.controlAccentColor
+    private var calendarInk = NSColor.systemRed
     var editing = false {
         didSet {
             setAccessibilityRole(editing ? .menuButton : .button)
-            drag.isHidden = !editing
+            allowsReordering = editing
             editMark.isHidden = !editing
             value.textColor = editing ? .secondaryLabelColor : .labelColor
             updateBorder()
@@ -313,9 +341,11 @@ private final class ShelfWidgetTile: ShelfControl {
 
     init(widget: NotchShelfWidget) {
         self.widget = widget
-        drag = ShelfBoardDragHandle(identifier: widget.rawValue, type: NotchShelfDashboard.widgetPasteboardType)
         caption = NSTextField(labelWithString: widget.title)
-        value = widget == .quickNote ? NSTextField(wrappingLabelWithString: "") : NSTextField(labelWithString: "")
+        value = widget == .quickNote || widget == .agenda
+            ? NSTextField(wrappingLabelWithString: "") : NSTextField(labelWithString: "")
+        calendarDay = widget == .agenda ? NSTextField(labelWithString: "") : nil
+        calendarDivider = widget == .agenda ? NSView() : nil
         super.init(label: DCText("%@ 위젯", widget.title), style: .hero)
         symbol.image = NSImage(systemSymbolName: widget.symbol, accessibilityDescription: nil)
         symbol.symbolConfiguration = .init(pointSize: 12, weight: .medium)
@@ -326,34 +356,45 @@ private final class ShelfWidgetTile: ShelfControl {
         editMark.imageScaling = .scaleProportionallyDown
         editMark.isHidden = true
         configureLabel(caption, size: 11, weight: .medium, color: .secondaryLabelColor)
-        configureLabel(value, size: widget == .quickNote ? 13 : 14, weight: .semibold)
+        configureLabel(value, size: widget == .quickNote || widget == .agenda ? 13 : 14, weight: .semibold)
         configureLabel(subtitle, size: 11, color: .secondaryLabelColor)
-        for child in [symbol, caption, value, subtitle, editMark, drag] {
+        for child in [symbol, caption, value, subtitle, editMark] {
             child.setAccessibilityElement(false)
             addSubview(child)
         }
-        drag.tile = self
-        drag.isHidden = true
+        if let calendarDay, let calendarDivider {
+            configureLabel(calendarDay, size: 28, weight: .semibold)
+            calendarDay.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
+            calendarDivider.wantsLayer = true
+            for child in [calendarDay, calendarDivider] {
+                child.setAccessibilityElement(false)
+                addSubview(child)
+            }
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func attach(to board: NSView, onTracking: @escaping (Bool) -> Void) {
-        drag.board = board
-        drag.onTracking = onTracking
-    }
-
     func setContent(_ content: NotchShelfWidgetContent) {
+        let date = widget == .agenda ? content.calendarDate : nil
+        symbol.isHidden = date != nil
+        caption.stringValue = date?.weekday ?? widget.title
+        caption.textColor = date == nil ? .secondaryLabelColor : calendarInk
+        calendarDay?.stringValue = date?.day ?? ""
+        calendarDay?.isHidden = date == nil
+        calendarDivider?.isHidden = date == nil
         value.stringValue = content.title
         subtitle.stringValue = content.subtitle ?? ""
         subtitle.isHidden = content.subtitle?.isEmpty != false
-        let multilineNote = widget == .quickNote && subtitle.isHidden
-        value.maximumNumberOfLines = multilineNote ? 2 : 1
-        value.cell?.wraps = multilineNote
-        value.cell?.usesSingleLineMode = !multilineNote
-        value.lineBreakMode = multilineNote ? .byWordWrapping : .byTruncatingTail
-        let text = [content.title, content.subtitle ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let multiline = date != nil || (widget == .quickNote && subtitle.isHidden)
+        value.maximumNumberOfLines = multiline ? 2 : 1
+        value.cell?.wraps = multiline
+        value.cell?.usesSingleLineMode = !multiline
+        value.lineBreakMode = multiline ? .byWordWrapping : .byTruncatingTail
+        value.cell?.truncatesLastVisibleLine = date != nil
+        let text = [date?.fullDate, content.title, content.subtitle].compactMap { $0 }
+            .filter { !$0.isEmpty }.joined(separator: " · ")
         setAccessibilityValue(text)
         toolTip = widget.title + " · " + text
         needsLayout = true
@@ -363,16 +404,23 @@ private final class ShelfWidgetTile: ShelfControl {
         widgetAccent = accent
         applyPalette(accent: accent, dark: dark)
         symbol.contentTintColor = accent
+        if widget == .agenda {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                let red = NSColor.systemRed
+                calendarInk = red.blended(withFraction: dark ? 0.10 : 0.26, of: dark ? .white : .black) ?? red
+                if calendarDay?.isHidden == false { caption.textColor = calendarInk }
+                calendarDivider?.layer?.backgroundColor = NSColor.separatorColor.cgColor
+            }
+        }
         updateBorder()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard super.hitTest(point) != nil else { return nil }
-        return editing ? drag : self
     }
 
     override func layout() {
         super.layout()
+        if let calendarDay, let calendarDivider, !calendarDay.isHidden {
+            layoutCalendar(day: calendarDay, divider: calendarDivider)
+            return
+        }
         let multilineNote = widget == .quickNote && subtitle.isHidden
         let top: CGFloat = 8
         place(symbol, x: 11, top: top, width: 14, height: 14)
@@ -380,7 +428,22 @@ private final class ShelfWidgetTile: ShelfControl {
         place(editMark, x: bounds.width - 25, top: top, width: 14, height: 14)
         place(value, x: 10, top: top + 18, width: bounds.width - 20, height: multilineNote ? 35 : 19)
         place(subtitle, x: 10, top: top + 37, width: bounds.width - 20, height: 15)
-        drag.frame = bounds
+    }
+
+    private func layoutCalendar(day: NSTextField, divider: NSView) {
+        let dateWidth: CGFloat = 54
+        let detailsX = dateWidth + 9
+        let detailsWidth = bounds.width - detailsX - (editing ? 29 : 10)
+        place(caption, x: 11, top: 8, width: dateWidth - 16, height: 14)
+        place(day, x: 9, top: 20, width: dateWidth - 12, height: 35)
+        place(divider, x: dateWidth, top: 10, width: 1, height: bounds.height - 20)
+        place(editMark, x: bounds.width - 25, top: 8, width: 14, height: 14)
+        if subtitle.isHidden {
+            place(value, x: detailsX, top: (bounds.height - 32) / 2, width: detailsWidth, height: 32)
+        } else {
+            place(subtitle, x: detailsX, top: 9, width: detailsWidth, height: 14)
+            place(value, x: detailsX, top: 24, width: detailsWidth, height: bounds.height - 29)
+        }
     }
 
     private func updateBorder() {
@@ -393,66 +456,78 @@ private final class ShelfWidgetTile: ShelfControl {
 }
 
 @MainActor
-final class ShelfBoardDragHandle: NSView, NSDraggingSource {
-    weak var tile: ShelfControl?
-    weak var board: NSView?
-    var onTracking: ((Bool) -> Void)?
-    private let dragIdentifier: String
-    private let type: NSPasteboard.PasteboardType
-    private var start: NSPoint?
+class ShelfBoardTile: ShelfControl {
+    var onReorder: ((_ windowPoint: NSPoint, _ finished: Bool) -> Void)?
+    var onDragTracking: ((Bool) -> Void)?
+    var allowsReordering = false {
+        didSet {
+            guard oldValue != allowsReordering else { return }
+            if !allowsReordering { cancelDrag() }
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+    private var press: NSPoint?
+    private var dragging = false
 
-    init(identifier: String, type: NSPasteboard.PasteboardType) {
-        dragIdentifier = identifier
-        self.type = type
-        super.init(frame: .zero)
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if allowsReordering { addCursorRect(bounds, cursor: .openHand) }
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    static func identifier(from info: any NSDraggingInfo, in board: NSView, type: NSPasteboard.PasteboardType) -> String? {
-        guard let source = info.draggingSource as? Self, source.board === board, source.type == type,
-              info.draggingPasteboard.string(forType: type) == source.dragIdentifier else { return nil }
-        return source.dragIdentifier
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { cancelDrag() }
+        super.viewWillMove(toWindow: newWindow)
     }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        start = event.locationInWindow
-        if let tile { window?.makeFirstResponder(tile) }
+        guard allowsReordering else { super.mouseDown(with: event); return }
+        cancelDrag()
+        press = event.locationInWindow
+        window?.makeFirstResponder(self)
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { start = nil }
-        guard start != nil, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        tile?.performClick(nil)
+        guard allowsReordering else { super.mouseUp(with: event); return }
+        guard press != nil else { return }
+        let point = event.locationInWindow
+        let shouldReorder = dragging
+        cancelDrag()
+        if shouldReorder {
+            onReorder?(point, true)
+        } else if bounds.contains(convert(point, from: nil)) {
+            performClick(nil)
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start, let tile, board != nil else { return }
+        guard allowsReordering else { super.mouseDragged(with: event); return }
+        guard let press else { return }
         let point = event.locationInWindow
-        guard hypot(point.x - start.x, point.y - start.y) >= 4,
-              let bitmap = tile.bitmapImageRepForCachingDisplay(in: tile.bounds) else { return }
-        self.start = nil
-        tile.cacheDisplay(in: tile.bounds, to: bitmap)
-        let image = NSImage(size: tile.bounds.size)
-        image.addRepresentation(bitmap)
-        let pasteboard = NSPasteboardItem()
-        pasteboard.setString(dragIdentifier, forType: type)
-        let item = NSDraggingItem(pasteboardWriter: pasteboard)
-        item.setDraggingFrame(bounds, contents: image)
-        onTracking?(true)
-        let session = beginDraggingSession(with: [item], event: event, source: self)
-        session.animatesToStartingPositionsOnCancelOrFail = true
+        let dx = point.x - press.x
+        let dy = point.y - press.y
+        if !dragging {
+            guard hypot(dx, dy) >= 4 else { return }
+            dragging = true
+            onDragTracking?(true)
+        }
+        moveAppearance(x: dx, y: dy, opacity: 0.66, z: 1)
+        onReorder?(point, false)
     }
 
-    func draggingSession(_ session: NSDraggingSession,
-                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : []
+    private func cancelDrag() {
+        press = nil
+        guard dragging else { return }
+        dragging = false
+        moveAppearance(x: 0, y: 0, opacity: 1, z: 0)
+        onDragTracking?(false)
     }
 
-    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        onTracking?(false)
+    private func moveAppearance(x: CGFloat, y: CGFloat, opacity: Float, z: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.setAffineTransform(CGAffineTransform(translationX: x, y: y))
+        layer?.opacity = opacity
+        layer?.zPosition = z
+        CATransaction.commit()
     }
 }
