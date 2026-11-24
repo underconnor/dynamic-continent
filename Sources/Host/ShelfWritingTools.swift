@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct ShelfChecklist: View {
+    var resize: (CGFloat) -> Void = { _ in }
     private struct Item: Codable, Identifiable {
         let id: UUID
         let title: String
@@ -16,8 +17,7 @@ struct ShelfChecklist: View {
 
     var body: some View {
         let checklist = items
-        VStack(alignment: .leading, spacing: 12) {
-            Label(DCText("체크리스트"), systemImage: "checklist").font(.headline)
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField(DCText("할 일 추가"), text: $draft).focused($entering).onSubmit(add)
                 Button(action: add) { Image(systemName: "plus") }
@@ -28,10 +28,13 @@ struct ShelfChecklist: View {
             } else if checklist.count <= 3 {
                 checklistRows(checklist)
             } else {
-                ScrollView { checklistRows(checklist) }.frame(height: 176)
+                ScrollView { checklistRows(checklist) }
             }
         }
-        .padding(16).frame(width: 330, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: checklist.count, initial: true) { _, count in
+            resize(36 + CGFloat(max(1, min(5, count))) * 32)
+        }
         .onAppear { entering = true }
     }
 
@@ -72,7 +75,6 @@ struct ShelfChecklist: View {
 
 struct ShelfPrompter: View {
     var readingChanged: (Bool) -> Void = { _ in }
-    var close: () -> Void = {}
     @AppStorage("shelfPrompterScript") private var script = ""
     @AppStorage("shelfPrompterSpeed") private var speed = 32.0
     @State private var reading = false
@@ -82,24 +84,9 @@ struct ShelfPrompter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(DCText("프롬프터"), systemImage: "text.line.first.and.arrowtriangle.forward").font(.headline)
-                Spacer()
-                if reading {
-                    Button(DCText("대본 편집")) {
-                        playing = false
-                        reading = false
-                        readingChanged(false)
-                        editing = true
-                    }
-                }
-                Button(action: close) { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel(DCText("프롬프터 닫기")).keyboardShortcut(.cancelAction)
-            }
             if reading {
                 ScrollingScript(text: script, speed: speed, playing: playing, restart: restart) { playing = false }
-                    .frame(height: 164)
+                    .frame(maxHeight: .infinity)
                 HStack {
                     Button {
                         playing.toggle()
@@ -110,10 +97,20 @@ struct ShelfPrompter: View {
                     Slider(value: $speed, in: 12...84, step: 2) { Text(DCText("스크롤 속도")) }
                         .accessibilityLabel(DCText("스크롤 속도"))
                     Text("\(Int(speed)) pt/s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Button(DCText("대본 편집")) {
+                        playing = false
+                        reading = false
+                        readingChanged(false)
+                        editing = true
+                    }
                 }
             } else {
                 TextEditor(text: $script).font(.body).focused($editing)
-                    .accessibilityLabel(DCText("프롬프터 대본")).frame(height: 140)
+                    .accessibilityLabel(DCText("프롬프터 대본"))
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .background(.primary.opacity(0.055), in: .rect(cornerRadius: 8, style: .continuous))
+                    .frame(maxHeight: .infinity)
                 HStack {
                     Spacer()
                     Button(DCText("읽기 시작")) {
@@ -125,7 +122,7 @@ struct ShelfPrompter: View {
                 }
             }
         }
-        .padding(16).frame(width: 354)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { editing = script.isEmpty }
         .onDisappear { playing = false }
     }

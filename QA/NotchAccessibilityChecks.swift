@@ -7,6 +7,13 @@ import QuartzCore
 @MainActor
 private enum NotchAccessibilityChecks {
     static var inspectMenu: ((NSMenu) -> Void)?
+    private static let completeToolList = Array(NotchShelfTool.allCases.reversed())
+    private static let sampleColor = "#3A74D8"
+
+    private enum NativeAXScenario: String {
+        case tools, dashboard, allTools
+        var page: NotchShelfPage { self == .dashboard ? .dashboard : .tools }
+    }
 
     static func main() {
         guard Bundle.main.bundleIdentifier == "kr.flyjung.DynamicContinent.QA.NotchAccessibility" else {
@@ -14,13 +21,13 @@ private enum NotchAccessibilityChecks {
         }
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.first == "--ax-fixture", arguments.count == 2,
-           let pane = NotchShelfPage(rawValue: arguments[1]) {
-            runNativeAXFixture(pane)
+           let scenario = NativeAXScenario(rawValue: arguments[1]) {
+            runNativeAXFixture(scenario)
             return
         }
         if arguments.first == "--ax-tree", arguments.count == 3,
-           let pane = NotchShelfPage(rawValue: arguments[1]), let pid = pid_t(arguments[2]) {
-            checkNativeAXTree(pid, pane: pane)
+           let scenario = NativeAXScenario(rawValue: arguments[1]), let pid = pid_t(arguments[2]) {
+            checkNativeAXTree(pid, scenario: scenario)
             return
         }
         guard arguments.count == 1 else { fatalError("Expected an evidence directory.") }
@@ -40,9 +47,9 @@ private enum NotchAccessibilityChecks {
         app.run()
     }
 
-    private static func runNativeAXFixture(_ pane: NotchShelfPage) {
-        UserDefaults.standard.setVolatileDomain([DCLanguage.defaultsKey: DCLanguage.english.rawValue],
-                                                forName: UserDefaults.argumentDomain)
+    private static func runNativeAXFixture(_ scenario: NativeAXScenario) {
+        useEnglishForNativeAX()
+        let pane = scenario.page
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let frame = NSRect(x: 0, y: 0, width: 430, height: NotchShelfView.panelSize.height + 24)
@@ -52,16 +59,25 @@ private enum NotchAccessibilityChecks {
         window.setFrame(frame.offsetBy(dx: right + 1024, dy: 0), display: false)
         weak var shelfTarget: NotchShelfView?
         var pinned = false
-        let shelf = NotchShelfView(onAction: { _ in }, onPage: { _ in }, onTogglePin: {
+        var state = NotchShelfState(showsCodexUsage: true)
+        state.tools = [.calendar, .checklist, .quickNote]
+        if scenario == .allTools {
+            state.tools = completeToolList
+            state.showsPackingList = true
+            state.lastSampledColor = sampleColor
+        }
+        state.widgetContent[.agenda] = .init(title: "Tue, Nov 24", subtitle: "Sample event")
+        let shelf = NotchShelfView(onAction: { action in
+            guard case let .setTools(tools) = action else { return }
+            state.tools = tools
+            shelfTarget?.update(state: state, page: pane, feedback: nil, animated: false)
+        }, onPage: { _ in }, onTogglePin: {
             pinned.toggle()
             shelfTarget?.setPinned(pinned)
         })
         shelfTarget = shelf
         canvas.addSubview(shelf)
         shelf.frame = NSRect(x: 25, y: 12, width: NotchShelfView.panelSize.width, height: NotchShelfView.panelSize.height)
-        var state = NotchShelfState(showsCodexUsage: true)
-        state.favorites = [.calendar, .checklist, .quickNote]
-        state.widgetContent[.agenda] = .init(title: "Tue, Nov 24", subtitle: "Sample event")
         shelf.update(state: state, page: pane, feedback: nil, animated: false)
         shelf.setExpanded(true, animated: false)
         canvas.layoutSubtreeIfNeeded()
@@ -71,22 +87,21 @@ private enum NotchAccessibilityChecks {
         withExtendedLifetime(window) { app.run() }
     }
 
-    private static func checkNativeAXTree(_ pid: pid_t, pane: NotchShelfPage) {
+    private static func checkNativeAXTree(_ pid: pid_t, scenario: NativeAXScenario) {
         guard AXIsProcessTrusted() else {
             print("SKIP external AX traversal requires macOS Accessibility permission for the QA runner")
             exit(77)
         }
-        guard let window = waitForNativeAXWindow(pid) else {
+        guard let nodes = waitForNativeAXTree(pid) else {
             preconditionFailure("Could not read the isolated fixture's offscreen AppKit window")
         }
-        let nodes = axDescendants(window)
         let tabNames = ["Home", "Files", "AI Usage", "Tools"]
         for name in tabNames {
             let matches = nodes.filter { axLabels($0).contains(name) }
             precondition(matches.count == 1 && axValue(matches[0], kAXRoleAttribute) as? String == kAXRadioButtonRole,
-                         "Unexpected number or kind of AX nodes for the tab \(name): \(matches.count)")
+                         "Unexpected AX nodes for \(name): \(matches.count), labels: \(nodes.flatMap { axLabels($0) }.sorted())")
             precondition(axValue(matches[0], kAXPositionAttribute) != nil && axValue(matches[0], kAXSizeAttribute) != nil)
-            let selected = pane == .dashboard ? "Home" : "Tools"
+            let selected = scenario == .dashboard ? "Home" : "Tools"
             precondition((axValue(matches[0], kAXValueAttribute) as? NSNumber)?.intValue == (name == selected ? 1 : 0))
         }
         let pins = nodes.filter { axLabels($0).contains("Keep Shelf Open") }
@@ -98,7 +113,7 @@ private enum NotchAccessibilityChecks {
             precondition((axValue(pin, kAXValueAttribute) as? NSNumber)?.intValue == value)
         }
         print("PASS cross-process AX can toggle the labeled shelf pin on and off")
-        if pane == .dashboard {
+        if scenario == .dashboard {
             for title in ["Calendar Widget", "Tray Widget", "Quick Note Widget", "Reminders Widget", "Edit Widgets"] {
                 let items = nodes.filter { axLabels($0).contains(title) }
                 precondition(items.count == 1 && axValue(items[0], kAXRoleAttribute) as? String == kAXButtonRole)
@@ -109,27 +124,70 @@ private enum NotchAccessibilityChecks {
             print("PASS cross-process AppKit AX exposes Home and each dashboard widget once with its real content")
             return
         }
-        for title in ["Open Prompter", "Open Reminders", "Open Clock", "Open Unit Converter"] {
-            let items = nodes.filter { axLabels($0).contains(title) }
-            precondition(items.count == 1 && axValue(items[0], kAXRoleAttribute) as? String == kAXButtonRole)
+        if scenario == .allTools {
+            useEnglishForNativeAX()
+            let expected = completeToolList.map(toolActionLabel) + ["Edit Tools"]
+            let expectedLabels = Set(expected)
+            let controls = nodes.filter { !axLabels($0).isDisjoint(with: expectedLabels) }
+            precondition(controls.count == expected.count)
+            for (control, label) in zip(controls, expected) {
+                precondition(axLabels(control).contains(label) && axValue(control, kAXRoleAttribute) as? String == kAXButtonRole)
+                precondition(axValue(control, kAXPositionAttribute) != nil && axValue(control, kAXSizeAttribute) != nil)
+            }
+            print("PASS cross-process AX exposes all \(completeToolList.count) controls once in saved order")
+            return
         }
-        let favorites = ["Open Calendar", "Open Checklist", "Open Quick Note"]
-        let favoriteNodes = nodes.filter { !axLabels($0).isDisjoint(with: favorites) }
-        precondition(favoriteNodes.count == favorites.count)
-        for (node, label) in zip(favoriteNodes, favorites) {
+        for title in ["Open Prompter", "Open Reminders", "Open Clock", "Open Unit Converter", "Remove Checklist"] {
+            precondition(!nodes.contains { axLabels($0).contains(title) })
+        }
+        let configured = ["Open Calendar", "Open Checklist", "Open Quick Note", "Edit Tools"]
+        let controls = nodes.filter { !axLabels($0).isDisjoint(with: configured) }
+        precondition(controls.count == configured.count)
+        for (node, label) in zip(controls, configured) {
             precondition(axLabels(node).contains(label) && axValue(node, kAXRoleAttribute) as? String == kAXButtonRole)
         }
-        print("PASS cross-process AppKit AX exposes each shelf tab and tool tile once, with pinned tiles first")
+        print("PASS cross-process AX exposes only configured tools and the edit action in board order")
+        precondition(AXUIElementPerformAction(controls.last!, kAXPressAction as CFString) == .success)
+        let editTitle = "Finish Editing Tools"
+        guard let editing = waitForNativeAXTree(pid, containing: editTitle) else {
+            preconditionFailure("VoiceOver could not enter Tools editing")
+        }
+        for title in ["Edit Calendar", "Edit Checklist", "Edit Quick Note", "Add Tool"] {
+            let menus = editing.filter { axLabels($0).contains(title) }
+            precondition(menus.count == 1 && axValue(menus[0], kAXRoleAttribute) as? String == kAXMenuButtonRole)
+        }
+        let remove = editing.filter { axLabels($0).contains("Remove Checklist") }
+        precondition(remove.count == 1 && axValue(remove[0], kAXRoleAttribute) as? String == kAXButtonRole)
+        precondition(AXUIElementPerformAction(remove[0], kAXPressAction as CFString) == .success)
+        guard let afterRemoval = waitForNativeAXTree(pid, containing: editTitle, excluding: "Edit Checklist") else {
+            preconditionFailure("VoiceOver could not remove the selected tool")
+        }
+        precondition(afterRemoval.contains { axLabels($0).contains("Edit Calendar") })
+        precondition(afterRemoval.contains { axLabels($0).contains("Edit Quick Note") })
+        precondition(!afterRemoval.contains { axLabels($0).contains("Remove Checklist") })
+        print("PASS cross-process AX enters Tools editing, finds each menu and directly removes only the selected tool")
     }
 
-    private static func waitForNativeAXWindow(_ pid: pid_t) -> AXUIElement? {
+    private static func useEnglishForNativeAX() {
+        UserDefaults.standard.setVolatileDomain([DCLanguage.defaultsKey: DCLanguage.english.rawValue],
+                                                forName: UserDefaults.argumentDomain)
+    }
+
+    private static func toolActionLabel(_ tool: NotchShelfTool) -> String {
+        tool == .copyLastColor ? DCText("최근 색상 %@ 복사", sampleColor) : DCText("%@ 열기", tool.title)
+    }
+
+    private static func waitForNativeAXTree(_ pid: pid_t, containing label: String = "Home",
+                                            excluding excluded: String? = nil) -> [AXUIElement]? {
         let app = AXUIElementCreateApplication(pid)
         for _ in 0..<40 {
             if let fixture = NSRunningApplication(processIdentifier: pid),
                fixture.bundleIdentifier == Bundle.main.bundleIdentifier,
                fixture.bundleURL?.resolvingSymlinksInPath() == Bundle.main.bundleURL.resolvingSymlinksInPath(),
                let windows = axValue(app, kAXWindowsAttribute) as? [AXUIElement], windows.count == 1 {
-                return windows[0]
+                let nodes = axDescendants(windows[0])
+                let labels = Set(nodes.flatMap { axLabels($0) })
+                if labels.contains(label), excluded.map({ !labels.contains($0) }) ?? true { return nodes }
             }
             Thread.sleep(forTimeInterval: 0.05)
         }
@@ -198,7 +256,6 @@ private enum NotchAccessibilityChecks {
         let dropOutline = outline(in: dropLayer)
         let fullShelf = shape(in: shelfLayer)
         let fullDrop = shape(in: dropLayer)
-        let shelfAnchor = shelf.popoverAnchor
         precondition(fullShelf.size == shelf.bodySize && fullDrop.size == NSSize(width: 312, height: 90))
         precondition(shelfOutline.strokeColor?.alpha == 0.12 && dropOutline.strokeColor == nil)
 
@@ -216,7 +273,7 @@ private enum NotchAccessibilityChecks {
         shelf.updateAccessibilityAppearance()
         drop.updateAccessibilityAppearance()
         checkFade(on: shelfLayer, key: "reducedMotion", from: 1, to: 0)
-        precondition(shape(in: shelfLayer) == fullShelf && shelf.popoverAnchor == shelfAnchor)
+        precondition(shape(in: shelfLayer) == fullShelf)
         precondition(dropLayer.animation(forKey: "notchSize") == nil && CATransform3DIsIdentity(dropLayer.transform))
         drop.setGuideVisible(false)
         checkFade(on: dropLayer, key: "notchOpacity", from: 1, to: 0)
@@ -225,13 +282,13 @@ private enum NotchAccessibilityChecks {
         precondition(drop.hitTest(NSPoint(x: drop.frame.midX, y: drop.frame.minY + 94)) == nil)
         precondition(drop.hitTest(NSPoint(x: drop.frame.midX, y: drop.frame.minY + 112)) === drop)
         precondition(window.firstResponder === focused)
-        print("PASS injecting Reduce Motion mid-transition removes transform animations, retains both full silhouettes, the shelf popover anchor and both drop targets")
+        print("PASS injecting Reduce Motion mid-transition removes transform animations and retains both full silhouettes and both drop targets")
 
         try await wait { finished }
         precondition(shape(in: shelfLayer).isEmpty)
         shelf.setExpanded(true, animated: true)
         checkFade(on: shelfLayer, key: "reducedMotion", from: 0, to: 1)
-        precondition(shape(in: shelfLayer) == fullShelf && shelf.popoverAnchor == shelfAnchor)
+        precondition(shape(in: shelfLayer) == fullShelf)
         try await wait { shelfLayer.animation(forKey: "reducedMotion") == nil }
 
         contrast.set(true)
@@ -241,7 +298,7 @@ private enum NotchAccessibilityChecks {
         drop.setGuideVisible(true)
         checkFade(on: dropLayer, key: "notchOpacity", from: 0, to: 1)
         precondition(shelfOutline.strokeColor?.alpha == 0.68 && (dropOutline.strokeColor?.alpha ?? 0) > 0.5)
-        precondition(shape(in: shelfLayer) == fullShelf && shelf.popoverAnchor == shelfAnchor &&
+        precondition(shape(in: shelfLayer) == fullShelf &&
                      shape(in: dropLayer) == fullDrop && CATransform3DIsIdentity(dropLayer.transform))
         precondition(window.firstResponder === focused)
         window.selectNextKeyView(nil)
@@ -266,6 +323,7 @@ private enum NotchAccessibilityChecks {
         precondition(dismissed)
         print("PASS shelf destinations route file/usage/tool actions, keep provider periods exact, preserve the top anchor through density changes, and handle arrow keys and Escape")
         try checkWidgets(in: canvas, frame: shelf.frame, output: output)
+        try checkToolsBoard(in: canvas, frame: shelf.frame, output: output)
         try checkEnglishShelf(in: canvas, shelfFrame: shelf.frame, dropFrame: drop.frame, output: output)
     }
 
@@ -329,24 +387,19 @@ private enum NotchAccessibilityChecks {
         try capture(canvas, named: "notch-v4-usage", in: output)
 
         state.density = .compact
-        state.favorites = [.unitConverter, .colorPicker]
+        state.tools = [.unitConverter, .colorPicker]
         state.accent = .purple
         state.theme = .light
         shelf.update(state: state, page: selected, feedback: nil, animated: false)
         shelf.focusFirstControl()
         let tools = button("도구", in: shelf)
         precondition(window.firstResponder === tools && (tools.accessibilityValue() as? NSNumber)?.intValue == 1)
-        button("시계 열기", in: shelf).performClick(nil)
-        precondition(actions.last == .openClock)
         button("단위 변환 열기", in: shelf).performClick(nil)
         button("화면 색상 추출 열기", in: shelf).performClick(nil)
         precondition(actions.suffix(2) == [.convertUnits, .sampleColor])
-        precondition(button("빠른 메모 열기", in: shelf).frame.minX > button("단위 변환 열기", in: shelf).frame.minX)
+        precondition(button("화면 색상 추출 열기", in: shelf).frame.minX > button("단위 변환 열기", in: shelf).frame.minX)
+        precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "빠른 메모 열기" })
         precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "보관함 체크리스트 열기" })
-        precondition(NotchShelfPreferences.decodeFavorites("") == [])
-        precondition(NotchShelfPreferences.decodeFavorites("mirror,invalid,mirror,clock,music,calendar") ==
-            [.mirror, .clock, .music])
-        precondition(NotchShelfPreferences.decodeFavorites(nil) == NotchShelfTool.defaultFavorites)
         let compact = shape(in: shelf.layer!)
         assertContinuousOutline(of: shelf)
         precondition(compact.maxY == usageShape.maxY && compact.midX == usageShape.midX && compact.width < usageShape.width)
@@ -361,7 +414,8 @@ private enum NotchAccessibilityChecks {
 
     }
 
-    private static func chooseMenuItem(_ title: String, of button: NSButton, shelf: NotchShelfView) {
+    private static func chooseMenuItem(_ title: String, of button: NSButton, shelf: NotchShelfView,
+                                       availableTitles: [String]? = nil) {
         let native = class_getInstanceMethod(NSMenu.self, #selector(NSMenu.popUp(positioning:at:in:)))!
         let fixture = class_getInstanceMethod(NSMenu.self, #selector(NSMenu.inspectNotchPopup(positioning:at:in:)))!
         method_exchangeImplementations(native, fixture)
@@ -372,6 +426,7 @@ private enum NotchAccessibilityChecks {
         var inspected = false
         inspectMenu = { menu in
             precondition(shelf.tracksToolMenu)
+            if let availableTitles { precondition(menu.items.map(\.title) == availableTitles) }
             let item = menu.indexOfItem(withTitle: title)
             precondition(item >= 0)
             menu.performActionForItem(at: item)
@@ -449,6 +504,144 @@ private enum NotchAccessibilityChecks {
         print("PASS dashboard uses real widget text, add/remove, local widget drag, keyboard reorder and hidden widget placement")
     }
 
+    private static func checkToolsBoard(in canvas: NSView, frame: NSRect, output: URL) throws {
+        let key = "kr.flyjung.DynamicContinent.QA.ToolBoard.\(UUID())"
+        let defaults = UserDefaults(suiteName: key)!
+        defer { defaults.removePersistentDomain(forName: key) }
+        precondition(NotchShelfPreferences.tools(in: defaults) == NotchShelfTool.defaultTools)
+        defaults.set("quickNote,packingList,prompter,unknown,quickNote", forKey: NotchShelfPreferences.favoritesKey)
+        precondition(NotchShelfPreferences.tools(in: defaults) == [.quickNote, .packingList, .prompter])
+        defaults.set("", forKey: NotchShelfPreferences.toolsKey)
+        precondition(NotchShelfPreferences.tools(in: defaults).isEmpty)
+        defaults.removeObject(forKey: NotchShelfPreferences.toolsKey)
+
+        for view in canvas.subviews where view is NotchShelfView { view.removeFromSuperview() }
+        var actions: [NotchShelfAction] = []
+        let shelf = NotchShelfView(onAction: { actions.append($0) }, onPage: { _ in })
+        canvas.addSubview(shelf)
+        shelf.frame = frame
+        var state = NotchShelfState(showsCodexUsage: true)
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        shelf.setExpanded(true, animated: false)
+        let first = button("빠른 메모 열기", in: shelf)
+        let second = button("프롬프터 열기", in: shelf)
+        let third = button("체크리스트 열기", in: shelf)
+        precondition(first.frame.minY == second.frame.minY && second.frame.minY == third.frame.minY)
+        precondition(first.frame.maxX < second.frame.minX && second.frame.maxX < third.frame.minX)
+        precondition(first.frame.size == second.frame.size && second.frame.size == third.frame.size)
+        precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "시계 열기" })
+        precondition(shelf.bodySize == NSSize(width: 380, height: 160))
+        try capture(canvas, named: "notch-tools-board-korean", in: output)
+
+        state.tools = NotchShelfPreferences.tools(in: defaults)
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        button("도구 편집", in: shelf).performClick(nil)
+        guard let window = shelf.window else { preconditionFailure("Missing tools fixture window") }
+        let note = button("빠른 메모 편집", in: shelf)
+        precondition(note.accessibilityRole() == .menuButton)
+        note.keyDown(with: keyEvent("\u{F703}", code: 124, window: window))
+        let reordered: [NotchShelfTool] = [.prompter, .packingList, .quickNote]
+        precondition(actions.last == .setTools(reordered))
+        defaults.set(NotchShelfPreferences.encodeTools(reordered), forKey: NotchShelfPreferences.toolsKey)
+        state.tools = NotchShelfPreferences.tools(in: defaults)
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        let installed = state.availableTools.filter { !state.tools.contains($0) }.map(\.title)
+        chooseMenuItem("시계", of: button("도구 추가", in: shelf), shelf: shelf, availableTitles: installed)
+        precondition(actions.last == .setTools(reordered + [.clock]))
+        state.tools = reordered + [.clock]
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        try capture(canvas, named: "notch-tools-board-edit-korean", in: output)
+
+        let board = visibleViews(in: shelf).compactMap { $0 as? NotchShelfTools }.first!
+        let clock = button("시계 편집", in: shelf)
+        let handle = clock.hitTest(NSPoint(x: clock.frame.midX, y: clock.frame.midY))
+        precondition(handle is any NSDraggingSource && handle !== clock)
+        let payload = NSPasteboard.withUniqueName()
+        defer { payload.releaseGlobally() }
+        payload.setString("clock", forType: NotchShelfTools.pasteboardType)
+        precondition(!(payload.types ?? []).contains(.fileURL))
+        let point = note.convert(NSPoint(x: note.bounds.midX, y: note.bounds.midY), to: nil)
+        let drag = WidgetDrag(window: window, point: point, board: payload, source: handle)
+        precondition(board.draggingEntered(drag) == .move && board.performDragOperation(drag))
+        let dragged: [NotchShelfTool] = [.prompter, .packingList, .clock, .quickNote]
+        precondition(actions.last == .setTools(dragged))
+        state.tools = dragged
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        chooseMenuItem("도구 제거", of: note, shelf: shelf)
+        precondition(actions.last == .setTools(reordered.filter { $0 != .quickNote } + [.clock]))
+        let remove = button("시계 도구 제거", in: shelf)
+        let hitPoint = remove.convert(NSPoint(x: remove.bounds.midX, y: remove.bounds.midY), to: board.superview)
+        precondition(board.hitTest(hitPoint) === remove)
+        window.makeFirstResponder(remove)
+        remove.performClick(nil)
+        precondition(actions.last == .setTools(dragged.filter { $0 != .clock }))
+        precondition(window.firstResponder === note)
+
+        state.tools = [.quickNote, .prompter, .checklist, .clock, .calendar, .colorPicker]
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        let last = button("화면 색상 추출 편집", in: shelf)
+        precondition(last.frame.minX == third.frame.minX && last.frame.maxY < third.frame.minY)
+        precondition(last.frame.size == third.frame.size && last.frame.minY == button("시계 편집", in: shelf).frame.minY)
+        precondition(shelf.bodySize == NSSize(width: 380, height: 235))
+        note.keyDown(with: keyEvent("\u{F701}", code: 125, window: window))
+        precondition(actions.last == .setTools([.prompter, .checklist, .clock, .quickNote, .calendar, .colorPicker]))
+        try capture(canvas, named: "notch-tools-board-six-edit-korean", in: output)
+        state.density = .compact
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        precondition(shelf.bodySize == NSSize(width: 350, height: 220))
+        try capture(canvas, named: "notch-tools-board-six-compact-edit-korean", in: output)
+
+        state.density = .comfortable
+        let sevenTools = state.tools + [.mirror]
+        chooseMenuItem("거울", of: button("도구 추가", in: shelf), shelf: shelf)
+        precondition(actions.last == .setTools(sevenTools))
+        state.tools = sevenTools
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        let seventh = button("거울 편집", in: shelf)
+        precondition(seventh.frame.minX == note.frame.minX && seventh.frame.maxY < last.frame.minY)
+
+        defaults.set(NotchShelfPreferences.encodeTools(completeToolList + [.calendar]), forKey: NotchShelfPreferences.toolsKey)
+        state.tools = NotchShelfPreferences.tools(in: defaults)
+        state.showsPackingList = true
+        state.lastSampledColor = sampleColor
+        precondition(state.tools == completeToolList && state.visibleTools == completeToolList)
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "도구 추가" })
+        button("도구 편집 완료", in: shelf).performClick(nil)
+        let geometry = NotchDropGeometry.current()!
+        for density in NotchShelfDensity.allCases {
+            state.density = density
+            shelf.update(state: state, page: .tools, feedback: "샘플", animated: false)
+            let frame = geometry.shelfFrame(showsFeedback: true, size: shelf.bodySize)
+            precondition(frame.maxY == geometry.shelfTop && geometry.fitsShelf(frame))
+            precondition(frame.height <= NotchShelfView.panelSize.height)
+            for tool in completeToolList {
+                let tile = button(toolActionLabel(tool), in: shelf)
+                let center = tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: shelf)
+                precondition(shelf.containsPresentedPoint(center))
+            }
+        }
+        state.density = .comfortable
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        window.makeFirstResponder(button("설정", in: shelf))
+        for title in completeToolList.map(toolActionLabel) + ["도구 편집", "홈"] {
+            window.selectNextKeyView(nil)
+            precondition((window.firstResponder as? NSView)?.accessibilityLabel() == title)
+        }
+        try capture(canvas, named: "notch-tools-board-all-korean", in: output)
+        print("PASS the seventh tool can be added, all \(completeToolList.count) persist, and both densities retain screen clearance, hit targets and keyboard order")
+
+        button("도구 편집", in: shelf).performClick(nil)
+        state.tools = []
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        button("도구 편집 완료", in: shelf).performClick(nil)
+        precondition(visibleViews(in: shelf).compactMap { ($0 as? NSTextField)?.stringValue }.contains("표시할 도구가 없습니다."))
+        _ = button("도구 추가", in: shelf)
+        precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "도구 편집" })
+        try capture(canvas, named: "notch-tools-board-empty-korean", in: output)
+        print("PASS compact tool board migrates legacy order, persists explicit empty, and supports keyboard/menu/drag editing")
+    }
+
     private static func checkEnglishShelf(in canvas: NSView, shelfFrame: NSRect, dropFrame: NSRect,
                                           output: URL) throws {
         let defaults = UserDefaults.standard
@@ -512,8 +705,16 @@ private enum NotchAccessibilityChecks {
 
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         _ = button("Open Quick Note", in: shelf)
-        _ = button("Open Clock", in: shelf)
+        _ = button("Edit Tools", in: shelf)
+        precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "Open Clock" })
         try capture(canvas, named: "notch-v4-tools-english", in: output)
+        var compactTools = state
+        compactTools.density = .compact
+        compactTools.theme = .light
+        compactTools.showsPackingList = true
+        compactTools.tools = [.quickNote, .unitConverter, .packingList, .prompter, .mirror, .checklist]
+        shelf.update(state: compactTools, page: .tools, feedback: nil, animated: false)
+        try capture(canvas, named: "notch-tools-board-compact-light-english", in: output)
         limits.widgets = [.agenda, .tray, .quickNote, .reminders]
         limits.widgetContent[.agenda] = .init(title: "Tue, Nov 24", subtitle: "2:00 PM · Sample event")
         limits.widgetContent[.quickNote] = .init(title: "Heading for the next draft")

@@ -40,7 +40,7 @@ struct NotchShelfWidgetContent: Equatable {
 final class NotchShelfDashboard: NSView {
     static let widgetPasteboardType = NSPasteboard.PasteboardType("kr.flyjung.DynamicContinent.shelf-widget")
     private static let gridGap: CGFloat = 8
-    private static let toolbarHeight: CGFloat = 29
+    private static let toolbarHeight: CGFloat = 24
     private let tiles = Dictionary(uniqueKeysWithValues: NotchShelfWidget.allCases.map { ($0, ShelfWidgetTile(widget: $0)) })
     private let edit = ShelfControl(title: DCText("위젯 편집"), style: .link, trailingSymbol: "slider.horizontal.3")
     private let add = ShelfControl(title: DCText("위젯 추가"), icon: "plus")
@@ -78,7 +78,7 @@ final class NotchShelfDashboard: NSView {
             setEditing(!editing)
         }
         for tile in tiles.values {
-            tile.dashboard = self
+            tile.attach(to: self) { [weak self] in self?.dragTracking = $0 }
             tile.handler = { [weak self, weak tile] in
                 guard let self, let tile else { return }
                 if editing { showWidgetMenu(tile) } else { onOpen?(tile.widget) }
@@ -101,7 +101,7 @@ final class NotchShelfDashboard: NSView {
         return CGFloat(rows) * tileHeight(for: state.density) + CGFloat(rows - 1) * gridGap
     }
 
-    private static func tileHeight(for density: NotchShelfDensity) -> CGFloat { density == .compact ? 63 : 68 }
+    private static func tileHeight(for density: NotchShelfDensity) -> CGFloat { density == .compact ? 62 : 66 }
 
     var keyControls: [ShelfControl] { state.visibleWidgets.compactMap { tiles[$0] } + [add, edit] }
 
@@ -181,11 +181,11 @@ final class NotchShelfDashboard: NSView {
                   width: tileWidth, height: tileHeight)
         }
         place(empty, x: 6, top: (tileHeight - 19) / 2, width: width - 12, height: 19)
-        let top = Self.gridHeight(for: state) + 5
-        place(add, x: 0, top: top, width: 109, height: 24)
+        let top = Self.gridHeight(for: state) + 3
+        place(add, x: 0, top: top, width: 109, height: 21)
         let hintX: CGFloat = add.isHidden ? 3 : 111
-        place(dragHint, x: hintX, top: top + 4, width: width - 116 - hintX, height: 16)
-        place(edit, x: width - 115, top: top, width: 115, height: 24)
+        place(dragHint, x: hintX, top: top + 3, width: width - 116 - hintX, height: 16)
+        place(edit, x: width - 115, top: top, width: 115, height: 21)
     }
 
     private func showAddMenu() {
@@ -255,22 +255,15 @@ final class NotchShelfDashboard: NSView {
     }
 
     private func move(_ widget: NotchShelfWidget, to target: NotchShelfWidget) {
-        guard editing && widget != target else { return }
-        var order = state.visibleWidgets
-        guard let source = order.firstIndex(of: widget), let destination = order.firstIndex(of: target) else { return }
-        order.remove(at: source)
-        order.insert(widget, at: destination)
-        let visible = Set(order)
-        var remaining = order.makeIterator()
-        onChange?(NotchShelfPreferences.validWidgets(state.widgets).map {
-            visible.contains($0) ? (remaining.next() ?? $0) : $0
-        })
+        guard editing, let order = NotchShelfPreferences.reordered(
+            NotchShelfPreferences.validWidgets(state.widgets), visible: state.visibleWidgets, moving: widget, to: target
+        ) else { return }
+        onChange?(order)
     }
 
     private func dragPair(_ info: any NSDraggingInfo) -> (source: NotchShelfWidget, target: NotchShelfWidget)? {
-        guard editing, let handle = info.draggingSource as? ShelfWidgetDragHandle,
-              handle.tile?.dashboard === self, let source = handle.tile?.widget,
-              info.draggingPasteboard.string(forType: Self.widgetPasteboardType) == source.rawValue else { return nil }
+        guard editing, let raw = ShelfBoardDragHandle.identifier(from: info, in: self, type: Self.widgetPasteboardType),
+              let source = NotchShelfWidget(rawValue: raw) else { return nil }
         let point = convert(info.draggingLocation, from: nil)
         guard let target = state.visibleWidgets.first(where: { tiles[$0]?.frame.contains(point) == true }),
               target != source else { return nil }
@@ -299,12 +292,11 @@ final class NotchShelfDashboard: NSView {
 @MainActor
 private final class ShelfWidgetTile: ShelfControl {
     let widget: NotchShelfWidget
-    weak var dashboard: NotchShelfDashboard?
     private let symbol = NSImageView()
     private let caption: NSTextField
     private let value: NSTextField
     private let subtitle = NSTextField(labelWithString: "")
-    private let drag = ShelfWidgetDragHandle()
+    private let drag: ShelfBoardDragHandle
     private let editMark = NSImageView()
     private var widgetAccent = NSColor.controlAccentColor
     var editing = false {
@@ -321,6 +313,7 @@ private final class ShelfWidgetTile: ShelfControl {
 
     init(widget: NotchShelfWidget) {
         self.widget = widget
+        drag = ShelfBoardDragHandle(identifier: widget.rawValue, type: NotchShelfDashboard.widgetPasteboardType)
         caption = NSTextField(labelWithString: widget.title)
         value = widget == .quickNote ? NSTextField(wrappingLabelWithString: "") : NSTextField(labelWithString: "")
         super.init(label: DCText("%@ 위젯", widget.title), style: .hero)
@@ -345,6 +338,11 @@ private final class ShelfWidgetTile: ShelfControl {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func attach(to board: NSView, onTracking: @escaping (Bool) -> Void) {
+        drag.board = board
+        drag.onTracking = onTracking
+    }
 
     func setContent(_ content: NotchShelfWidgetContent) {
         value.stringValue = content.title
@@ -376,11 +374,11 @@ private final class ShelfWidgetTile: ShelfControl {
     override func layout() {
         super.layout()
         let multilineNote = widget == .quickNote && subtitle.isHidden
-        let top: CGFloat = subtitle.isHidden && !multilineNote ? 12 : 8
+        let top: CGFloat = 8
         place(symbol, x: 11, top: top, width: 14, height: 14)
         place(caption, x: 31, top: top - 1, width: bounds.width - (editing ? 56 : 41), height: 16)
         place(editMark, x: bounds.width - 25, top: top, width: 14, height: 14)
-        place(value, x: 10, top: top + 18, width: bounds.width - 20, height: multilineNote ? 36 : 19)
+        place(value, x: 10, top: top + 18, width: bounds.width - 20, height: multilineNote ? 35 : 19)
         place(subtitle, x: 10, top: top + 37, width: bounds.width - 20, height: 15)
         drag.frame = bounds
     }
@@ -395,9 +393,28 @@ private final class ShelfWidgetTile: ShelfControl {
 }
 
 @MainActor
-private final class ShelfWidgetDragHandle: NSView, NSDraggingSource {
-    weak var tile: ShelfWidgetTile?
+final class ShelfBoardDragHandle: NSView, NSDraggingSource {
+    weak var tile: ShelfControl?
+    weak var board: NSView?
+    var onTracking: ((Bool) -> Void)?
+    private let dragIdentifier: String
+    private let type: NSPasteboard.PasteboardType
     private var start: NSPoint?
+
+    init(identifier: String, type: NSPasteboard.PasteboardType) {
+        dragIdentifier = identifier
+        self.type = type
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    static func identifier(from info: any NSDraggingInfo, in board: NSView, type: NSPasteboard.PasteboardType) -> String? {
+        guard let source = info.draggingSource as? Self, source.board === board, source.type == type,
+              info.draggingPasteboard.string(forType: type) == source.dragIdentifier else { return nil }
+        return source.dragIdentifier
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -413,7 +430,7 @@ private final class ShelfWidgetDragHandle: NSView, NSDraggingSource {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start, let tile, let dashboard = tile.dashboard else { return }
+        guard let start, let tile, board != nil else { return }
         let point = event.locationInWindow
         guard hypot(point.x - start.x, point.y - start.y) >= 4,
               let bitmap = tile.bitmapImageRepForCachingDisplay(in: tile.bounds) else { return }
@@ -422,10 +439,10 @@ private final class ShelfWidgetDragHandle: NSView, NSDraggingSource {
         let image = NSImage(size: tile.bounds.size)
         image.addRepresentation(bitmap)
         let pasteboard = NSPasteboardItem()
-        pasteboard.setString(tile.widget.rawValue, forType: NotchShelfDashboard.widgetPasteboardType)
+        pasteboard.setString(dragIdentifier, forType: type)
         let item = NSDraggingItem(pasteboardWriter: pasteboard)
         item.setDraggingFrame(bounds, contents: image)
-        dashboard.dragTracking = true
+        onTracking?(true)
         let session = beginDraggingSession(with: [item], event: event, source: self)
         session.animatesToStartingPositionsOnCancelOrFail = true
     }
@@ -436,6 +453,6 @@ private final class ShelfWidgetDragHandle: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        tile?.dashboard?.dragTracking = false
+        onTracking?(false)
     }
 }

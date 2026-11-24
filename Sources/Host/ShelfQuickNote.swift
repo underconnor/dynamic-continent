@@ -8,25 +8,17 @@ struct ShelfQuickNote: View {
     @State private var confirmingReplacement = false
     @AppStorage("shelfPrompterScript") private var script = ""
     let openPrompter: () -> Void
-    let close: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(DCText("빠른 메모"), systemImage: "square.and.pencil")
-                    .font(.headline)
-                Spacer()
-                Button(action: close) { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(DCText("메모 닫기"))
-                    .keyboardShortcut(.cancelAction)
-            }
             TextEditor(text: $note)
                 .font(.body)
                 .focused($editing)
                 .accessibilityLabel(DCText("메모 내용"))
-                .frame(height: 100)
+                .scrollContentBackground(.hidden)
+                .padding(4)
+                .background(.primary.opacity(0.055), in: .rect(cornerRadius: 8, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
                 Button(DCText("프롬프터로 열기")) {
                     if script.isEmpty || script == note { useNote() }
@@ -47,8 +39,7 @@ struct ShelfQuickNote: View {
                 .disabled(note.isEmpty)
             }
         }
-        .padding(16)
-        .frame(width: 310)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { editing = true }
         .onChange(of: note) { copied = false }
     }

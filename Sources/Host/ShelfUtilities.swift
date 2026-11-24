@@ -49,8 +49,7 @@ struct ShelfUnitConverter: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(DCText("단위 변환")).font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
             Picker(DCText("측정 종류"), selection: $family) {
                 ForEach(ShelfUnitFamily.allCases) { Text(DCText($0.rawValue)).tag($0) }
             }
@@ -84,7 +83,7 @@ struct ShelfUnitConverter: View {
                 .accessibilityLabel(DCText(copiedResult ? "복사됨" : "결과 복사"))
             }
         }
-        .padding(18).frame(width: 310)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: family) { source = 0; target = 1; copiedResult = false }
         .onChange(of: result) { copiedResult = false }
         .onChange(of: target) { copiedResult = false }

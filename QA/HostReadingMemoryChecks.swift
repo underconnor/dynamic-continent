@@ -51,151 +51,60 @@ final class FixtureHostedView {
 }
 
 @MainActor
-final class FixtureHostingController {
-    let rootView: Any
-    let view = FixtureHostedView()
-
-    init<Content: View>(rootView: Content) { self.rootView = rootView }
-}
-
-@MainActor
-final class FixturePopover {
-    enum Behavior { case transient, applicationDefined }
-    var behavior = Behavior.transient
-    weak var delegate: CheckedHost?
-    var contentViewController: FixtureHostingController?
-    var contentSize = CGSize.zero
-
-    var prompter: FixturePrompter? { contentViewController?.rootView as? FixturePrompter }
-
-    func close() { delegate?.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: self)) }
-    func performClose(_ sender: Any?) { close() }
-    func show(relativeTo rect: CGRect, of window: FixtureStatusButton, preferredEdge: NSRectEdge) {
-        fatalError("Fixture must use the notch path without displaying a window")
-    }
-}
-
-struct FixtureStatusButton { var bounds = CGRect.zero }
-struct FixtureStatusItem { var button: FixtureStatusButton? }
-
-@MainActor
 final class FixtureNotch {
-    let isDashboardVisible = false
-    var applicationBeforeKeyboardShelf: FixtureApplication?
-    var isKeyboardSession = false
-    var isNativeToolActive = false
-    private(set) var readingTransitions: [Bool] = []
+    var current: FixtureHostedView?
+    var reading = false
+    var held = false
+    var size = NSSize.zero
 
-    func setPrompterReading(_ reading: Bool, for popover: FixturePopover) {
-        readingTransitions.append(reading)
-    }
-    func showPopover(_ popover: FixturePopover, closeToCamera: Bool) -> Bool {
-        precondition(closeToCamera)
-        return true
-    }
+    func isCurrentInlineDetail(_ view: FixtureHostedView) -> Bool { current === view }
+    func setInlineReading(_ flag: Bool, for view: FixtureHostedView) { reading = flag }
+    func setInlineInteractionHeld(_ flag: Bool, for view: FixtureHostedView) { held = flag }
+    func resizeInlineDetail(_ view: FixtureHostedView, to size: NSSize) { self.size = size }
 }
 
-struct FixturePrompter: View {
-    let readingChanged: (Bool) -> Void
-    let close: () -> Void
-    var body: some View { EmptyView() }
-}
+@main @MainActor
+enum HostReadingMemoryChecks {
+    static func main() async {
+        let shelf = FixtureNotch()
+        let view = FixtureHostedView()
+        let finder = FixtureApplication("Files", pid: 771)
+        let editor = FixtureApplication("Editor", pid: 772)
+        let terminated = FixtureApplication("Closed", pid: 773)
+        terminated.isTerminated = true
+        let session = ShelfToolSession(shelf: shelf, previousApplication: finder, panelWidth: 436)
+        session.view = view
+        shelf.current = view
 
-@main
-@MainActor
-struct HostReadingMemoryChecks {
-    static func main() async throws {
-        let finder = FixtureApplication("Finder stand-in", pid: -1)
-        let next = FixtureApplication("new external app", pid: -2)
-        let discarded = FixtureApplication("terminated app", pid: -3)
-        let ignored = FixtureApplication("ignored notification", pid: -4)
-        discarded.isTerminated = true
-        FixtureWorkspace.frontmost = FixtureApplication.current
-        let host = CheckedHost()
-        host.notch.applicationBeforeKeyboardShelf = finder
-        host.openPrompter()
-        let first = try require(host.popover)
-        let firstPrompter = try require(first.prompter)
-        check(host.remembered === finder, "opening from the keyboard shelf retains the original app")
-        firstPrompter.readingChanged(true)
-        check(host.observing && first.behavior == .applicationDefined && FixtureWorkspace.activations.last == finder.name,
-              "initial Read starts observing and restores the original app")
+        session.setReading(true)
+        check(shelf.reading && FixtureWorkspace.frontmost === finder, "Read returns to the app used before entering the island")
+        FixtureWorkspace.postActivation(editor, changesForeground: true)
+        await drain()
+        session.setReading(false)
+        check(!shelf.reading && FixtureWorkspace.keyWindow === view.window, "Edit returns keyboard focus to the same island")
+        session.setReading(true)
+        check(FixtureWorkspace.frontmost === editor, "the latest foreground editor is remembered")
+        for invalid in [FixtureApplication.current, terminated, nil] { FixtureWorkspace.postActivation(invalid) }
+        await drain()
+        session.setReading(true)
+        check(FixtureWorkspace.frontmost === editor, "system callbacks do not replace a valid reading target with a stale one")
+        session.holdForPermission(true)
+        session.resize(toContentHeight: 180)
+        check(shelf.held && shelf.size == NSSize(width: 436, height: 234), "current detail can hold and resize its own panel")
 
-        FixtureWorkspace.postActivation(next, changesForeground: true)
+        let activations = FixtureWorkspace.activations.count
+        shelf.current = FixtureHostedView()
+        session.setReading(false)
+        session.holdForPermission(false)
+        session.resize(toPanelSize: .zero)
+        check(FixtureWorkspace.activations.count == activations && shelf.held && shelf.size.height == 234,
+              "callbacks from replaced views cannot change the current screen or steal keyboard focus")
+        session.end()
+        FixtureWorkspace.postActivation(finder)
         await drain()
-        check(host.remembered === next, "a real Combine delivery remembers the app activated while reading")
-        for bad in [FixtureApplication.current, discarded, nil] {
-            FixtureWorkspace.postActivation(bad)
-        }
-        await drain()
-        check(host.remembered === next, "self, terminated app and missing identity do not replace the remembered app")
-
-        firstPrompter.readingChanged(false)
-        check(!host.observing && first.behavior == .transient && FixtureWorkspace.activations.last == "host",
-              "Edit stops observing and restores the editor")
-        FixtureWorkspace.postActivation(ignored)
-        await drain()
-        check(host.remembered === next, "notification while editing is ignored")
-        firstPrompter.readingChanged(true)
-        check(host.observing && FixtureWorkspace.activations.last == next.name,
-              "Read after Edit returns to the latest external app, not the original")
-
-        host.openPrompter()
-        let second = try require(host.popover)
-        let secondPrompter = try require(second.prompter)
-        check(second !== first && first.contentViewController == nil && !host.observing,
-              "replacement retires the first popover and its observation")
-        let transitionCount = host.notch.readingTransitions.count
-        let activationCount = FixtureWorkspace.activations.count
-        firstPrompter.readingChanged(false)
-        firstPrompter.readingChanged(true)
-        host.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: first))
-        check(host.popover === second && host.notch.readingTransitions.count == transitionCount
-              && FixtureWorkspace.activations.count == activationCount && !host.observing,
-              "stale Read, Edit and Close callbacks do not change the active popover")
-
-        host.subscribeForFixture(first)
-        FixtureWorkspace.postActivation(ignored)
-        await drain()
-        check(host.remembered === next, "an event delivered to a subscription for a stale popover is ignored")
-        secondPrompter.readingChanged(true)
-        check(host.observing, "current popover can start a fresh observer")
-        second.close()
-        check(!host.observing && host.popover == nil && host.remembered == nil && second.contentViewController == nil,
-              "Close immediately cancels observation and clears popover state")
-        FixtureWorkspace.postActivation(ignored)
-        await drain()
-        check(!host.observing && host.remembered == nil, "activation after Close cannot restore retired state")
-
-        FixtureWorkspace.frontmost = finder
-        host.openPrompter()
-        let closeDuringNativeTool = try require(host.popover)
-        let beforeNativeClose = FixtureWorkspace.activations.count
-        host.notch.isNativeToolActive = true
-        closeDuringNativeTool.close()
-        await drain()
-        check(host.popover == nil && FixtureWorkspace.activations.count == beforeNativeClose,
-              "closing a popover to open a native tool does not restore the prior app")
-
-        host.notch.isNativeToolActive = false
-        FixtureWorkspace.frontmost = finder
-        host.openPrompter()
-        let queuedClose = try require(host.popover)
-        let beforeQueuedClose = FixtureWorkspace.activations.count
-        queuedClose.close()
-        host.notch.isNativeToolActive = true
-        await drain()
-        check(FixtureWorkspace.activations.count == beforeQueuedClose,
-              "a queued popover close cannot displace a native tool that opened afterward")
-
-        host.notch.isNativeToolActive = false
-        FixtureWorkspace.frontmost = finder
-        host.openPrompter()
-        let ordinaryClose = try require(host.popover)
-        ordinaryClose.close()
-        await drain()
-        check(FixtureWorkspace.frontmost === finder, "closing a normal popover still restores the prior app")
-        print("PASS: no real application activation, workspace access, display, unlock or login")
+        session.setReading(true)
+        check(!session.isCurrent && FixtureWorkspace.activations.count == activations,
+              "Back, HUD dismissal and native tool transitions retire the session")
     }
 
     private static func drain() async {
@@ -209,8 +118,4 @@ struct HostReadingMemoryChecks {
         print("PASS: \(label)")
     }
 
-    private static func require<T>(_ value: T?) throws -> T {
-        guard let value else { throw CocoaError(.fileNoSuchFile) }
-        return value
-    }
 }

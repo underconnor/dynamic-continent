@@ -77,7 +77,7 @@ private enum WritingToolChecks {
     private static func checkNoteTransfer(_ defaults: UserDefaults) async {
         defaults.set("QA note", forKey: "shelfQuickNote")
         var openCount = 0
-        let window = show(ShelfQuickNote(openPrompter: { openCount += 1 }, close: {}), using: defaults)
+        let window = show(ShelfQuickNote(openPrompter: { openCount += 1 }), using: defaults)
         defer { window.close(); defaults.removeObject(forKey: "shelfPrompterScript") }
         let view = window.contentView!
         await press("프롬프터로 열기", in: view)

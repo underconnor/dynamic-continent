@@ -2,6 +2,7 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 output="${1:-$repo/build/agenda-qa}"
+if [[ $# -gt 0 ]]; then shift; fi
 fixture="$output/AgendaChecks.app/Contents"
 mkdir -p "$fixture/MacOS" "$fixture/Resources/Localization"
 cat > "$fixture/Info.plist" <<'PLIST'
@@ -16,5 +17,8 @@ PLIST
 cp "$repo/Resources/Localization/"*-en.json "$fixture/Resources/Localization/"
 binary="$fixture/MacOS/AgendaChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" \
+    "$repo/Sources/Host/NotchShelfView.swift" "$repo/Sources/Host/NotchShelfDashboard.swift" \
+    "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
+    "$repo/Sources/Host/AIProviderMark.swift" \
     "$repo/Sources/Host/ShelfAgenda.swift" "$repo/QA/AgendaChecks.swift" -o "$binary"
-"$binary" "$output"
+"$binary" "$output" "$@"

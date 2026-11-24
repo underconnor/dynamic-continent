@@ -9,78 +9,134 @@ struct ShelfFileBrowser: View {
     let chooseFiles: () -> Void
     let share: (Set<UUID>?) -> Void
     let convertImage: (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void
+    private let embedded: Bool
+    private let isPresented: Bool
+    private let onEmbeddedSizeChange: (CGSize) -> Void
+    @Environment(\.controlSize) private var controlSize
     @State private var selectedFileIDs: Set<UUID> = []
     @State private var previewFile: SessionFile?
-    @State private var snapshot: ShelfFileSnapshot?
+    @State private var previewLease: ShelfPreviewLease?
     @State private var canConvertImage = false
     @State private var previewTask: Task<Void, Never>?
     @State private var message: String?
     @State private var copyingForFinder = false
 
     init(model: HostSessionModel, chooseFiles: @escaping () -> Void, share: @escaping (Set<UUID>?) -> Void,
-         convertImage: @escaping (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void) {
+         convertImage: @escaping (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void,
+         embedded: Bool = false, isPresented: Bool = true,
+         onEmbeddedSizeChange: @escaping (CGSize) -> Void = { _ in }) {
         self.model = model
         self.chooseFiles = chooseFiles
         self.share = share
         self.convertImage = convertImage
+        self.embedded = embedded
+        self.isPresented = isPresented
+        self.onEmbeddedSizeChange = onEmbeddedSizeChange
+    }
+
+    /// Initial full island size, including the common header and both vertical insets.
+    static func embeddedSize(fileCount: Int, isPreviewing: Bool = false) -> CGSize {
+        let bodyHeight: CGFloat
+        if isPreviewing {
+            bodyHeight = EmbeddedLayout.previewHeight + EmbeddedLayout.controlHeight + EmbeddedLayout.spacing
+        } else if fileCount <= 0 {
+            bodyHeight = EmbeddedLayout.emptyHeight + EmbeddedLayout.controlHeight + EmbeddedLayout.spacing
+        } else {
+            bodyHeight = EmbeddedLayout.statusHeight + EmbeddedLayout.listHeight(fileCount)
+                + EmbeddedLayout.controlHeight + 2 * EmbeddedLayout.spacing
+        }
+        return EmbeddedLayout.fullSize(bodyHeight: bodyHeight)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
+            if isPresented {
+                if embedded {
+                    content
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                            guard height > 0 else { return }
+                            onEmbeddedSizeChange(EmbeddedLayout.fullSize(bodyHeight: height))
+                        }
+                        .background { dismissalObserver }
+                } else {
+                    content
+                        .padding(14)
+                        .frame(width: 410)
+                        .background { dismissalObserver }
+                }
+            }
+        }
+        .onChange(of: isPresented) { _, presented in
+            if !presented { closeBrowser() }
+        }
+        .onDisappear { closeBrowser() }
+        .onChange(of: model.session?.files.map(\.id) ?? []) { _, ids in
+            // Invalidate the entire selection when a selected row disappears.
+            guard !selectedFileIDs.isSubset(of: ids) else { return }
+            selectedFileIDs.removeAll()
+            message = HostSessionModel.staleSelectionMessage
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: embedded ? EmbeddedLayout.spacing : 12) {
             if let previewFile {
                 preview(previewFile)
             } else {
                 browser
             }
         }
-        .padding(14)
-        .frame(width: 410)
-        .onChange(of: model.session?.files.map(\.id) ?? []) { _, ids in
-            // A removed row invalidates the entire selection rather than shrinking the batch.
-            guard !selectedFileIDs.isSubset(of: ids) else { return }
-            selectedFileIDs.removeAll()
-            message = HostSessionModel.staleSelectionMessage
-        }
-        .onDisappear { closeBrowser() }
-        .background {
-            ShelfPopoverDismissal(onClose: closeBrowser)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+    }
+
+    private var dismissalObserver: some View {
+        ShelfBrowserDismissal(embedded: embedded, onClose: closeBrowser)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var browser: some View {
         let files = model.session?.files ?? []
         let filesByName = Dictionary(grouping: files, by: \.name)
         let korean = DCLanguage.current.languageCode == "ko"
+        let selectedCount = selectedFileIDs.count
+        let selectionLabel = korean ? "선택 \(selectedCount)개" : "Selected: \(selectedCount)"
         return Group {
-            HStack {
-                Label(DCText("파일 보관함"), systemImage: "tray").font(.headline)
-                Spacer()
-                Text(selectedFileIDs.isEmpty ? DCText("파일 %d개", files.count)
-                     : korean ? "선택 \(selectedFileIDs.count)개" : "Selected: \(selectedFileIDs.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                if !selectedFileIDs.isEmpty {
-                    Button(korean ? "선택 해제" : "Clear Selection") { selectedFileIDs.removeAll() }
-                        .controlSize(.small)
+            if !embedded || !files.isEmpty {
+                HStack {
+                    if !embedded {
+                        Label(DCText("파일 보관함"), systemImage: "tray").font(.headline)
+                        Spacer()
+                    }
+                    Text(selectedCount == 0 ? DCText("파일 %d개", files.count) : selectionLabel)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    if embedded { Spacer() }
+                    if !selectedFileIDs.isEmpty {
+                        Button(korean ? "선택 해제" : "Clear Selection") { selectedFileIDs.removeAll() }
+                            .controlSize(.small)
+                    }
                 }
+                .frame(height: embedded ? EmbeddedLayout.statusHeight : nil)
             }
 
             if files.isEmpty {
                 Text(DCText("보관함이 비어 있습니다"))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .frame(maxWidth: .infinity, minHeight: embedded ? EmbeddedLayout.emptyHeight : 48)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(files) { file in
                             row(file, showsFolder: filesByName[file.name, default: []].count > 1)
-                            if file.id != files.last?.id { Divider() }
+                            if file.id != files.last?.id {
+                                Divider().frame(height: embedded ? EmbeddedLayout.dividerHeight : nil)
+                            }
                         }
                     }
                 }
-                .frame(height: min(CGFloat(files.count) * 39, 234))
+                .frame(height: embedded ? EmbeddedLayout.listHeight(files.count) : min(CGFloat(files.count) * 39, 234))
             }
 
             if let feedback = message ?? model.storageError ?? model.feedback {
@@ -90,7 +146,7 @@ struct ShelfFileBrowser: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Divider()
+            if !embedded { Divider() }
             HStack(spacing: 8) {
                 Button(action: chooseFiles) { Label(DCText("파일 담기…"), systemImage: "plus") }
                     .disabled(model.session == nil)
@@ -100,11 +156,13 @@ struct ShelfFileBrowser: View {
                 Button(korean ? "선택 AirDrop…" : "AirDrop Selected…") { shareSelectedFiles() }
                     .disabled(!model.canShare || selectedFileIDs.isEmpty)
             }
+            .controlSize(embedded ? .small : controlSize)
+            .frame(height: embedded ? EmbeddedLayout.controlHeight : nil)
         }
     }
 
     private func row(_ file: SessionFile, showsFolder: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: embedded ? 5 : 8) {
             Toggle(isOn: Binding(
                 get: { selectedFileIDs.contains(file.id) },
                 set: { selected in
@@ -136,7 +194,7 @@ struct ShelfFileBrowser: View {
                 .truncationMode(.middle)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: embedded ? EmbeddedLayout.rowHeight : 38, alignment: .leading)
             .overlay {
                 ShelfFileDragGrip {
                     try model.shelfFileSource(file.id)
@@ -167,6 +225,7 @@ struct ShelfFileBrowser: View {
                 model.remove([file.id])
             }
         }
+        .frame(height: embedded ? EmbeddedLayout.rowHeight : nil)
         .padding(.trailing, 3)
     }
 
@@ -186,34 +245,39 @@ struct ShelfFileBrowser: View {
     private func preview(_ file: SessionFile) -> some View {
         Group {
             HStack {
-                Button(action: closePreview) { Label(DCText("파일 목록"), systemImage: "chevron.left") }
-                    .keyboardShortcut(.cancelAction)
-                Text(snapshot?.url.lastPathComponent ?? file.name)
+                Button(action: closePreview) {
+                    if embedded { Text(DCText("파일 목록")) }
+                    else { Label(DCText("파일 목록"), systemImage: "chevron.left") }
+                }
+                .controlSize(embedded ? .small : controlSize)
+                .keyboardShortcut(.cancelAction)
+                Text(previewLease?.snapshot?.url.lastPathComponent ?? file.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .font(.headline)
+                    .font(embedded ? .subheadline.weight(.medium) : .headline)
                 Spacer(minLength: 0)
-                if let snapshot, canConvertImage {
+                if previewLease != nil, canConvertImage {
                     Menu {
-                        Button("PNG…") { convertImage(file, snapshot, .png) }
-                        Button(DCText("JPEG (흰색 배경)…")) { convertImage(file, snapshot, .jpeg) }
+                        Button("PNG…") { convertPreview(file, as: .png) }
+                        Button(DCText("JPEG (흰색 배경)…")) { convertPreview(file, as: .jpeg) }
                     } label: {
                         Label(DCText("이미지 변환"), systemImage: "arrow.triangle.2.circlepath")
                     }
                     .controlSize(.small)
                 }
             }
+            .frame(height: embedded ? EmbeddedLayout.controlHeight : nil)
             Group {
-                if let snapshot {
-                    ShelfQuickLook(snapshot: snapshot)
-                        .id(ObjectIdentifier(snapshot))
+                if let previewLease {
+                    ShelfQuickLook(lease: previewLease)
+                        .id(ObjectIdentifier(previewLease))
                 } else {
                     ProgressView(DCText("미리보기 준비 중…"))
                         .controlSize(.small)
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 258)
+            .frame(height: embedded ? EmbeddedLayout.previewHeight : 258)
         }
     }
 
@@ -232,7 +296,7 @@ struct ShelfFileBrowser: View {
             }
             try Task.checkCancellation()
             guard previewFile?.id == file.id else { return }
-            snapshot = result
+            previewLease = ShelfPreviewLease(snapshot: result)
             canConvertImage = convertible
         } catch {
             guard !Task.isCancelled, previewFile?.id == file.id else { return }
@@ -245,13 +309,20 @@ struct ShelfFileBrowser: View {
         previewTask?.cancel()
         previewTask = nil
         previewFile = nil
-        snapshot = nil
+        previewLease?.close()
+        previewLease = nil
         canConvertImage = false
+    }
+
+    private func convertPreview(_ file: SessionFile, as format: ShelfImageFormat) {
+        guard let snapshot = previewLease?.snapshot else { return }
+        convertImage(file, snapshot, format)
     }
 
     private func closeBrowser() {
         closePreview()
         selectedFileIDs.removeAll()
+        if embedded { message = nil }
     }
 
     private func shareSelectedFiles() {
@@ -289,6 +360,25 @@ struct ShelfFileBrowser: View {
     }
 }
 
+private enum EmbeddedLayout {
+    static let spacing: CGFloat = 8
+    static let rowHeight: CGFloat = 32
+    static let dividerHeight: CGFloat = 1
+    static let statusHeight: CGFloat = 20
+    static let controlHeight: CGFloat = 24
+    static let emptyHeight: CGFloat = 22
+    static let previewHeight: CGFloat = 192
+
+    static func listHeight(_ fileCount: Int) -> CGFloat {
+        let rows = max(0, min(fileCount, 5))
+        return CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * dividerHeight
+    }
+
+    static func fullSize(bodyHeight: CGFloat) -> CGSize {
+        CGSize(width: 400, height: bodyHeight + 54)
+    }
+}
+
 @MainActor
 private enum ShelfFileClipboard {
     static func write(_ snapshot: ShelfFileSnapshot, to board: NSPasteboard) -> Bool {
@@ -306,15 +396,19 @@ private enum ShelfFileClipboard {
     }
 }
 
-private struct ShelfPopoverDismissal: NSViewRepresentable {
+private struct ShelfBrowserDismissal: NSViewRepresentable {
+    let embedded: Bool
     let onClose: () -> Void
 
     func makeNSView(context: Context) -> Observer {
         let view = Observer()
-        NotificationCenter.default.addObserver(
-            view, selector: #selector(Observer.popoverClosed(_:)),
-            name: NSPopover.didCloseNotification, object: nil
-        )
+        view.watchesDetachment = embedded
+        if !embedded {
+            NotificationCenter.default.addObserver(
+                view, selector: #selector(Observer.popoverClosed(_:)),
+                name: NSPopover.didCloseNotification, object: nil
+            )
+        }
         return view
     }
 
@@ -327,6 +421,22 @@ private struct ShelfPopoverDismissal: NSViewRepresentable {
 
     final class Observer: NSView {
         var onClose: (() -> Void)?
+        var watchesDetachment = false
+        private var wasAttached = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard watchesDetachment else { return }
+            if window != nil {
+                wasAttached = true
+            } else if wasAttached, let onClose {
+                wasAttached = false
+                // AppKit can remove a retained hosting view without changing its SwiftUI tree.
+                Task { @MainActor [weak self] in
+                    if self?.window == nil { onClose() }
+                }
+            }
+        }
 
         @objc func popoverClosed(_ note: Notification) {
             // A retained hosting controller can outlive its onscreen popover.
@@ -338,28 +448,56 @@ private struct ShelfPopoverDismissal: NSViewRepresentable {
     }
 }
 
+@MainActor
+private final class ShelfPreviewLease {
+    private(set) var snapshot: ShelfFileSnapshot?
+    private weak var preview: QLPreviewView?
+
+    init(snapshot: ShelfFileSnapshot) { self.snapshot = snapshot }
+
+    func attach(_ view: QLPreviewView) {
+        preview?.close()
+        preview = view
+        if let snapshot { view.previewItem = Item(url: snapshot.url) }
+    }
+
+    func detach(_ view: QLPreviewView) {
+        guard preview === view else { return }
+        preview = nil
+        view.close()
+    }
+
+    func close() {
+        preview?.close()
+        preview = nil
+        // SwiftUI may retain the old view after the browser has returned to its list.
+        snapshot = nil
+    }
+
+    private final class Item: NSObject, QLPreviewItem {
+        let previewItemURL: URL?
+
+        init(url: URL) { previewItemURL = url }
+    }
+}
+
 private struct ShelfQuickLook: NSViewRepresentable {
-    let snapshot: ShelfFileSnapshot
+    let lease: ShelfPreviewLease
+
+    func makeCoordinator() -> ShelfPreviewLease { lease }
 
     func makeNSView(context: Context) -> QLPreviewView {
         let view = QLPreviewView(frame: .zero, style: .compact)!
         view.shouldCloseWithWindow = false
         view.autostarts = false
-        view.previewItem = Item(snapshot: snapshot)
+        context.coordinator.attach(view)
         return view
     }
 
     func updateNSView(_ view: QLPreviewView, context: Context) {}
 
-    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
-        view.close()
-    }
-
-    private final class Item: NSObject, QLPreviewItem {
-        let snapshot: ShelfFileSnapshot
-        var previewItemURL: URL? { snapshot.url }
-
-        init(snapshot: ShelfFileSnapshot) { self.snapshot = snapshot }
+    static func dismantleNSView(_ view: QLPreviewView, coordinator: ShelfPreviewLease) {
+        coordinator.detach(view)
     }
 }
 
@@ -410,7 +548,7 @@ private struct ShelfFileDragGrip: NSViewRepresentable {
     }
 }
 
-private final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate {
+final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate {
     private static let queue: OperationQueue = {
         let queue = OperationQueue()
         queue.qualityOfService = .userInitiated

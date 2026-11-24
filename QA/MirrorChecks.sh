@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-# Uses a logged-in macOS desktop and a synthetic camera source.
-# Pass a directory to save PNGs rendered from the fixture popover.
+# Uses an offscreen AppKit panel and a synthetic camera source.
+# Pass a directory to save PNGs rendered from the fixture detail.
 root_dir=$(cd "$(dirname "$0")/.." && pwd)
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dynamic-continent-mirror.XXXXXXXX")
 trap 'rm -r "$work_dir"' EXIT

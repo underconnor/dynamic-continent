@@ -1,0 +1,17 @@
+{
+  "도구 편집": "Edit Tools",
+  "도구 편집 완료": "Finish Editing Tools",
+  "표시할 도구가 없습니다.": "No tools to show.",
+  "끌어서 순서 변경": "Drag to rearrange",
+  "도구 편집판": "Tool Board",
+  "도구 앞으로 이동": "Move Tool Earlier",
+  "도구 뒤로 이동": "Move Tool Later",
+  "도구 제거": "Remove Tool",
+  "%@ 편집": "Edit %@",
+  "%@ 도구 제거": "Remove %@",
+  "%@ 도구 앞으로 이동": "Move %@ Earlier",
+  "%@ 도구 뒤로 이동": "Move %@ Later",
+  "기본 도구 복원": "Restore Default Tools",
+  "최근 색상 없음": "No recent color",
+  "선반의 도구 탭에 이 순서로 표시합니다.": "Tools appear in this order on the shelf."
+}

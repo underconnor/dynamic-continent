@@ -25,8 +25,14 @@ import sys
 
 repo, work = map(Path, sys.argv[1:])
 host = repo / "Sources" / "Host"
-for name in ("NotchShelfView.swift", "NotchShelfDashboard.swift", "AIProviderMark.swift"):
+for name in ("NotchShelfView.swift", "NotchShelfDashboard.swift", "NotchShelfTools.swift", "AIProviderMark.swift"):
     (work / name).write_text((host / name).read_text())
+with (work / "NotchShelfView.swift").open("a") as shelf:
+    shelf.write("""
+extension NotchShelfView {
+    var contentOpacityForCheck: CGFloat { CGFloat(content.layer?.opacity ?? 0) }
+}
+""")
 
 def replace(source, old, new):
     if old not in source:
@@ -58,6 +64,8 @@ controller = (host / "NotchDropController.swift").read_text()
 for original, fixture in [
     ("NSApp.isActive", "NotchPickerChecks.keyboardAppIsActive"),
     ("NSApp.keyWindow", "NotchPickerChecks.keyWindow"),
+    ("NSWorkspace.shared.accessibilityDisplayShouldReduceMotion", "NotchPickerChecks.reducesMotion"),
+    ("CACurrentMediaTime()", "NotchPickerChecks.inlineClock()"),
     ("NSApp.activate()", "NotchPickerChecks.requestActivation()"),
     ("NSWorkspace.shared.frontmostApplication", "NotchPickerChecks.frontmostApplication"),
     ("previous.activate()", "NotchPickerChecks.restoreApplication(previous)"),
@@ -90,7 +98,18 @@ extension NotchDropController {
     var destinationForCheck: NotchFileDropView { dropView }
     var boardForCheck: NSPasteboard { dragPasteboard }
     var shelfWindowForCheck: NSWindow { shelfPanel }
-    var hasSavedPopoverFocusForCheck: Bool { focusBeforePopover != nil }
+    var inlineMotionInProgressForCheck: Bool { inlineMotion != nil }
+    var detailOpacityForCheck: CGFloat { inlineView.detail?.superview?.alphaValue ?? 0 }
+    var normalShelfOpacityForCheck: CGFloat { shelfView.isHidden ? 0 : shelfView.contentOpacityForCheck }
+    var normalSurfaceForCheck: CALayer { shelfView.layer! }
+    var inlineSurfaceForCheck: CALayer { inlineView.layer! }
+    var shelfAcceptsClicksForCheck: Bool { shelfContainer.acceptsShelfClicks }
+    func sampleInlineMotionForCheck(after elapsed: TimeInterval) {
+        guard let motion = inlineMotion else { return }
+        NotchPickerChecks.inlineClockOverride = motion.started + elapsed
+        stepInlineMotion()
+        NotchPickerChecks.inlineClockOverride = nil
+    }
     func openPassiveShelfForCheck() { presentShelf() }
     func focusKeyboardShelfForCheck() { focusKeyboardShelf() }
     func performShelfActionForCheck(_ action: NotchShelfAction) { performShelfAction(action) }
@@ -138,6 +157,6 @@ PY
 
 binary="$app/MacOS/NotchPickerChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$work/AIProviderMark.swift" \
-    "$work/NotchShelfView.swift" "$work/NotchShelfDashboard.swift" "$work/NotchDropPanels.swift" \
+    "$work/NotchShelfView.swift" "$work/NotchShelfDashboard.swift" "$work/NotchShelfTools.swift" "$work/NotchDropPanels.swift" \
     "$work/NotchDropController.swift" "$repo/QA/NotchPickerChecks.swift" -o "$binary"
 "$binary"

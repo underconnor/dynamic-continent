@@ -479,10 +479,18 @@ final class ShelfAgendaStore: ObservableObject {
 struct ShelfAgendaView: View {
     @ObservedObject var store: ShelfAgendaStore
     let kind: AgendaKind
+    var embedded = false
+    var openConnections: (() -> Void)? = nil
+    var onContentHeightChange: ((CGFloat) -> Void)? = nil
     @State private var refreshCount = 0
     @State private var openFailed = false
     @State private var selectedDate: ShelfCalendarDay?
     @State private var visibleMonth: ShelfCalendarDay?
+    @FocusState private var focusedDay: ShelfCalendarDay?
+
+    static func embeddedContentHeight(for kind: AgendaKind) -> CGFloat {
+        kind == .calendar ? 244 : 112
+    }
 
     private struct Refresh: Equatable {
         let kind: AgendaKind
@@ -493,45 +501,79 @@ struct ShelfAgendaView: View {
     }
 
     var body: some View {
+        if embedded {
+            GeometryReader { geometry in
+                let wide = geometry.size.width >= 460
+                let height = geometry.size.width > 0 ? embeddedHeight(wide: wide) : nil
+                agendaBody(wide: wide)
+                    .onChange(of: height, initial: true) { _, height in
+                        if let height { onContentHeightChange?(height) }
+                    }
+            }
+        } else {
+            agendaBody(wide: false)
+        }
+    }
+
+    private func embeddedHeight(wide: Bool) -> CGFloat {
+        if kind == .calendar { return wide ? Self.embeddedContentHeight(for: kind) : 322 }
+        let compact = Self.embeddedContentHeight(for: kind)
+        guard store.access(for: kind) == .connected, case .loaded(let items) = store.reminders, !items.isEmpty else {
+            return compact
+        }
+        return 89 + 33 * CGFloat(min(items.count, 4)) + (store.completionFailure == nil ? 0 : 30)
+    }
+
+    private func agendaBody(wide: Bool) -> some View {
         let calendar = store.displayCalendar
         let now = store.currentDate
         let today = calendar.dateInterval(of: .day, for: now)
         let date = selectedDate?.date(in: calendar) ?? now
         let day = calendar.dateInterval(of: .day, for: date)
         let selectedDay = day == today ? nil : day
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(kind.title, systemImage: kind.symbol)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if store.access(for: kind) == .connected {
-                    Button { refreshCount += 1 } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .accessibilityLabel(DCText("새로 고침"))
-                    .help(DCText("새로 고침"))
+        return VStack(alignment: .leading, spacing: embedded ? 7 : 12) {
+            if !embedded {
+                HStack {
+                    Label(kind.title, systemImage: kind.symbol)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if store.access(for: kind) == .connected { refreshButton }
                 }
             }
             if kind == .calendar, let today, let day,
                let month = ShelfCalendarMonth(containing: visibleMonth?.date(in: calendar) ?? date, calendar: calendar) {
-                monthView(month, today: today, selected: day, calendar: calendar)
-                Divider()
-                heading(formattedDate(day.start, calendar: calendar, date: .complete))
-                switch store.access(for: .calendar) {
-                case .connected: calendarContent(day: day, today: today, calendar: calendar)
-                default: accessMessage
+                if wide {
+                    HStack(alignment: .top, spacing: 13) {
+                        monthView(month, today: today, selected: day, calendar: calendar)
+                            .frame(width: 223)
+                        Divider()
+                        selectedDayView(day, today: today, calendar: calendar)
+                            .padding(.top, 5)
+                    }
+                } else {
+                    monthView(month, today: today, selected: day, calendar: calendar)
+                    Divider()
+                    selectedDayView(day, today: today, calendar: calendar)
                 }
-            } else if kind == .reminders && store.access(for: .reminders) == .connected {
-                remindersContent
+            } else if embedded && kind == .reminders {
+                VStack(alignment: .leading, spacing: 8) {
+                    if case .loaded(let items) = store.reminders, !items.isEmpty,
+                       store.access(for: kind) == .connected {
+                        heading(DCText("미완료 %d개", items.count))
+                    }
+                    agendaReminders
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                accessMessage
+                agendaReminders
             }
             if let failure = store.completionFailure, kind == .reminders,
                case .loaded(let items) = store.reminders, let item = items.first(where: { $0.id == failure }) {
                 Label(DCText("%@ 완료를 저장하지 못했습니다. 다시 시도해 주세요.", item.displayTitle),
                       systemImage: "exclamationmark.circle")
                     .font(.caption)
+                    .lineLimit(2)
             }
             Divider()
             if openFailed {
@@ -539,10 +581,15 @@ struct ShelfAgendaView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Button(DCText("%@ 앱 열기", kind.title)) { openApp() }
+            if embedded {
+                embeddedActions
+            } else {
+                Button(DCText("%@ 앱 열기", kind.title)) { openApp() }
+            }
         }
-        .padding(16)
-        .frame(width: 330, alignment: .leading)
+        .padding(embedded ? 0 : 16)
+        .frame(width: embedded ? nil : 330, alignment: .leading)
+        .frame(maxWidth: embedded ? .infinity : nil, maxHeight: embedded ? .infinity : nil, alignment: .topLeading)
         .task(id: Refresh(kind: kind, access: store.access(for: kind), count: refreshCount, selectedDay: selectedDay)) {
             if kind == .calendar, let selectedDay {
                 await store.refreshSelectedDay(selectedDay)
@@ -572,11 +619,59 @@ struct ShelfAgendaView: View {
         .onDisappear { store.clear(kind) }
     }
 
+    private func selectedDayView(_ day: DateInterval, today: DateInterval, calendar: Calendar) -> some View {
+        VStack(alignment: .leading, spacing: embedded ? 7 : 12) {
+            heading(formattedDate(day.start, calendar: calendar, date: .complete))
+            calendarContent(day: day, today: today, calendar: calendar)
+        }
+        .frame(maxWidth: .infinity, maxHeight: embedded ? .infinity : nil, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private var agendaReminders: some View {
+        if kind == .reminders && store.access(for: kind) == .connected {
+            remindersContent
+        } else {
+            accessMessage
+        }
+    }
+
+    private var refreshButton: some View {
+        agendaButton { refreshCount += 1 } label: {
+            Image(systemName: "arrow.clockwise")
+                .frame(minWidth: embedded ? 24 : nil, minHeight: embedded ? 24 : nil)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(DCText("새로 고침"))
+        .help(DCText("새로 고침"))
+    }
+
+    private var embeddedActions: some View {
+        HStack(spacing: 8) {
+            if store.access(for: kind) == .connected {
+                refreshButton
+            } else if [.off, .needsPermission].contains(store.access(for: kind)), let openConnections {
+                agendaButton(action: openConnections) { Text(DCText("연결 설정 열기")) }
+                    .foregroundStyle(.tint)
+            }
+            Spacer(minLength: 0)
+            agendaButton(action: openApp) {
+                Label(DCText("%@ 앱 열기", kind.title), systemImage: "arrow.up.right")
+                    .lineLimit(1)
+            }
+        }
+        .font(.callout)
+        .buttonStyle(.borderless)
+        .frame(minHeight: 24)
+    }
+
     @ViewBuilder
     private var accessMessage: some View {
         switch store.access(for: kind) {
         case .off, .needsPermission:
-            message(DCText("Dynamic Continent 설정 › 연결에서 %@ 접근을 허용하면 여기에 표시됩니다.", kind.title))
+            message(embedded && openConnections != nil
+                    ? DCText("연결 설정에서 %@ 접근을 허용하세요.", kind.title)
+                    : DCText("Dynamic Continent 설정 › 연결에서 %@ 접근을 허용하면 여기에 표시됩니다.", kind.title))
         case .denied:
             message(DCText("시스템 설정의 개인정보 보호 및 보안에서 %@ 접근을 허용해 주세요.", kind.title))
         case .restricted:
@@ -594,22 +689,32 @@ struct ShelfAgendaView: View {
         let monthLabel = month.interval.start.formatted(
             Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).year().month(.wide)
         )
-        return VStack(spacing: 7) {
+        let selectionIsInMonth = selected.start >= month.interval.start && selected.start < month.interval.end
+        let keyboardDay = selectionIsInMonth ? selected.start : month.interval.start
+        return VStack(spacing: embedded ? 5 : 7) {
             HStack(spacing: 5) {
                 Text(monthLabel)
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(DCText("오늘")) {
+                agendaButton {
                     selectedDate = nil
                     visibleMonth = nil
+                } label: {
+                    Text(DCText("오늘"))
+                        .padding(.horizontal, embedded ? 5 : 0)
+                        .frame(minHeight: embedded ? 24 : nil)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(DCText("오늘로 이동"))
                 .controlSize(.small)
                 monthButton("이전 달", symbol: "chevron.backward", offset: -1, from: month.interval.start, calendar: calendar)
                 monthButton("다음 달", symbol: "chevron.forward", offset: 1, from: month.interval.start, calendar: calendar)
             }
-            Grid(horizontalSpacing: 3, verticalSpacing: 3) {
+            .buttonStyle(.borderless)
+            Grid(horizontalSpacing: 3, verticalSpacing: embedded ? 2 : 3) {
                 GridRow {
                     ForEach(0..<7) { column in
                         Text(weekdays[(calendar.firstWeekday - 1 + column) % 7])
@@ -624,9 +729,9 @@ struct ShelfAgendaView: View {
                         ForEach(0..<7) { column in
                             if let date = month.weeks[row][column] {
                                 dateButton(date, isToday: today.start == date, isSelected: selected.start == date,
-                                           calendar: calendar)
+                                           isKeyboardEntry: date == keyboardDay, calendar: calendar)
                             } else {
-                                Color.clear.frame(height: 25).accessibilityHidden(true)
+                                Color.clear.frame(height: dayCellHeight).accessibilityHidden(true)
                             }
                         }
                     }
@@ -635,32 +740,37 @@ struct ShelfAgendaView: View {
         }
     }
 
+    private var dayCellHeight: CGFloat { embedded ? 23 : 25 }
+
     private func monthButton(_ label: String, symbol: String, offset: Int, from month: Date,
                              calendar: Calendar) -> some View {
-        Button {
+        agendaButton {
             guard let moved = calendar.date(byAdding: .month, value: offset, to: month) else { return }
             visibleMonth = ShelfCalendarDay(moved, calendar: calendar)
         } label: {
             Image(systemName: symbol)
-                .frame(width: 14)
+                .frame(width: embedded ? 24 : 14, height: embedded ? 24 : nil)
+                .contentShape(Rectangle())
         }
         .controlSize(.small)
         .accessibilityLabel(DCText(label))
         .help(DCText(label))
     }
 
-    private func dateButton(_ date: Date, isToday: Bool, isSelected: Bool, calendar: Calendar) -> some View {
+    private func dateButton(_ date: Date, isToday: Bool, isSelected: Bool, isKeyboardEntry: Bool,
+                            calendar: Calendar) -> some View {
         let shape = RoundedRectangle(cornerRadius: 6)
-        return Button {
-            selectedDate = ShelfCalendarDay(date, calendar: calendar)
+        let day = ShelfCalendarDay(date, calendar: calendar)
+        return agendaButton(isKeyboardEntry: isKeyboardEntry) {
+            selectedDate = day
         } label: {
             Text(calendar.component(.day, from: date).formatted(.number.locale(DCLanguage.current.locale)))
                 .font(.callout.weight(isSelected || isToday ? .semibold : .regular))
                 .monospacedDigit()
-                .frame(maxWidth: .infinity, minHeight: 25)
-                .background(isSelected ? Color.accentColor.opacity(0.24) : .clear, in: shape)
+                .frame(maxWidth: .infinity, minHeight: dayCellHeight)
+                .background(isSelected ? Color.accentColor.opacity(0.18) : .clear, in: shape)
                 .overlay {
-                    if isSelected { shape.strokeBorder(.primary.opacity(0.65), lineWidth: 1.5) }
+                    if isSelected { shape.strokeBorder(.primary.opacity(0.55), lineWidth: 1.5) }
                     else if isToday { shape.strokeBorder(Color.accentColor, lineWidth: 1) }
                 }
                 .contentShape(Rectangle())
@@ -669,20 +779,61 @@ struct ShelfAgendaView: View {
         .accessibilityLabel(formattedDate(date, calendar: calendar, date: .complete))
         .accessibilityValue(isToday ? DCText("오늘") : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .focused($focusedDay, equals: day)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            guard embedded, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+            let offset: Int
+            switch press.key {
+            case .leftArrow: offset = -1
+            case .rightArrow: offset = 1
+            case .upArrow: offset = -7
+            case .downArrow: offset = 7
+            default: return .ignored
+            }
+            guard let target = calendar.date(byAdding: .day, value: offset, to: date) else { return .ignored }
+            let targetDay = ShelfCalendarDay(target, calendar: calendar)
+            selectedDate = targetDay
+            visibleMonth = targetDay
+            focusedDay = targetDay
+            return .handled
+        }
+    }
+
+    @ViewBuilder
+    private func agendaButton<Label: View>(isKeyboardEntry: Bool = true, action: @escaping () -> Void,
+                                           @ViewBuilder label: () -> Label) -> some View {
+        let button = Button(action: action, label: label)
+        if embedded {
+            // The island's keyboard session supports editing and traversing the agenda
+            // even when activation-only controls are skipped by the system Tab policy.
+            button.focusable(isKeyboardEntry, interactions: .edit)
+                .onKeyPress(keys: [.space, .return], phases: .down) { press in
+                    guard press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+                    action()
+                    return .handled
+                }
+        } else {
+            button
+        }
     }
 
     @ViewBuilder
     private func calendarContent(day: DateInterval, today: DateInterval, calendar: Calendar) -> some View {
-        if day == today {
+        if store.access(for: kind) != .connected {
+            accessMessage
+        } else if day == today {
             switch store.calendarAgenda {
             case .failed:
                 calendarReadFailed
             case .loaded(let agenda) where agenda.day == day:
                 dayEvents(agenda.today, on: day, isToday: true, calendar: calendar)
-                heading(DCText("다음 일정"))
                 if let next = agenda.next {
-                    eventRow(next, showDate: true, calendar: calendar)
-                } else {
+                    if !embedded || !next.occurs(in: day) {
+                        heading(DCText("다음 일정"))
+                        eventRow(next, showDate: true, calendar: calendar)
+                    }
+                } else if !embedded {
+                    heading(DCText("다음 일정"))
                     message(DCText("앞으로 %lld일 동안 예정된 일정이 없습니다.", Int64(ShelfTodayAgenda.upcomingDays)))
                 }
             default: loading
@@ -706,6 +857,15 @@ struct ShelfAgendaView: View {
             message(isToday ? DCText("오늘 일정이 없습니다.") : DCText("선택한 날짜에 일정이 없습니다."))
         } else if events.count <= 2 {
             eventRows(events, on: day, calendar: calendar)
+        } else if embedded {
+            List(events) { event in
+                eventRow(event, showDate: !event.isAllDay && event.start < day.start, calendar: calendar)
+                    .listRowInsets(.init(top: 3, leading: 0, bottom: 3, trailing: 0))
+                    .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .accessibilityLabel(DCText("선택한 날짜의 일정"))
         } else {
             ScrollView { eventRows(events, on: day, calendar: calendar) }
                 .frame(idealHeight: 108, maxHeight: 108)
@@ -714,7 +874,7 @@ struct ShelfAgendaView: View {
     }
 
     private func eventRows(_ events: [ShelfAgendaEvent], on day: DateInterval, calendar: Calendar) -> some View {
-        LazyVStack(alignment: .leading, spacing: 9) {
+        LazyVStack(alignment: .leading, spacing: embedded ? 6 : 9) {
             ForEach(events) { event in
                 eventRow(event, showDate: !event.isAllDay && event.start < day.start, calendar: calendar)
             }
@@ -732,6 +892,15 @@ struct ShelfAgendaView: View {
                 message(DCText("완료할 미리 알림이 없습니다."))
             } else if items.count <= 3 {
                 reminderRows(items)
+            } else if embedded {
+                List(items) { reminder in
+                    reminderRow(reminder)
+                        .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel(DCText("미완료 미리 알림"))
             } else {
                 ScrollView { reminderRows(items) }
                     .frame(idealHeight: 200, maxHeight: 200)
@@ -741,8 +910,11 @@ struct ShelfAgendaView: View {
     }
 
     private func reminderRows(_ items: [ShelfAgendaReminder]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(items) { reminder in reminderRow(reminder) }
+        LazyVStack(alignment: .leading, spacing: embedded ? 7 : 10) {
+            ForEach(items) { reminder in
+                if embedded, reminder.id != items.first?.id { Divider() }
+                reminderRow(reminder)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -767,7 +939,9 @@ struct ShelfAgendaView: View {
 
     private func eventRow(_ event: ShelfAgendaEvent, showDate: Bool, calendar: Calendar) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(event.displayTitle).lineLimit(2)
+            Text(event.displayTitle)
+                .font(embedded ? .callout : .body)
+                .lineLimit(2)
             Text(eventTime(event, showDate: showDate, calendar: calendar))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -794,7 +968,7 @@ struct ShelfAgendaView: View {
     private func reminderRow(_ reminder: ShelfAgendaReminder) -> some View {
         HStack(alignment: .top, spacing: 8) {
             if reminder.canComplete {
-                Button {
+                agendaButton {
                     if store.completeReminder(reminder.id) { refreshCount += 1 }
                 } label: {
                     Image(systemName: "circle")
@@ -809,20 +983,39 @@ struct ShelfAgendaView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 22)
                     .accessibilityLabel(DCText("읽기 전용"))
+                    .accessibilityHidden(embedded)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(reminder.displayTitle).lineLimit(2)
-                if let list = reminder.list { Text(list).font(.caption).foregroundStyle(.secondary) }
-                if let due = reminder.due {
-                    let dueDate = due.date.formatted(Date.FormatStyle(date: .abbreviated, time: due.includesTime ? .shortened : .omitted,
-                                                                     locale: DCLanguage.current.locale))
-                    Text(DCText("기한 %@", dueDate))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Text(reminder.displayTitle)
+                    .font(embedded ? .callout : .body)
+                    .lineLimit(embedded ? 1 : 2)
+                    .help(reminder.displayTitle)
+                if embedded {
+                    let details = [reminder.list, reminder.due.map(reminderDue), reminder.canComplete ? nil : DCText("읽기 전용")]
+                        .compactMap { $0 }
+                    if !details.isEmpty {
+                        Text(details.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    if let list = reminder.list { Text(list).font(.caption).foregroundStyle(.secondary) }
+                    if let due = reminder.due {
+                        Text(reminderDue(due))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private func reminderDue(_ due: ShelfAgendaReminder.Due) -> String {
+        let dueDate = due.date.formatted(Date.FormatStyle(date: .abbreviated, time: due.includesTime ? .shortened : .omitted,
+                                                         locale: DCLanguage.current.locale))
+        return DCText("기한 %@", dueDate)
     }
 
     private func openApp() {

@@ -8,6 +8,8 @@
   "거울을 열어 둔 동안 카메라 영상을 표시합니다.": "See your camera preview while Mirror is open.",
   "권한 확인 중": "Checking permissions",
   "권한을 확인하지 못했습니다. 다시 시도해 주세요.": "Could not check permissions. Try again.",
+  "연결 설정 열기": "Open Connections",
+  "연결 설정에서 %@ 접근을 허용하세요.": "Allow %@ access in Connections settings.",
   "기한 %@": "Due %@",
   "끄기": "Turn Off",
   "노치에서 %@ 끄기": "Turn off %@ in the notch",

@@ -77,7 +77,9 @@ struct HostSettingsView: View {
     @AppStorage(NotchShelfPreferences.densityKey) private var density = NotchShelfDensity.comfortable
     @AppStorage(NotchShelfPreferences.themeKey) private var theme = NotchShelfTheme.island
     @AppStorage(NotchShelfPreferences.accentKey) private var accent = NotchShelfAccent.system
-    @AppStorage(NotchShelfPreferences.favoritesKey) private var favoritePreference: String?
+    @AppStorage(NotchShelfPreferences.toolsKey) private var toolPreference: String?
+    @AppStorage(NotchShelfPreferences.favoritesKey) private var legacyTools: String?
+    @AppStorage(NotchShelfPreferences.lastColorKey) private var lastSampledColor: String?
     @AppStorage(NotchShelfPreferences.widgetsKey) private var widgetPreference: String?
     @AppStorage(ShelfPackingListExperiment.preferenceKey) private var packingListEnabled = false
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
@@ -142,7 +144,7 @@ struct HostSettingsView: View {
         .onChange(of: density) { refreshDrop() }
         .onChange(of: theme) { refreshDrop() }
         .onChange(of: accent) { refreshDrop() }
-        .onChange(of: favoritePreference) { refreshDrop() }
+        .onChange(of: toolPreference) { refreshDrop() }
         .onChange(of: widgetPreference) { refreshDrop() }
         .onChange(of: packingListEnabled) {
             if !packingListEnabled { showsPackingListSheet = false }
@@ -421,84 +423,89 @@ struct HostSettingsView: View {
         }
     }
 
-    private var favorites: [NotchShelfTool] {
-        NotchShelfPreferences.decodeFavorites(favoritePreference)
+    private var boardTools: [NotchShelfTool] {
+        NotchShelfPreferences.decodeTools(toolPreference, legacy: legacyTools)
+    }
+
+    private var addableTools: [NotchShelfTool] {
+        var availability = NotchShelfState()
+        availability.showsPackingList = packingListEnabled
+        availability.lastSampledColor = lastSampledColor
+        return availability.availableTools.filter { !boardTools.contains($0) }
     }
 
     private var toolsSettings: some View {
         Section {
-            ForEach(favorites) { tool in
+            if boardTools.isEmpty {
+                Text(DCText("표시할 도구가 없습니다.")).foregroundStyle(.secondary)
+            }
+            ForEach(boardTools) { tool in
                 LabeledContent {
-                    Menu {
-                        Menu(DCText("다른 도구로 교체")) { favoriteChoices(replacing: tool) }
-                        Divider()
-                        if tool != favorites.first {
-                            Button(DCText("앞으로 이동")) { moveFavorite(tool, by: -1) }
+                    HStack(spacing: 4) {
+                        toolMoveButton(tool, offset: -1)
+                        toolMoveButton(tool, offset: 1)
+                        Button {
+                            saveTools(boardTools.filter { $0 != tool })
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
                         }
-                        if tool != favorites.last {
-                            Button(DCText("뒤로 이동")) { moveFavorite(tool, by: 1) }
-                        }
-                        Button(DCText("즐겨찾기에서 제거"), role: .destructive) {
-                            saveFavorites(favorites.filter { $0 != tool })
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                        .help(DCText("도구 제거"))
+                        .accessibilityLabel(DCText("%@ 도구 제거", tool.title))
                     }
-                    .menuStyle(.borderlessButton)
-                    .help(DCText("교체, 순서 변경 및 제거"))
-                    .accessibilityLabel(DCText("%@ 즐겨찾기 옵션", tool.title))
+                    .buttonStyle(.borderless)
                 } label: {
-                    arrangementLabel(tool.title, symbol: tool.symbol, showsInactive: tool == .packingList && !packingListEnabled)
+                    if tool == .copyLastColor, lastSampledColor == nil {
+                        Label(tool.title, systemImage: tool.symbol)
+                        Text(DCText("최근 색상 없음")).foregroundStyle(.secondary)
+                    } else {
+                        arrangementLabel(tool.title, symbol: tool.symbol, showsInactive: tool == .packingList && !packingListEnabled)
+                    }
                 }
             }
-            if favorites.count < NotchShelfTool.maximumFavorites {
+            if !addableTools.isEmpty {
                 LabeledContent(DCText("도구 추가")) {
-                    Menu(DCText("도구 선택")) { favoriteChoices() }
-                }
-            } else {
-                LabeledContent(DCText("즐겨찾기가 가득 찼습니다")) {
-                    Menu(DCText("교체할 도구 선택")) {
-                        ForEach(favorites) { tool in
-                            Menu(tool.title) { favoriteChoices(replacing: tool) }
+                    Menu(DCText("도구 선택")) {
+                        ForEach(addableTools) { tool in
+                            Button {
+                                saveTools(boardTools + [tool])
+                            } label: {
+                                Label(tool.title, systemImage: tool.symbol)
+                            }
                         }
                     }
                 }
             }
-            if favorites != NotchShelfTool.defaultFavorites {
-                Button(DCText("기본 즐겨찾기 복원")) { favoritePreference = nil }
+            if boardTools != NotchShelfTool.defaultTools {
+                Button(DCText("기본 도구 복원")) { saveTools(NotchShelfTool.defaultTools) }
             }
         } header: {
-            Text(DCText("즐겨찾기"))
+            Text(DCText("도구 편집판"))
         } footer: {
-            Text(DCText("즐겨찾기는 이 순서로 표시됩니다. 나머지는 선반의 ‘모든 도구’에서 열 수 있습니다."))
+            Text(DCText("선반의 도구 탭에 이 순서로 표시합니다."))
         }
     }
 
-    private func favoriteChoices(replacing oldTool: NotchShelfTool? = nil) -> some View {
-        ForEach(NotchShelfTool.allCases.filter { !favorites.contains($0) && (packingListEnabled || $0 != .packingList) }) { tool in
-            Button {
-                var updated = favorites
-                if let oldTool, let index = updated.firstIndex(of: oldTool) {
-                    updated[index] = tool
-                } else {
-                    updated.append(tool)
-                }
-                saveFavorites(updated)
-            } label: {
-                Label(tool.title, systemImage: tool.symbol)
-            }
+    private func toolMoveButton(_ tool: NotchShelfTool, offset: Int) -> some View {
+        let earlier = offset < 0
+        return Button {
+            var tools = boardTools
+            guard let index = tools.firstIndex(of: tool), tools.indices.contains(index + offset) else { return }
+            tools.swapAt(index, index + offset)
+            saveTools(tools)
+        } label: {
+            Image(systemName: earlier ? "arrow.up" : "arrow.down")
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
         }
+        .help(earlier ? DCText("도구 앞으로 이동") : DCText("도구 뒤로 이동"))
+        .accessibilityLabel(earlier ? DCText("%@ 도구 앞으로 이동", tool.title) : DCText("%@ 도구 뒤로 이동", tool.title))
+        .disabled(earlier ? tool == boardTools.first : tool == boardTools.last)
     }
 
-    private func moveFavorite(_ tool: NotchShelfTool, by offset: Int) {
-        var updated = favorites
-        guard let index = updated.firstIndex(of: tool), updated.indices.contains(index + offset) else { return }
-        updated.swapAt(index, index + offset)
-        saveFavorites(updated)
-    }
-
-    private func saveFavorites(_ tools: [NotchShelfTool]) {
-        favoritePreference = NotchShelfPreferences.encodeFavorites(tools)
+    private func saveTools(_ tools: [NotchShelfTool]) {
+        toolPreference = NotchShelfPreferences.encodeTools(tools)
     }
 
     private var connectionSettings: some View {

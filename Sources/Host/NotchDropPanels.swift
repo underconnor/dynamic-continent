@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import os
 import QuartzCore
+import SwiftUI
 
 func localizedNotchFileCount(_ count: Int) -> String {
     if count == 1 { return DCText("파일 1개") }
@@ -199,28 +200,24 @@ struct NotchDropGeometry {
 
     static let shelfFeedbackHeight: CGFloat = 36
 
-    var cameraPopoverAnchorFrame: NSRect {
-        NSRect(x: dropFrame.midX - 1, y: shelfTop - 2, width: 2, height: 2)
-    }
-
-    func cameraPopoverFits(_ contentSize: NSSize) -> Bool {
-        // Leave room for the native arrow and outer frame below the anchor.
-        let frameAllowance: CGFloat = 24
-        return contentSize.width + frameAllowance <= visibleFrame.width
-            && contentSize.height + frameAllowance <= cameraPopoverAnchorFrame.minY - visibleFrame.minY
-    }
-
-    func containsCameraPopover(_ frame: NSRect) -> Bool {
-        visibleFrame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= shelfTop + 1
-    }
-
     func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136)) -> NSRect {
         let height = size.height + (showsFeedback ? Self.shelfFeedbackHeight : 0)
         return NSRect(x: dropFrame.midX - size.width / 2, y: shelfTop - height,
                       width: size.width, height: height)
     }
 
-    func fitsShelf(_ frame: NSRect) -> Bool { frame.minY >= visibleFrame.minY }
+    func fitsShelf(_ frame: NSRect) -> Bool {
+        frame.minY >= visibleFrame.minY && frame.minX >= visibleFrame.minX && frame.maxX <= visibleFrame.maxX
+    }
+
+    func inlineDetailSize(_ requested: NSSize) -> NSSize? {
+        guard requested.width.isFinite, requested.height.isFinite,
+              requested.width >= 180, requested.height >= 96 else { return nil }
+        let halfWidth = min(dropFrame.midX - visibleFrame.minX, visibleFrame.maxX - dropFrame.midX)
+        let size = NSSize(width: min(requested.width, max(0, halfWidth * 2 - 16)),
+                          height: min(requested.height, max(0, shelfTop - visibleFrame.minY - 8)))
+        return size.width >= 180 && size.height >= 96 ? size : nil
+    }
 
     func keepsShelfOpen(at point: NSPoint, size: NSSize, showsFeedback: Bool) -> Bool {
         let shelf = shelfFrame(showsFeedback: showsFeedback, size: size)
@@ -233,16 +230,25 @@ struct NotchDropGeometry {
         let radius = bounds.height / 2
         return CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
+
+    static func shelfOutline(in rect: NSRect) -> CGPath {
+        guard !rect.isEmpty else { return CGPath(rect: .zero, transform: nil) }
+        let radius = min(34, min(rect.width, rect.height) / 2)
+        return Path(roundedRect: rect, cornerRadius: radius, style: .continuous).cgPath
+    }
 }
 
 @MainActor
 final class NotchPanel: NSPanel {
     private let acceptsKeyboard: Bool
+    private let onBacktab: (() -> Bool)?
     private let onEscape: (() -> Bool)?
 
     init(content: NSView, level: NSWindow.Level, acceptsKeyboard: Bool = false,
+         onBacktab: (() -> Bool)? = nil,
          onEscape: (() -> Bool)? = nil) {
         self.acceptsKeyboard = acceptsKeyboard
+        self.onBacktab = onBacktab
         self.onEscape = onEscape
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
@@ -263,12 +269,209 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}", onEscape?() == true { return }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.type == .keyDown, event.keyCode == 48, modifiers == .shift, onBacktab?() == true { return }
+        if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}",
+           modifiers.isEmpty, onEscape?() == true { return }
         super.sendEvent(event)
     }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
+    }
+}
+
+@MainActor
+final class NotchShelfPanelRoot: NSView {
+    var acceptsShelfClicks = true
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard acceptsShelfClicks else { return nil }
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
+}
+
+@MainActor
+private final class NotchInlineBackControl: ShelfControl {
+    override func keyDown(with event: NSEvent) {
+        let character = event.charactersIgnoringModifiers
+        if (character == "\r" || character == "\u{3}"),
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+            if !event.isARepeat { performClick(nil) }
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+@MainActor
+final class NotchInlineDetailView: NSView {
+    private let material = NSVisualEffectView()
+    private let mask = CAShapeLayer()
+    private let outline = CAShapeLayer()
+    private let divider = NSView()
+    private let back = NotchInlineBackControl(icon: "chevron.left", label: DCText("뒤로"))
+    private let icon = NSImageView()
+    private let heading = NSTextField(labelWithString: "")
+    private let content = NSView()
+    private(set) var detail: NSView?
+    private var theme = NotchShelfTheme.current()
+    private var showsSurface = true
+
+    init(onBack: @escaping () -> Void) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        mask.fillColor = NSColor.black.cgColor
+        layer?.mask = mask
+        outline.fillColor = NSColor.clear.cgColor
+        outline.lineWidth = 2
+        outline.zPosition = 1
+        layer?.addSublayer(outline)
+
+        material.material = .popover
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.setAccessibilityElement(false)
+        addSubview(material)
+        addSubview(content)
+
+        back.handler = onBack
+        addSubview(back)
+
+        icon.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+        icon.contentTintColor = .secondaryLabelColor
+        icon.setAccessibilityElement(false)
+        addSubview(icon)
+        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        heading.lineBreakMode = .byTruncatingTail
+        heading.setAccessibilityRole(.staticText)
+        addSubview(heading)
+        divider.wantsLayer = true
+        divider.setAccessibilityElement(false)
+        addSubview(divider)
+        applyTheme(theme)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ view: NSView, title: String, symbol: String) {
+        detachDetail()
+        heading.stringValue = title
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        back.isEnabled = true
+        content.addSubview(view)
+        detail = view
+        needsLayout = true
+    }
+
+    func detachDetail() {
+        detail?.removeFromSuperview()
+        detail = nil
+        content.alphaValue = 1
+        back.isEnabled = false
+    }
+
+    func setDetailOpacity(_ opacity: CGFloat) { content.alphaValue = opacity }
+
+    func setSurfaceVisible(_ visible: Bool) {
+        guard showsSurface != visible else { return }
+        showsSurface = visible
+        updatePalette()
+    }
+
+    func focusDetail(prefersInput: Bool, restoring previous: NSView? = nil) {
+        guard let window, let detail else { return }
+        if let previous, (previous === back || previous === detail || previous.isDescendant(of: detail)),
+           !previous.isHiddenOrHasHiddenAncestor, window.makeFirstResponder(previous) { return }
+        if prefersInput {
+            for input in editableControls(in: detail) where window.makeFirstResponder(input) { return }
+            if detail.acceptsFirstResponder && window.makeFirstResponder(detail) { return }
+        }
+        window.makeFirstResponder(back)
+    }
+
+    func focusBackFromFirstDetailControl() -> Bool {
+        // SwiftUI can wrap reverse Tab within the hosting view before AppKit reaches the header.
+        guard let window, let detail, back.isEnabled, !isHiddenOrHasHiddenAncestor,
+              let focused = window.firstResponder as? NSView,
+              focused === back.nextValidKeyView,
+              focused === detail || focused.isDescendant(of: detail) else { return false }
+        return window.makeFirstResponder(back)
+    }
+
+    private func editableControls(in view: NSView) -> [NSView] {
+        guard !view.isHiddenOrHasHiddenAncestor else { return [] }
+        if let field = view as? NSTextField, field.isEnabled, field.isEditable { return [field] }
+        if let text = view as? NSTextView, text.isEditable { return [text] }
+        return view.subviews.flatMap { editableControls(in: $0) }
+    }
+
+    func applyTheme(_ theme: NotchShelfTheme) {
+        self.theme = theme
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let dark = theme == .dark || theme == .island
+        let name: NSAppearance.Name = switch (dark, contrast) {
+        case (true, true): .accessibilityHighContrastDarkAqua
+        case (true, false): .darkAqua
+        case (false, true): .accessibilityHighContrastAqua
+        case (false, false): .aqua
+        }
+        appearance = theme == .system ? nil : NSAppearance(named: name)
+        updatePalette()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updatePalette()
+    }
+
+    private func updatePalette() {
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        material.isHidden = !showsSurface || theme == .island || contrast || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let surface: NSColor = theme == .island ? .black : .windowBackgroundColor
+            layer?.backgroundColor = showsSurface ? surface.cgColor : nil
+            outline.isHidden = !showsSurface
+            outline.strokeColor = NSColor.labelColor.withAlphaComponent(contrast ? 0.68 : 0.12).cgColor
+            divider.layer?.backgroundColor = NSColor.separatorColor.cgColor
+            back.applyPalette(accent: .controlAccentColor, dark: dark)
+            CATransaction.commit()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        material.frame = bounds
+        let titleX: CGFloat = 53
+        back.frame = NSRect(x: 11, y: bounds.maxY - 37, width: 32, height: 32)
+        icon.frame = NSRect(x: titleX, y: bounds.maxY - 29, width: 16, height: 16)
+        heading.frame = NSRect(x: titleX + 22, y: bounds.maxY - 31, width: max(0, bounds.width - titleX - 34), height: 19)
+        divider.frame = NSRect(x: 12, y: bounds.maxY - 36, width: max(0, bounds.width - 24), height: 1)
+        content.frame = NSRect(x: 12, y: 12, width: max(0, bounds.width - 24), height: max(0, bounds.height - 54))
+        detail?.frame = content.bounds
+        let path = NotchDropGeometry.shelfOutline(in: convertToLayer(bounds))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.frame = layer?.bounds ?? .zero
+        mask.path = path
+        outline.frame = layer?.bounds ?? .zero
+        outline.path = path
+        CATransaction.commit()
+    }
+
+    func containsPresentedPoint(_ point: NSPoint) -> Bool {
+        NotchDropGeometry.shelfOutline(in: bounds).contains(point)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard containsPresentedPoint(convert(point, from: superview)) else { return nil }
+        return super.hitTest(point)
     }
 }
 

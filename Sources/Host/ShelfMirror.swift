@@ -26,7 +26,8 @@ final class ShelfMirrorModel: ObservableObject {
     @Published private(set) var state: State = .paused
     private let source: any ShelfMirrorSource
     private let onPermissionPrompt: (Bool) -> Void
-    private var isVisible = false
+    private var isPresented = false
+    private var surfaceVisible = false
     // The system request can outlast the popover's permission callback.
     private var requestingPermission = false
     private var permissionPromptActive = false
@@ -39,10 +40,24 @@ final class ShelfMirrorModel: ObservableObject {
 
     isolated deinit { finishPermissionPrompt() }
 
+    func setPresented(_ presented: Bool) {
+        let wasVisible = isVisible
+        isPresented = presented
+        updateCaptureVisibility(wasVisible: wasVisible)
+        if !presented { finishPermissionPrompt() }
+    }
+
     func setVisible(_ visible: Bool) {
-        guard visible != isVisible else { return }
-        isVisible = visible
-        if visible {
+        let wasVisible = isVisible
+        surfaceVisible = visible
+        updateCaptureVisibility(wasVisible: wasVisible)
+    }
+
+    private var isVisible: Bool { isPresented && surfaceVisible }
+
+    private func updateCaptureVisibility(wasVisible: Bool) {
+        guard isVisible != wasVisible else { return }
+        if isVisible {
             refresh()
         } else {
             stopCapture()
@@ -218,32 +233,47 @@ private final class ShelfMirrorCamera: ShelfMirrorSource {
 
 struct ShelfMirrorView: View {
     @StateObject private var model: ShelfMirrorModel
+    private let embedded: Bool
 
-    init(onPermissionPrompt: @escaping (Bool) -> Void = { _ in }) {
+    init(embedded: Bool = false, onPermissionPrompt: @escaping (Bool) -> Void = { _ in }) {
+        self.embedded = embedded
         _model = StateObject(wrappedValue: ShelfMirrorModel(source: ShelfMirrorCamera(),
                                                            onPermissionPrompt: onPermissionPrompt))
     }
 
-    init(model: ShelfMirrorModel) {
+    init(model: ShelfMirrorModel, embedded: Bool = false) {
+        self.embedded = embedded
         _model = StateObject(wrappedValue: model)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(DCText("거울"), systemImage: "camera")
-                .font(.headline)
-            ZStack {
-                Color(nsColor: .controlBackgroundColor)
-                ShelfMirrorSurface(model: model, preview: model.state.previewLayer)
-                    .accessibilityLabel(DCText("좌우 반전된 카메라 미리보기"))
-                    .accessibilityHidden(model.state.previewLayer == nil)
-                status
+        Group {
+            if embedded {
+                viewport
+                    .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(DCText("거울"), systemImage: "camera")
+                        .font(.headline)
+                    viewport.frame(width: 320, height: 240)
+                }
+                .padding(14)
             }
-            .frame(width: 320, height: 240)
-            .clipShape(.rect(cornerRadius: 10))
         }
-        .padding(14)
-        .onDisappear { model.setVisible(false) }
+        .onAppear { model.setPresented(true) }
+        .onDisappear { model.setPresented(false) }
+    }
+
+    private var viewport: some View {
+        ZStack {
+            Color(nsColor: .controlBackgroundColor)
+            ShelfMirrorSurface(model: model, embedded: embedded, preview: model.state.previewLayer)
+                .accessibilityLabel(DCText("좌우 반전된 카메라 미리보기"))
+                .accessibilityHidden(model.state.previewLayer == nil)
+            status
+        }
+        .clipShape(.rect(cornerRadius: 10))
     }
 
     @ViewBuilder
@@ -290,10 +320,11 @@ struct ShelfMirrorView: View {
 
 private struct ShelfMirrorSurface: NSViewRepresentable {
     let model: ShelfMirrorModel
+    let embedded: Bool
     let preview: CALayer?
 
     func makeNSView(context: Context) -> ShelfMirrorSurfaceView {
-        ShelfMirrorSurfaceView(model: model)
+        ShelfMirrorSurfaceView(model: model, embedded: embedded)
     }
 
     func updateNSView(_ view: ShelfMirrorSurfaceView, context: Context) {
@@ -311,14 +342,15 @@ final class ShelfMirrorSurfaceView: NSView {
     private var preview: CALayer?
     private var visibilityCheck: Task<Void, Never>?
     private var closed = false
-    private var applicationInactive = false
+    private var applicationInactive: Bool
     private var systemSleeping = false
     private var screenSleeping = false
     private var sessionInactive = false
     private var invalidated = false
 
-    init(model: ShelfMirrorModel) {
+    init(model: ShelfMirrorModel, embedded: Bool) {
         self.model = model
+        applicationInactive = embedded && NSApp?.isActive != true
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -326,12 +358,14 @@ final class ShelfMirrorSurfaceView: NSView {
             guard let window = view.window, sender === window else { return }
             view.updateVisibility()
         }
-        for name in [NSPopover.didShowNotification, NSPopover.willCloseNotification] {
-            observe(name, in: .default) { view, sender in
-                guard let window = view.window, let popover = sender as? NSPopover,
-                      popover.contentViewController?.viewIfLoaded?.window === window else { return }
-                view.closed = name == NSPopover.willCloseNotification
-                view.updateVisibility()
+        if !embedded {
+            for name in [NSPopover.didShowNotification, NSPopover.willCloseNotification] {
+                observe(name, in: .default) { view, sender in
+                    guard let window = view.window, let popover = sender as? NSPopover,
+                          popover.contentViewController?.viewIfLoaded?.window === window else { return }
+                    view.closed = name == NSPopover.willCloseNotification
+                    view.updateVisibility()
+                }
             }
         }
         for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
@@ -426,7 +460,7 @@ final class ShelfMirrorSurfaceView: NSView {
             if invalidated || closed || window == nil {
                 model.endPresentation()
             } else {
-                // The system consent window may obscure or deactivate an open popover.
+                // A system consent window can obscure or deactivate the visible detail.
                 model.setVisible(false)
             }
         }

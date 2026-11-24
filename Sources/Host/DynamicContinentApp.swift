@@ -17,7 +17,7 @@ enum DynamicContinentApp {
 }
 
 @MainActor
-final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDelegate {
+final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = HostSessionModel()
     private let usage = CodexUsageStore()
     private let agenda = ShelfAgendaStore()
@@ -27,13 +27,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var usageObservation: AnyCancellable?
     private var usageTick: Timer?
     private var dashboardRefresh: Task<Void, Never>?
-    private var toolPopover: NSPopover?
-    private var returnToApplication: NSRunningApplication?
-    private var readingAppObservation: AnyCancellable?
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
-    private let lastColorKey = "shelfLastSampledColor"
     private let timerKey = "focusTimerEnd"
     private var focusTimer: Timer?
 
@@ -137,7 +133,6 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     @objc private func applyLanguage() {
         let settingsWereKey = settingsWindow?.isKeyWindow == true
-        toolPopover?.close()
         notch.dismissForSettings()
         notch = makeNotch()
         notch.start()
@@ -291,8 +286,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
     @objc private func chooseFiles() {
         let shelf = notch
-        guard shelf.beginNativeTool(previousApplication: returnToApplication) else { return }
-        toolPopover?.close()
+        guard shelf.beginNativeTool() else { return }
         let panel = NSOpenPanel()
         panel.title = DCText("보관함에 담을 파일")
         panel.prompt = DCText("담기")
@@ -332,10 +326,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         state.canStoreClipboardFiles = model.session != nil
         let defaults = UserDefaults.standard
         state.theme = .current(in: defaults)
-        state.lastSampledColor = defaults.string(forKey: lastColorKey)
+        state.lastSampledColor = defaults.string(forKey: NotchShelfPreferences.lastColorKey)
         state.accent = defaults.string(forKey: NotchShelfPreferences.accentKey).flatMap(NotchShelfAccent.init(rawValue:)) ?? .system
         state.density = defaults.string(forKey: NotchShelfPreferences.densityKey).flatMap(NotchShelfDensity.init(rawValue:)) ?? .comfortable
-        state.favorites = NotchShelfPreferences.decodeFavorites(defaults.string(forKey: NotchShelfPreferences.favoritesKey))
+        state.tools = NotchShelfPreferences.tools(in: defaults)
         if let quota = claude.lastQuota {
             state.claude = .ready(limits: quota.windows.map {
                 NotchShelfLimit(period: $0.title, remaining: Int(($0.remainingFraction * 100).rounded()))
@@ -436,84 +430,75 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private func perform(_ action: NotchShelfAction) {
         switch action {
         case .openTray:
-            presentTool(ShelfFileBrowser(model: model, chooseFiles: { [weak self] in
-                self?.chooseFiles()
-            }, share: { [weak self] selected in
-                self?.toolPopover?.close()
-                self?.model.share(from: nil, selectedFileIDs: selected)
-            }, convertImage: { [weak self] selected, snapshot, format in
-                guard let self, notch.beginNativeTool(previousApplication: returnToApplication) else { return }
-                let activeNotch = notch
-                toolPopover?.close()
-                Task { @MainActor in
-                    let (destination, closingPanel) = await ShelfImageConversion.chooseDestination(for: selected, format: format)
-                    if notch === activeNotch { activeNotch.endNativeTool(closingWindow: closingPanel) }
-                    guard let destination else { return }
-                    do {
-                        let (vault, file) = try model.shelfFileSource(selected.id)
-                        try await Task.detached(priority: .userInitiated) {
-                            try ShelfImageConversion.export(snapshot, of: file, via: vault, to: destination, as: format)
-                        }.value
-                        notch.showFeedback(DCText("이미지 사본을 저장했습니다."), page: .tray)
-                    } catch {
-                        notch.showFeedback(shelfFileMessage(error), page: .tray)
+            let fileCount = model.session?.files.count ?? 0
+            showTool(title: DCText("파일 보관함"), symbol: "tray",
+                     size: ShelfFileBrowser.embeddedSize(fileCount: fileCount)) { session in
+                ShelfFileBrowser(model: self.model, chooseFiles: { [weak self] in
+                    self?.chooseFiles()
+                }, share: { [weak self] selected in
+                    self?.notch.dismissForSettings()
+                    self?.model.share(from: nil, selectedFileIDs: selected)
+                }, convertImage: { [weak self] selected, snapshot, format in
+                    guard let self, notch.beginNativeTool() else { return }
+                    let activeNotch = notch
+                    Task { @MainActor in
+                        let (destination, closingPanel) = await ShelfImageConversion.chooseDestination(for: selected, format: format)
+                        if notch === activeNotch { activeNotch.endNativeTool(closingWindow: closingPanel) }
+                        guard let destination else { return }
+                        do {
+                            let (vault, file) = try model.shelfFileSource(selected.id)
+                            try await Task.detached(priority: .userInitiated) {
+                                try ShelfImageConversion.export(snapshot, of: file, via: vault, to: destination, as: format)
+                            }.value
+                            notch.showFeedback(DCText("이미지 사본을 저장했습니다."), page: .tray)
+                        } catch {
+                            notch.showFeedback(shelfFileMessage(error), page: .tray)
+                        }
                     }
-                }
-            }))
+                }, embedded: true, onEmbeddedSizeChange: session.resize(toPanelSize:))
+            }
         case .setWidgets(let widgets):
             UserDefaults.standard.set(NotchShelfPreferences.encodeWidgets(widgets), forKey: NotchShelfPreferences.widgetsKey)
             notch.refresh()
             refreshDisplayedWidgets()
+        case .setTools(let tools):
+            UserDefaults.standard.set(NotchShelfPreferences.encodeTools(tools), forKey: NotchShelfPreferences.toolsKey)
+            notch.refresh()
         case .openPackingList:
             guard ShelfPackingListExperiment.isEnabled() else { return }
-            presentTool(ShelfPackingListView(model: model))
+            let count = model.session?.files.count ?? 0
+            showTool(.packingList, height: 168 + CGFloat(min(count, 5)) * 30) { _ in
+                ShelfPackingListView(model: self.model, embedded: true)
+            }
         case .openSettings: showSettings()
         case .chooseFiles: chooseFiles()
         case .openUsageDetails: showUsageDetails()
-        case .convertUnits: presentTool(ShelfUnitConverter())
+        case .convertUnits: showTool(.unitConverter, height: 176, focusesInput: true) { _ in ShelfUnitConverter() }
         case .sampleColor:
             let shelf = notch
-            guard shelf.beginNativeTool(previousApplication: returnToApplication) else { return }
-            toolPopover?.close()
+            guard shelf.beginNativeTool() else { return }
             Task { @MainActor [weak self, weak shelf] in
                 let color = await NSColorSampler().sample()
                 guard let self else { return }
                 if let shelf, notch === shelf { shelf.endNativeTool() }
                 guard let color, let code = ShelfColorCode.hex(color) else { return }
-                UserDefaults.standard.set(code, forKey: lastColorKey)
+                UserDefaults.standard.set(code, forKey: NotchShelfPreferences.lastColorKey)
                 copySampledColor(code)
             }
         case .copyLastColor:
-            if let code = UserDefaults.standard.string(forKey: lastColorKey) { copySampledColor(code) }
+            if let code = UserDefaults.standard.string(forKey: NotchShelfPreferences.lastColorKey) { copySampledColor(code) }
         case .openClock: openClock()
         case .openQuickNote: showQuickNote()
-        case .openPrompter:
-            presentTool(closeToCamera: true) { popover in
-                ShelfPrompter(readingChanged: { [weak self, weak popover] reading in
-                    guard let self, let popover, self.toolPopover === popover else { return }
-                    self.notch.setPrompterReading(reading, for: popover)
-                    popover.behavior = reading ? .applicationDefined : .transient
-                    if reading {
-                        self.observeReadingApplication(for: popover)
-                        if let app = self.returnToApplication, !app.isTerminated { app.activate() }
-                    } else {
-                        self.rememberReadingApplication(NSWorkspace.shared.frontmostApplication)
-                        self.readingAppObservation = nil
-                        NSApp.activate()
-                        popover.contentViewController?.view.window?.makeKey()
-                    }
-                }, close: { [weak popover] in popover?.performClose(nil) })
-            }
-        case .openChecklist: presentTool(ShelfChecklist())
-        case .openCalendar: presentTool(ShelfAgendaView(store: agenda, kind: .calendar))
-        case .openReminders: presentTool(ShelfAgendaView(store: agenda, kind: .reminders))
+        case .openPrompter: showPrompter()
+        case .openChecklist:
+            showTool(.checklist, height: 122, focusesInput: true) { session in ShelfChecklist(resize: session.resize(toContentHeight:)) }
+        case .openCalendar: showAgenda(.calendar)
+        case .openReminders: showAgenda(.reminders)
         case .openShortcuts: openCompanion("com.apple.shortcuts", name: DCText("단축어"))
         case .openMusic: openCompanion("com.apple.Music", name: DCText("음악"))
         case .openMirror:
-            presentTool(closeToCamera: true) { popover in
-                ShelfMirrorView { [weak popover] requesting in
-                    popover?.behavior = requesting ? .applicationDefined : .transient
-                }
+            showTool(.mirror, height: 306, focusesInput: true) { session in
+                ShelfMirrorView(embedded: true, onPermissionPrompt: session.holdForPermission)
             }
         case .openCodex: showUsageSettings(.codex)
         case .openClaude: showUsageSettings(.claude)
@@ -541,7 +526,6 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     }
 
     private func showUsageSettings(_ provider: ShelfUsageProvider) {
-        toolPopover?.close()
         notch.dismissForSettings()
         settingsSelection.usageProvider = provider
         settingsSelection.pane = .usage
@@ -555,11 +539,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         if state.showsClaude { allowed.insert(.claude) }
         if state.showsAntigravity { allowed.insert(.antigravity) }
         guard !allowed.isEmpty else { showUsageSettings(.all); return }
-        presentTool(ShelfUsageDetailsView(usage: usage, claude: claude, antigravity: antigravity,
-                                         allowedProviders: allowed) { [weak self] provider in
-            self?.showUsageSettings(provider)
+        showTool(title: DCText("AI 사용량"), symbol: "chart.bar", size: NSSize(width: 448, height: 366)) { _ in
+            ShelfUsageDetailsView(usage: self.usage, claude: self.claude, antigravity: self.antigravity,
+                                  allowedProviders: allowed) { [weak self] provider in self?.showUsageSettings(provider) }
         }
-        .frame(width: 398, height: 352))
     }
 
     @objc private func openShelf() { notch.showShelf() }
@@ -574,7 +557,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let widgets = dashboard ? dashboardWidgets : []
         if dashboard {
             // An open detail popover owns its date selection and its EventKit queries.
-            if toolPopover == nil {
+            if !notch.isInlineDetailVisible {
                 dashboardRefresh?.cancel()
                 dashboardRefresh = Task { [weak self] in
                     guard let self, notch.isDashboardVisible else { return }
@@ -645,86 +628,52 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     }
 
     @objc private func showQuickNote() {
-        presentTool(closeToCamera: false) { popover in
-            ShelfQuickNote(openPrompter: { [weak self, weak popover] in
-                guard let self, let popover, toolPopover === popover else { return }
-                perform(.openPrompter)
-            }, close: { [weak popover] in popover?.performClose(nil) })
+        showTool(.quickNote, height: 190, focusesInput: true) { session in
+            ShelfQuickNote(openPrompter: { [weak self] in
+                guard session.isCurrent else { return }
+                self?.showPrompter(pushes: true)
+            })
         }
     }
 
-    private func presentTool<Content: View>(_ content: Content, closeToCamera: Bool = false) {
-        presentTool(closeToCamera: closeToCamera) { _ in content }
-    }
-
-    private func rememberReadingApplication(_ app: NSRunningApplication?) {
-        guard let app, app.processIdentifier != NSRunningApplication.current.processIdentifier,
-              !app.isTerminated else { return }
-        returnToApplication = app
-    }
-
-    private func observeReadingApplication(for popover: NSPopover) {
-        readingAppObservation = NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.didActivateApplicationNotification)
-            .receive(on: RunLoop.main)
-            .sink { [weak self, weak popover] event in
-                guard let self, let popover, self.toolPopover === popover else { return }
-                self.rememberReadingApplication(event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
-            }
-    }
-
-    private func presentTool<Content: View>(closeToCamera: Bool, content: (NSPopover) -> Content) {
-        let activeApp = NSWorkspace.shared.frontmostApplication
-        let priorApp = activeApp?.processIdentifier == ProcessInfo.processInfo.processIdentifier
-            ? (returnToApplication ?? notch.applicationBeforeKeyboardShelf) : activeApp
-        readingAppObservation = nil
-        returnToApplication = nil
-        toolPopover?.close()
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.delegate = self
-        let controller = NSHostingController(rootView: content(popover).environment(\.locale, DCLanguage.current.locale))
-        popover.contentViewController = controller
-        controller.view.layoutSubtreeIfNeeded()
-        // Compute the size before AppKit anchors its first frame to the shelf.
-        // A zero initial size leaves the arrow behind when SwiftUI lays out.
-        let size = controller.view.fittingSize
-        if size.width > 0, size.height > 0 { popover.contentSize = size }
-        toolPopover = popover
-        returnToApplication = priorApp
-        NSApp.activate()
-        if !notch.showPopover(popover, closeToCamera: closeToCamera) {
-            if closeToCamera && notch.showPopover(popover, closeToCamera: false) {
-                popover.contentViewController?.view.window?.makeKey()
-                return
-            }
-            if let button = statusItem?.button {
-                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            } else {
-                toolPopover = nil
-                returnToApplication = nil
-                if let priorApp, !priorApp.isTerminated, NSApp.isActive { priorApp.activate() }
-                return
-            }
+    private func showPrompter(pushes: Bool = false) {
+        showTool(.prompter, height: 260, focusesInput: true, pushes: pushes) { session in
+            ShelfPrompter(readingChanged: session.setReading)
         }
-        popover.contentViewController?.view.window?.makeKey()
     }
 
-    func popoverDidClose(_ notification: Notification) {
-        guard let popover = notification.object as? NSPopover, popover === toolPopover else { return }
-        let priorApp = returnToApplication
-        readingAppObservation = nil
-        returnToApplication = nil
-        toolPopover = nil
-        popover.contentViewController = nil
-        if notch.isDashboardVisible { refreshDisplayedWidgets() }
-        guard !notch.isNativeToolActive, let priorApp, !priorApp.isTerminated else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.toolPopover == nil, NSApp.isActive, !self.notch.isKeyboardSession, !self.notch.isNativeToolActive,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == NSRunningApplication.current.processIdentifier,
-                  NSApp.keyWindow == nil || NSApp.keyWindow is NotchPanel else { return }
-            priorApp.activate()
+    private func showAgenda(_ kind: AgendaKind) {
+        let tool: NotchShelfTool = kind == .calendar ? .calendar : .reminders
+        showTool(tool, width: kind == .calendar ? 520 : 436, height: 54 + ShelfAgendaView.embeddedContentHeight(for: kind)) { session in
+            ShelfAgendaView(store: self.agenda, kind: kind, embedded: true, openConnections: { [weak self] in
+                guard let self else { return }
+                notch.dismissForSettings()
+                settingsSelection.pane = .connections
+                showSettings()
+            }, onContentHeightChange: session.resize(toContentHeight:))
         }
+    }
+
+    private func showTool<Content: View>(_ tool: NotchShelfTool, width: CGFloat = 436, height: CGFloat,
+                                         focusesInput: Bool = false, pushes: Bool = false,
+                                         @ViewBuilder content: (ShelfToolSession) -> Content) {
+        showTool(title: tool.title, symbol: tool.symbol, size: NSSize(width: width, height: height),
+                 focusesInput: focusesInput, pushes: pushes, content: content)
+    }
+
+    private func showTool<Content: View>(title: String, symbol: String, size: NSSize,
+                                         focusesInput: Bool = false, pushes: Bool = false,
+                                         @ViewBuilder content: (ShelfToolSession) -> Content) {
+        let active = NSWorkspace.shared.frontmostApplication
+        let previous = active?.processIdentifier == NSRunningApplication.current.processIdentifier
+            ? notch.applicationBeforeKeyboardShelf : active
+        dashboardRefresh?.cancel()
+        if !notch.isShelfVisible { notch.showShelf() }
+        let session = ShelfToolSession(shelf: notch, previousApplication: previous, panelWidth: size.width)
+        let host = NSHostingView(rootView: content(session).environment(\.locale, DCLanguage.current.locale))
+        session.view = host
+        notch.showInlineDetail(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput,
+                               onDismiss: session.end, pushes: pushes)
     }
 
     private func openShelfFromSettings() {

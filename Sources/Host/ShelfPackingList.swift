@@ -130,7 +130,10 @@ struct ShelfPackingListView: View {
     @State private var generation: Task<Void, Never>?
     @State private var status: String?
 
-    init(model: HostSessionModel, pasteboard: NSPasteboard = .general) {
+    private let embedded: Bool
+
+    init(model: HostSessionModel, pasteboard: NSPasteboard = .general, embedded: Bool = false) {
+        self.embedded = embedded
         self.model = model
         self.pasteboard = pasteboard
     }
@@ -143,9 +146,11 @@ struct ShelfPackingListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(DCText("보관함 체크리스트"), systemImage: "list.bullet.clipboard")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            if !embedded {
+                Label(DCText("보관함 체크리스트"), systemImage: "list.bullet.clipboard")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
             if let report {
                 Text(report.summary)
@@ -200,8 +205,8 @@ struct ShelfPackingListView: View {
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(16)
-        .frame(width: 396, height: 304)
+        .padding(embedded ? 0 : 16)
+        .frame(width: embedded ? nil : 396, height: embedded ? nil : 304)
         .onChange(of: files.map(\.id)) { status = nil }
         .onDisappear {
             generation?.cancel()

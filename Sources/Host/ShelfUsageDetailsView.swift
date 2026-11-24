@@ -141,8 +141,8 @@ struct ShelfUsageDetailsView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityLabel(DCText("AI 사용량 서비스"))
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.horizontal, visibility == nil ? 0 : 20)
+            .padding(.vertical, visibility == nil ? 5 : 12)
 
             Form {
                 switch provider {
@@ -153,6 +153,7 @@ struct ShelfUsageDetailsView: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(visibility == nil ? .hidden : .automatic)
             .id(provider)
 
             if let openSettings {
@@ -167,8 +168,7 @@ struct ShelfUsageDetailsView: View {
                     }
                     .disabled(!canRefresh)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.top, 6)
             }
         }
         .environment(\.locale, language.locale)

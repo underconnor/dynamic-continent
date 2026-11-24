@@ -16,7 +16,8 @@ struct AgendaChecks {
     static func main() {
         UserDefaults.standard.register(defaults: [DCLanguage.defaultsKey: DCLanguage.korean.rawValue])
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        let embeddedOnly = CommandLine.arguments.contains("--embedded-only")
+        app.setActivationPolicy(embeddedOnly ? .prohibited : .accessory)
         Task { @MainActor in
             await checkAccess()
             await checkCalendar()
@@ -26,7 +27,9 @@ struct AgendaChecks {
             let folder = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0, isDirectory: true) }
             do {
                 if let folder { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-                try await checkViews(evidence: folder)
+                if !embeddedOnly { try await checkViews(evidence: folder) }
+                await checkEmbeddedKeyboard()
+                try await checkEmbeddedViews(evidence: folder)
             } catch {
                 fatalError("Agenda view checks failed: \(error)")
             }
@@ -34,6 +37,310 @@ struct AgendaChecks {
             exit(EXIT_SUCCESS)
         }
         app.run()
+    }
+
+    private final class OffscreenWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    private static func checkEmbeddedKeyboard() async {
+        var backCount = 0
+        var connectionsCount = 0
+        var bridgedBacktabs = 0
+        let shell = NotchInlineDetailView { backCount += 1 }
+        let root = NotchShelfPanelRoot()
+        let window = NotchPanel(content: root, level: .floating, acceptsKeyboard: true, onBacktab: {
+            guard shell.focusBackFromFirstDetailControl() else { return false }
+            bridgedBacktabs += 1
+            return true
+        })
+        window.setFrame(NSRect(x: 50_085, y: 0, width: 350, height: 224), display: false)
+        let shelf = NotchShelfView(onAction: { _ in }, onPage: { _ in })
+        shelf.frame = root.bounds
+        shelf.autoresizingMask = [.width, .height]
+        root.addSubview(shelf)
+        shell.frame = root.bounds
+        shell.autoresizingMask = [.width, .height]
+        shell.isHidden = true
+        root.addSubview(shell)
+        let fixture = Fixture()
+        let store = makeStore(fixture)
+        precondition(NSScreen.screens.allSatisfy { !$0.frame.intersects(window.frame) })
+
+        func show(_ kind: AgendaKind) -> NSView {
+            window.makeFirstResponder(nil)
+            shelf.isHidden = true
+            shell.isHidden = false
+            let host = NSHostingView(rootView:
+                ShelfAgendaView(store: store, kind: kind, embedded: true,
+                                openConnections: { connectionsCount += 1 })
+                    .environment(\.accessibilityEnabled, true))
+            shell.display(host, title: kind.title, symbol: kind == .calendar ? "calendar" : "list.bullet.circle")
+            root.layoutSubtreeIfNeeded()
+            window.recalculateKeyViewLoop()
+            return host
+        }
+
+        func send(_ characters: String, _ code: UInt16, modifiers: NSEvent.ModifierFlags = []) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                                         windowNumber: window.windowNumber, context: nil, characters: characters,
+                                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+            window.sendEvent(event)
+        }
+
+        func focus(_ label: String, in host: NSView) -> Bool {
+            guard let control = button(named: label, in: host) else { return false }
+            return (control as AnyObject).isAccessibilityFocused?() == true
+        }
+
+        func tab(to label: String, in host: NSView, backwards: Bool = false) async {
+            send(backwards ? "\u{19}" : "\t", 48, modifiers: backwards ? .shift : [])
+            for _ in 0..<100 {
+                if focus(label, in: host) { return }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            let focused = elements(in: host).filter { ($0 as AnyObject).isAccessibilityFocused?() == true }
+                .flatMap(names(for:))
+            preconditionFailure("Expected \(label) after Tab. AX focus \(focused), first responder \(String(describing: window.firstResponder)).")
+        }
+
+        window.orderFrontRegardless()
+        window.makeKey()
+        defer { window.orderOut(nil) }
+        shelf.focusFirstControl()
+        let calendar = show(.calendar)
+        shell.focusDetail(prefersInput: false)
+        for step in 1...12 {
+            let width = 350 + CGFloat(step) / 12 * 170
+            let height = 224 + CGFloat(step) / 12 * 74
+            window.setFrame(NSRect(x: 50_260 - width / 2, y: 298 - height, width: width, height: height), display: true)
+            root.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        let connect = DCText("연결 설정 열기")
+        let today = DCText("오늘로 이동")
+        let previous = DCText("이전 달")
+        let next = DCText("다음 달")
+        await waitUntil { button(named: connect, in: calendar) != nil }
+        let back = window.firstResponder
+        precondition((back as? NSButton)?.accessibilityLabel() == DCText("뒤로"))
+        send("\r", 36)
+        send("\u{3}", 76)
+        precondition(backCount == 2, "Return and keypad Enter on the focused AppKit Back must activate it")
+
+        await tab(to: today, in: calendar)
+        send("\u{19}", 48, modifiers: .shift)
+        await waitUntil { window.firstResponder === back }
+        precondition(bridgedBacktabs == 1)
+        await tab(to: today, in: calendar)
+        send("\t", 48, modifiers: .shift)
+        await waitUntil { window.firstResponder === back }
+        precondition(bridgedBacktabs == 2)
+        await tab(to: today, in: calendar)
+        await tab(to: previous, in: calendar)
+        send(" ", 49)
+        await waitUntil { button(named: dayLabel(date(2026, 10, 1)), in: calendar) != nil }
+        await tab(to: next, in: calendar)
+        await tab(to: dayLabel(date(2026, 10, 1)), in: calendar)
+        await tab(to: next, in: calendar, backwards: true)
+        send("\r", 36)
+        await waitUntil { button(named: dayLabel(now), in: calendar) != nil }
+        await tab(to: dayLabel(now), in: calendar)
+        let tomorrow = date(2026, 11, 25)
+        send("\u{f703}", 124)
+        await waitUntil {
+            focus(dayLabel(tomorrow), in: calendar) && button(named: dayLabel(tomorrow), in: calendar).map(isSelected) == true
+        }
+        await tab(to: connect, in: calendar)
+        let openCalendar = DCText("%@ 앱 열기", AgendaKind.calendar.title)
+        await tab(to: openCalendar, in: calendar)
+        send("\t", 48)
+        await waitUntil { window.firstResponder === back }
+        await tab(to: openCalendar, in: calendar, backwards: true)
+        await tab(to: connect, in: calendar, backwards: true)
+        send(" ", 49)
+        precondition(connectionsCount == 1 && fixture.requests.isEmpty && bridgedBacktabs == 2)
+        print("Calendar keyboard: Shift-Tab from Today and Tab from Open Calendar both reach native Back. Native Back Return/keypad Enter, Tab to month controls and one day, Arrow selection, and Space on Connections. Full Keyboard Access: \(NSApp.isFullKeyboardAccessEnabled).")
+
+        let reminders = show(.reminders)
+        await waitUntil { button(named: connect, in: reminders) != nil }
+        shell.focusDetail(prefersInput: false)
+        await tab(to: connect, in: reminders)
+        send("\u{19}", 48, modifiers: .shift)
+        await waitUntil { window.firstResponder === back }
+        precondition(bridgedBacktabs == 3)
+        await tab(to: connect, in: reminders)
+        await tab(to: DCText("%@ 앱 열기", AgendaKind.reminders.title), in: reminders)
+        await tab(to: connect, in: reminders, backwards: true)
+        send("\r", 36)
+        precondition(connectionsCount == 2 && fixture.requests.isEmpty)
+        let reminder = ShelfAgendaReminder(id: "keyboard", title: "Fixture", list: nil, due: nil, canComplete: true)
+        fixture.items = [reminder]
+        await store.enableFromSettings(.reminders)
+        await waitUntil { button(named: reminder.completionLabel, in: reminders) != nil }
+        shell.focusDetail(prefersInput: false)
+        await tab(to: reminder.completionLabel, in: reminders)
+        send(" ", 49)
+        await waitUntil { fixture.writes == [reminder.id] }
+        print("Reminders keyboard: Tab and Shift-Tab through both footer actions, Return on Connections, and Space completes a focused writable item.")
+    }
+
+    private static func checkEmbeddedViews(evidence: URL?) async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+
+        for language in [DCLanguage.korean, .english] {
+            defaults.setVolatileDomain([DCLanguage.defaultsKey: language.rawValue], forName: UserDefaults.argumentDomain)
+            let code = language.languageCode
+            let dark = language == .korean
+            let fixture = Fixture()
+            var fixtureCalendar = calendar
+            fixtureCalendar.firstWeekday = 1
+            let store = ShelfAgendaStore(source: fixture, now: { now }, calendar: { fixtureCalendar })
+            var openConnectionsCount = 0
+            let width: CGFloat = 496
+            let (calendarWindow, view) = embed(store, .calendar, width: width, dark: dark) { openConnectionsCount += 1 }
+            defer { calendarWindow.orderOut(nil) }
+
+            let connect = DCText("연결 설정 열기")
+            let today = DCText("오늘로 이동")
+            let next = DCText("다음 달")
+            let previousMonth = DCText("이전 달")
+            let refresh = DCText("새로 고침")
+            await waitUntil { button(named: connect, in: view) != nil && view.bounds.size == CGSize(width: width, height: 244) }
+            precondition(!names(in: view).contains(AgendaKind.calendar.title), "Shelf chrome already provides the calendar title")
+            let chromeTitles = calendarWindow.contentView!.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+            precondition(chromeTitles == [AgendaKind.calendar.title])
+            let back = calendarWindow.contentView!.subviews.first { $0 is ShelfControl } as? ShelfControl
+            precondition(back?.accessibilityLabel() == DCText("뒤로"))
+            press(connect, in: view)
+            precondition(openConnectionsCount == 1 && fixture.requests.isEmpty && fixture.eventQueries.isEmpty)
+            try capture(view, name: "embedded-calendar-off-\(code)", in: evidence)
+
+            await store.enableFromSettings(.calendar)
+            await waitUntil {
+                guard case .loaded = store.calendarAgenda else { return false }
+                return button(named: refresh, in: view) != nil
+            }
+            try capture(view, name: "embedded-calendar-empty-\(code)", in: evidence)
+            await waitUntil { names(in: view).contains(DCText("오늘 일정이 없습니다.")) }
+            press(next, in: view)
+            await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: view) != nil }
+            press(next, in: view)
+            let lastDay = date(2027, 1, 31)
+            let eventTitle = dark ? "기말 프로젝트 제출" : "Submit the final project"
+            fixture.events = [event(eventTitle, start: lastDay + 45_000, end: lastDay + 46_800)]
+            await waitUntil { button(named: dayLabel(lastDay), in: view) != nil }
+            press(dayLabel(lastDay), in: view)
+            await waitUntil { names(in: view).contains(where: { $0.contains(eventTitle) }) }
+            precondition(isSelected(button(named: dayLabel(lastDay), in: view)!))
+            precondition(fixture.eventQueries.last == fixtureCalendar.dateInterval(of: .day, for: lastDay))
+            try capture(view, name: "embedded-calendar-six-weeks-\(code)", in: evidence)
+            try capture(calendarWindow.contentView!, name: "island-calendar-six-weeks-\(code)", in: evidence)
+            let additionalTitle = dark ? "동아리 모임" : "Club meeting"
+            fixture.events += (1...6).map { index in
+                let start = lastDay + 48_000 + Double(index) * 1_800
+                return event("\(additionalTitle) \(index)", start: start, end: start + 900)
+            }
+            press(refresh, in: view)
+            await waitUntil { names(in: view).contains(where: { $0.contains("\(additionalTitle) 1") }) }
+            try capture(calendarWindow.contentView!, name: "island-calendar-scroll-\(code)", in: evidence)
+            press(previousMonth, in: view)
+            await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: view) != nil }
+            press(today, in: view)
+            await waitUntil { button(named: dayLabel(now), in: view) != nil && names(in: view).contains(DCText("오늘 일정이 없습니다.")) }
+            fixture.fetchThrows = true
+            press(refresh, in: view)
+            await waitUntil { names(in: view).contains(DCText("캘린더를 불러오지 못했습니다. 새로 고침해 주세요.")) }
+            fixture.fetchThrows = false
+            fixture.permissions[.calendar] = .denied
+            store.updateAccess()
+            await waitUntil { names(in: view).contains(DCText("시스템 설정의 개인정보 보호 및 보안에서 %@ 접근을 허용해 주세요.", AgendaKind.calendar.title)) }
+            precondition(fixture.requests == [.calendar])
+            calendarWindow.orderOut(nil)
+
+            let (reminderWindow, reminderView) = embed(store, .reminders, width: 412, dark: dark) { openConnectionsCount += 1 }
+            defer { reminderWindow.orderOut(nil) }
+            await waitUntil { button(named: connect, in: reminderView) != nil && reminderView.bounds.height == 112 }
+            try capture(reminderView, name: "embedded-reminders-off-\(code)", in: evidence)
+            try capture(reminderWindow.contentView!, name: "island-reminders-off-\(code)", in: evidence)
+            precondition(fixture.requests == [.calendar] && fixture.reminderReads == 0)
+            await store.enableFromSettings(.reminders)
+            await waitUntil { names(in: reminderView).contains(DCText("완료할 미리 알림이 없습니다.")) }
+            let writable = dark ? "팀 공유 문서 정리" : "Review the shared team document"
+            let readonly = dark ? "학회 일정 확인" : "Check the conference schedule"
+            let due = ShelfAgendaReminder.Due(components: .init(year: 2026, month: 11, day: 25, hour: 13), calendar: calendar)
+            fixture.items = [ShelfAgendaReminder(id: "write", title: writable, list: dark ? "업무" : "Work",
+                                                 due: due, canComplete: true),
+                             ShelfAgendaReminder(id: "read", title: readonly, list: dark ? "개인" : "Personal",
+                                                 due: nil, canComplete: false)]
+            press(refresh, in: reminderView)
+            let complete = DCText("%@ 완료로 표시", writable)
+            await waitUntil { button(named: complete, in: reminderView) != nil }
+            precondition(button(named: DCText("%@ 완료로 표시", readonly), in: reminderView) == nil && fixture.writes.isEmpty)
+            precondition(names(in: reminderView).contains(where: { $0.contains(DCText("읽기 전용")) }))
+            await waitUntil { reminderView.bounds.height == 155 }
+            try capture(reminderView, name: "embedded-reminders-filled-\(code)", in: evidence)
+            try capture(reminderWindow.contentView!, name: "island-reminders-filled-\(code)", in: evidence)
+            let shortList = fixture.items
+            fixture.items += (1...8).map {
+                ShelfAgendaReminder(id: "extra-\($0)", title: dark ? "할 일 \($0)" : "Item \($0)",
+                                    list: dark ? "합성 목록" : "Sample list", due: nil, canComplete: true)
+            }
+            press(refresh, in: reminderView)
+            await waitUntil { reminderIDs(store).count == 10 && names(in: reminderView).contains(DCText("미완료 %d개", 10)) }
+            await waitUntil { reminderView.bounds.height == 221 }
+            await waitUntil { button(named: complete, in: reminderView) != nil }
+            try capture(reminderView, name: "embedded-reminders-scroll-\(code)", in: evidence)
+            fixture.items = shortList
+            press(refresh, in: reminderView)
+            await waitUntil { button(named: complete, in: reminderView) != nil }
+            fixture.writeThrows = true
+            press(complete, in: reminderView)
+            await waitUntil { names(in: reminderView).contains(where: { $0.contains(DCText("%@ 완료를 저장하지 못했습니다. 다시 시도해 주세요.", writable)) }) }
+            fixture.writeThrows = false
+            press(complete, in: reminderView)
+            await waitUntil { fixture.writes == ["write", "write"] && !names(in: reminderView).contains(where: { $0.contains(writable) }) }
+            fixture.items = []
+            press(refresh, in: reminderView)
+            await waitUntil { names(in: reminderView).contains(DCText("완료할 미리 알림이 없습니다.")) }
+            await waitUntil { reminderView.bounds.height == 112 }
+            try capture(reminderView, name: "embedded-reminders-empty-\(code)", in: evidence)
+            fixture.permissions[.reminders] = .restricted
+            store.updateAccess()
+            await waitUntil { names(in: reminderView).contains(DCText("이 Mac에서는 %@ 접근이 제한되어 있습니다.", AgendaKind.reminders.title)) }
+            precondition(fixture.requests == [.calendar, .reminders])
+
+            let (narrow, narrowView) = embed(makeStore(Fixture()), .calendar, width: 298, dark: dark, openConnections: {})
+            defer { narrow.orderOut(nil) }
+            await waitUntil { button(named: connect, in: narrowView) != nil && narrowView.bounds.height == 322 }
+            try capture(narrowView, name: "embedded-calendar-narrow-\(code)", in: evidence)
+        }
+        print("Embedded KO/EN: 496 pt two-column and 298 pt vertical calendars, six weeks, Today, Connections callback, denial/restriction, refresh failure, compact empty reminders, scrolling, completion and read-only.")
+    }
+
+    private static func embed(_ store: ShelfAgendaStore, _ kind: AgendaKind, width: CGFloat, dark: Bool,
+                              openConnections: @escaping () -> Void) -> (NSWindow, NSView) {
+        let height = ShelfAgendaView.embeddedContentHeight(for: kind)
+        let window = OffscreenWindow(contentRect: NSRect(x: 50_000, y: 0, width: width + 24, height: height + 54),
+                                     styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        let shell = NotchInlineDetailView(onBack: {})
+        shell.applyTheme(dark ? .island : .light)
+        window.contentView = shell
+        let host = NSHostingView(rootView:
+            ShelfAgendaView(store: store, kind: kind, embedded: true, openConnections: openConnections,
+                            onContentHeightChange: { [weak window] height in
+                                window?.setContentSize(CGSize(width: width + 24, height: height + 54))
+                            })
+                .environment(\.accessibilityEnabled, true))
+        shell.display(host, title: kind.title, symbol: kind == .calendar ? "calendar" : "list.bullet.circle")
+        window.orderBack(nil)
+        precondition(NSScreen.screens.allSatisfy { !$0.frame.intersects(window.frame) })
+        return (window, host)
     }
 
     private static func makeStore(_ source: Fixture) -> ShelfAgendaStore {
@@ -498,14 +805,17 @@ struct AgendaChecks {
 
     // SwiftUI's virtual nodes implement AppKit selectors without formal protocol conformance.
     private static func elements(in element: NSObject) -> [NSObject] {
-        var children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren), of: element) as? [NSObject] ?? []
-        if children.isEmpty {
-            children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildrenInNavigationOrder), of: element) as? [NSObject] ?? []
+        var visited: Set<ObjectIdentifier> = []
+        func collect(_ element: NSObject, depth: Int) -> [NSObject] {
+            guard depth < 20, visited.insert(ObjectIdentifier(element)).inserted else { return [] }
+            var children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren), of: element) as? [NSObject] ?? []
+            if children.isEmpty {
+                children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildrenInNavigationOrder), of: element) as? [NSObject] ?? []
+            }
+            if let view = element as? NSView { children += view.subviews }
+            return [element] + children.flatMap { collect($0, depth: depth + 1) }
         }
-        if children.isEmpty, let scrollView = element as? NSScrollView, let document = scrollView.documentView {
-            children = [document]
-        }
-        return [element] + children.flatMap(elements(in:))
+        return collect(element, depth: 0)
     }
 
     private static func names(in root: NSView) -> [String] {

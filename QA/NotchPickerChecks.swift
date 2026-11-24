@@ -1,30 +1,6 @@
 import AppKit
 import ObjectiveC
-
-@MainActor
-private final class RecordingPopover: NSPopover {
-    var acceptsPresentation = true
-    var capturedAnchor: NSWindow?
-    var capturedRect = NSRect.zero
-    var capturedEdge: NSRectEdge?
-    var beforeCloseNotification: (() -> Void)?
-    override var isShown: Bool { showing }
-    private var showing = false
-
-    override func show(relativeTo positioningRect: NSRect, of positioningView: NSView, preferredEdge: NSRectEdge) {
-        capturedAnchor = positioningView.window
-        capturedRect = positioningRect
-        capturedEdge = preferredEdge
-        showing = acceptsPresentation
-    }
-
-    override func close() {
-        guard showing else { return }
-        showing = false
-        beforeCloseNotification?()
-        NotificationCenter.default.post(name: NSPopover.didCloseNotification, object: self)
-    }
-}
+import QuartzCore
 
 @main
 @MainActor
@@ -32,6 +8,9 @@ enum NotchPickerChecks {
     static var expandedSystemSurface = false
     static var systemIndicatorVisible = false
     static var fixtureNativeIslandControl = false
+    static var reducesMotion = false
+    static var inlineClockOverride: TimeInterval?
+    static func inlineClock() -> TimeInterval { inlineClockOverride ?? CACurrentMediaTime() }
     static var keyboardAppIsActive = true
     private static var defersActivationForHaptics = false
     static var fixtureMouse = NSPoint.zero
@@ -78,17 +57,15 @@ enum NotchPickerChecks {
 
     private static func run() async {
         let geometry = NotchDropGeometry.current()!
-        let near = geometry.cameraPopoverAnchorFrame
-        let shelf = geometry.shelfFrame(showsFeedback: false,
-                                       size: NotchShelfView.bodySize(for: NotchShelfState(), page: .tools))
-        check(near.size == NSSize(width: 2, height: 2) && near.midX == shelf.midX,
-              "transparent anchor is 2 × 2 pt and centered under the notch")
-        check(near.maxY == shelf.maxY && near.maxY + NotchDropGeometry.gapBelowNotch == geometry.dropFrame.maxY - geometry.systemBandHeight,
-              "full anchor lies below the camera safe band")
-        check(geometry.cameraPopoverFits(NSSize(width: 354, height: 260)) &&
-              !geometry.cameraPopoverFits(NSSize(width: 100, height: 10_000)),
-              "normal tool fits below notch, undersized display falls back")
-        check(NSScreen.screens.allSatisfy { !near.intersects($0.frame) }, "test geometry is offscreen")
+        let size = NSSize(width: 492, height: 412)
+        let frame = geometry.shelfFrame(showsFeedback: false, size: size)
+        check(frame.maxY == geometry.shelfTop && frame.midX == geometry.dropFrame.midX,
+              "the inline destination is centered and anchored below the notch")
+        check(geometry.inlineDetailSize(size) == size &&
+              geometry.inlineDetailSize(NSSize(width: 10_000, height: 10_000)).map {
+                  geometry.fitsShelf(geometry.shelfFrame(showsFeedback: false, size: $0))
+              } == true, "oversized inline details are constrained to the display")
+        check(NSScreen.screens.allSatisfy { !frame.intersects($0.frame) }, "test geometry is offscreen")
         checkHoverGeometry(geometry)
         fixtureNotchless = true
         let fallback = NotchDropGeometry.current()!
@@ -97,107 +74,9 @@ enum NotchPickerChecks {
               "notchless display keeps fallback hover without treating its menu bar as a physical island")
         checkHoverGeometry(fallback)
 
-        var sharing = false
-        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
-                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
-                                             shareInProgress: { sharing })
-        controller.refresh()
-        controller.showShelf(page: .tools)
-        controller.settleForCheck()
-        check(controller.isShelfVisible && controller.isKeyboardSession, "keyboard shelf opens")
-
-        let regular = makePopover()
-        check(controller.showPopover(regular), "ordinary popover presents")
-        let shelfWindow = regular.capturedAnchor!
-        let regularTipY = shelfWindow.frame.minY + regular.capturedRect.minY
-        check(shelfWindow.canBecomeKey && !shelfWindow.ignoresMouseEvents && regular.capturedEdge == .minY,
-              "ordinary tools still anchor below the interactive shelf")
-        check(near.minY - regularTipY >= 190, "camera placement removes the tall Tools shelf from the eye line")
-        regular.close()
-
-        let oversized = makePopover()
-        oversized.contentSize = NSSize(width: 300, height: 10_000)
-        check(!controller.showPopover(oversized, closeToCamera: true) && oversized.capturedAnchor == nil && controller.isShelfVisible,
-              "oversized camera popover falls back before opening any anchor")
-
-        let refused = makePopover()
-        refused.acceptsPresentation = false
-        check(!controller.showPopover(refused, closeToCamera: true) && refused.capturedAnchor?.isVisible == false && controller.isShelfVisible,
-              "synthetic presentation failure orders out its anchor and leaves shelf visible")
-
-        let camera = makePopover()
-        let originalFocus = shelfWindow.firstResponder
-        check(controller.showPopover(camera, closeToCamera: true), "camera popover presents")
-        let anchor = camera.capturedAnchor!
-        check(anchor.isVisible && anchor.frame == near && anchor.ignoresMouseEvents && !anchor.canBecomeKey &&
-              camera.capturedEdge == .minY && camera.capturedRect == NSRect(origin: .zero, size: near.size),
-              "presentation uses isolated mouse-transparent anchor and opens downward")
-        check(!shelfWindow.isVisible && !controller.isShelfVisible && controller.isKeyboardSession,
-              "populated shelf tucks away while keyboard session remains active")
-        camera.close()
-        check(!anchor.isVisible && controller.isShelfVisible && shelfWindow.firstResponder === originalFocus,
-              "closing camera popover restores shelf and previous keyboard focus")
-
-        let interrupted = makePopover()
-        check(controller.showPopover(interrupted, closeToCamera: true), "camera tool reopens cleanly")
-        controller.showShelf(page: .tools)
-        check(!interrupted.isShown && interrupted.capturedAnchor?.isVisible == false && controller.isShelfVisible,
-              "explicit shelf reopen closes camera popup and anchor")
-
-        let collision = makePopover()
-        check(controller.showPopover(collision, closeToCamera: true), "camera tool opens before system collision")
-        expandedSystemSurface = true
-        controller.recheckForCheck()
-        check(!collision.isShown && collision.capturedAnchor?.isVisible == false && !controller.isShelfVisible,
-              "expanded system surface closes camera tool and does not reopen shelf")
-        expandedSystemSurface = false
-        controller.recheckForCheck()
-        controller.showShelf(page: .tools)
-
-        let shortTool = makePopover()
-        let shortFrame = NSRect(x: near.midX - 170, y: near.minY - 136, width: 340, height: 134)
-        let shortPopup = makeFixtureWindow(shortFrame)
-        shortTool.contentViewController = shortPopup.contentViewController
-        check(controller.showPopover(shortTool, closeToCamera: true), "short camera tool opens before testing hidden shelf overlap")
-        let tuckedFrame = NSRect(x: near.midX - 150, y: near.minY - 211, width: 300, height: 24)
-        check(tuckedFrame.intersects(shelf) && !tuckedFrame.intersects(shortFrame), "fixture overlaps only the tucked shelf")
-        let tuckedPicker = makeFixtureWindow(tuckedFrame)
-        tuckedPicker.title = "AirDrop"
-        tuckedPicker.orderFrontRegardless()
-        sharing = true
-        controller.recheckForCheck()
-        check(shortTool.isShown, "picker outside the tool does not collide with a tucked shelf")
-        tuckedPicker.orderOut(nil)
-        sharing = false
-        shortTool.close()
-
-        let sharingTool = makePopover()
-        let popupBottom = shelf.minY - 65
-        let popupFrame = NSRect(x: near.midX - 170, y: popupBottom, width: 340, height: near.minY - popupBottom - 2)
-        let fixturePopup = makeFixtureWindow(popupFrame)
-        fixturePopup.orderBack(nil)
-        sharingTool.contentViewController = fixturePopup.contentViewController
-        check(controller.showPopover(sharingTool, closeToCamera: true), "camera tool opens before AirDrop collision")
-        let pickerFrame = NSRect(x: near.midX - 150, y: shelf.minY - 48, width: 300, height: 40)
-        check(pickerFrame.intersects(popupFrame) && !pickerFrame.intersects(shelf), "fixture overlaps only the tool")
-        let picker = makeFixtureWindow(pickerFrame)
-        picker.title = "AirDrop"
-        picker.orderFrontRegardless()
-        sharing = true
-        controller.recheckForCheck()
-        check(!sharingTool.isShown && sharingTool.capturedAnchor?.isVisible == false,
-              "picker-overlap logic checks the visible tool frame beyond shelf")
-        picker.orderOut(nil)
-        sharing = false
-
-        controller.showShelf(page: .tools)
-        let sleeping = makePopover()
-        check(controller.showPopover(sleeping, closeToCamera: true), "camera tool opens before session interruption")
-        controller.suspendForCheck()
-        check(!sleeping.isShown && sleeping.capturedAnchor?.isVisible == false && !controller.isKeyboardSession,
-              "sleep or session suspension clears tool, anchor and keyboard session")
         await checkDefaultHoverEntry(geometry)
-        await checkIslandPin(geometry)
+        await checkIslandClick(geometry)
+        await checkInlineDetails(geometry)
         await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
         checkNativeToolFocus(geometry)
@@ -299,13 +178,16 @@ enum NotchPickerChecks {
 
         frontmostApplication = priorApp
         controller.showShelf(page: .tray)
-        let popover = makePopover()
-        check(controller.showPopover(popover), "keyboard shelf opens the ordinary tool before a host window takes focus")
+        reducesMotion = true
+        let detail = NSView()
+        check(controller.showInlineDetail(detail, title: "Fixture", symbol: "square", size: NSSize(width: 430, height: 240)),
+              "keyboard shelf opens an inline tool before another host window takes focus")
         keyWindow = makeFixtureWindow(geometry.dropFrame)
-        popover.close()
+        controller.hideInlineDetail()
         check(!controller.isKeyboardSession && controller.applicationBeforeKeyboardShelf == nil &&
               restorationRequests == restorations + 1,
-              "closing an ordinary popover relinquishes the keyboard session if another host window owns focus")
+              "back relinquishes the keyboard session if another host window owns focus")
+        reducesMotion = false
     }
 
     private static func checkHoverGeometry(_ geometry: NotchDropGeometry) {
@@ -501,7 +383,7 @@ enum NotchPickerChecks {
               "the optional below-island hover still opens at the original anchor")
     }
 
-    private static func checkIslandPin(_ geometry: NotchDropGeometry) async {
+    private static func checkIslandClick(_ geometry: NotchDropGeometry) async {
         let center = NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.maxY - 10)
         guard geometry.allowsIslandClick(at: center) else { return }
         let defaults = UserDefaults.standard
@@ -537,55 +419,69 @@ enum NotchPickerChecks {
         fixtureNativeIslandControl = true
         await click(at: center)
         fixtureNativeIslandControl = false
-        check(!controller.isShelfVisible && visibleDashboardUpdates == 0, "tab-area, modified and native activity clicks never pin the shelf")
+        check(!controller.isShelfVisible && visibleDashboardUpdates == 0, "tab-area, modified and native activity clicks never open the shelf")
         controller.islandMouseForCheck(.leftMouseDown, at: center)
         controller.islandMouseForCheck(.leftMouseUp, at: center)
         fixtureNativeIslandControl = true
         try? await Task.sleep(for: waitForClick)
         fixtureNativeIslandControl = false
         check(!controller.isShelfVisible && visibleDashboardUpdates == 0,
-              "a native activity that appears after mouse-up vetoes the pending pin")
+              "a native activity that appears after mouse-up vetoes the pending open")
 
         controller.islandMouseForCheck(.leftMouseDown, at: center)
         controller.islandMouseForCheck(.leftMouseDragged, at: center)
         controller.islandMouseForCheck(.leftMouseUp, at: center)
         try? await Task.sleep(for: waitForClick)
-        check(!controller.isShelfVisible, "an island press that becomes a drag never pins the shelf")
+        check(!controller.isShelfVisible, "an island press that becomes a drag never opens the shelf")
 
         await click(at: center)
-        check(controller.isShelfPinned && controller.isDashboardVisible && visibleDashboardUpdates == 1 &&
+        check(!controller.isShelfPinned && controller.isDashboardVisible && visibleDashboardUpdates == 1 &&
               pulses == 1 && activationRequests == requests,
-              "a completed island click opens and pins the fresh dashboard without activating")
+              "a completed island click opens the fresh dashboard without pinning or activating")
+        await click(at: center)
+        check(controller.isShelfVisible && !controller.isShelfPinned && visibleDashboardUpdates == 1,
+              "a second island click leaves the already-open dashboard as it was")
         fixtureMouse = .zero
         controller.recheckForCheck()
         try? await Task.sleep(for: .milliseconds(370))
         controller.recheckForCheck()
+        check(!controller.isShelfVisible && !controller.isShelfPinned, "a click-opened shelf closes on normal pointer exit")
+        await click(at: center)
+        controller.settleForCheck()
+        let window = controller.shelfWindowForCheck
+        let pin = button(in: window.contentView!, labeled: "선반 고정")!
+        pin.performClick(nil)
+        check(controller.isShelfPinned && controller.isShelfVisible, "only the pin action sets the pinned state")
+        await click(at: center)
+        check(controller.isShelfPinned && controller.isShelfVisible, "an island click leaves an existing pin in place")
+        fixtureMouse = .zero
+        controller.recheckForCheck()
         await click(at: .zero)
         check(controller.isShelfPinned && controller.isShelfVisible, "leaving and clicking outside preserve the pinned shelf")
 
-        let ordinaryTool = makePopover()
-        check(controller.showPopover(ordinaryTool), "a pinned shelf can open a tool")
-        ordinaryTool.close()
-        check(controller.isShelfPinned && controller.isShelfVisible, "closing a tool keeps the pinned shelf open")
-        await click(at: center)
-        check(!controller.isShelfPinned && !controller.isShelfVisible, "a second island click intentionally closes the pinned shelf")
-
-        await click(at: center)
+        reducesMotion = true
+        let ordinaryTool = NSView()
+        let toolSize = NSSize(width: 418, height: 310)
+        check(controller.showInlineDetail(ordinaryTool, title: "Tool", symbol: "square", size: toolSize),
+              "a pinned shelf can open an inline tool")
+        controller.hideInlineDetail()
+        check(controller.isShelfPinned && controller.isShelfVisible, "back from a tool keeps the pinned shelf open")
+        reducesMotion = false
         controller.shelfWindowForCheck.sendEvent(key("\u{1B}", code: 53, to: controller.shelfWindowForCheck))
         check(!controller.isShelfPinned && !controller.isShelfVisible, "Escape intentionally closes a pinned shelf")
 
         await click(at: center)
-        let interruptedTool = makePopover()
+        pin.performClick(nil)
+        let interruptedTool = NSView()
         var dashboardVisibleDuringClosure: Bool?
-        interruptedTool.beforeCloseNotification = { [weak controller] in
-            dashboardVisibleDuringClosure = controller?.isDashboardVisible
-        }
-        check(controller.showPopover(interruptedTool), "pinned shelf stays open while a tool is presenting")
+        check(controller.showInlineDetail(interruptedTool, title: "Tool", symbol: "square", size: toolSize,
+                                          onDismiss: { [weak controller] in dashboardVisibleDuringClosure = controller?.isDashboardVisible }),
+              "pinned shelf stays open while an inline tool is presenting")
         controller.setIndicatorFallbackForCheck(true)
         check(!controller.isShelfPinned && !controller.isShelfVisible &&
               controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
               "a frame-less indicator actively closes the pin without moving the shelf")
-        check(!interruptedTool.isShown && dashboardVisibleDuringClosure == false,
+        check(interruptedTool.superview == nil && dashboardVisibleDuringClosure == false,
               "indicator dismissal marks the dashboard hidden before the tool can restart its queries")
         await click(at: center)
         check(!controller.isShelfVisible, "a click cannot reopen while a fallback indicator is active")
@@ -593,8 +489,9 @@ enum NotchPickerChecks {
         controller.recheckForCheck()
         check(!controller.isShelfVisible && !controller.isShelfPinned, "the pin is not restored when the indicator ends")
         await click(at: center)
-        check(controller.isShelfPinned && controller.isDashboardVisible,
-              "a fresh explicit island click can reopen after the indicator clears")
+        check(!controller.isShelfPinned && controller.isDashboardVisible,
+              "a fresh explicit island click reopens without pinning after the indicator clears")
+        pin.performClick(nil)
         systemIndicatorVisible = true
         controller.recheckForCheck()
         check(!controller.isShelfPinned && !controller.isShelfVisible &&
@@ -602,20 +499,20 @@ enum NotchPickerChecks {
               "a window-backed indicator also closes a pinned shelf without changing its anchor")
         systemIndicatorVisible = false
         await click(at: center)
+        pin.performClick(nil)
         controller.dismissForSettings()
         check(!controller.isShelfPinned && !controller.isShelfVisible, "explicit Settings dismisses the pinned shelf")
 
         controller.showShelf(page: .dashboard)
-        let window = controller.shelfWindowForCheck
         for _ in NotchShelfState().pages { window.selectNextKeyView(nil) }
-        guard let pin = window.firstResponder as? NSButton, pin.accessibilityLabel() == "선반 고정" else {
+        guard let focusedPin = window.firstResponder as? NSButton, focusedPin === pin else {
             fatalError("Keyboard navigation did not reach the shelf pin")
         }
         pin.performClick(nil)
         check(controller.isShelfPinned, "the real shelf pin action is reachable from the keyboard")
         pin.performClick(nil)
-        check(!controller.isShelfPinned && !controller.isShelfVisible,
-              "the focused pin action can explicitly close the shelf")
+        check(!controller.isShelfPinned && controller.isShelfVisible,
+              "the focused pin action resumes normal shelf behavior")
 
         if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
             let previousForeground = frontmostApplication
@@ -633,25 +530,223 @@ enum NotchPickerChecks {
         }
     }
 
+    private static func checkInlineDetails(_ geometry: NotchDropGeometry) async {
+        fixtureMouse = NSPoint(x: geometry.hoverFrame.midX, y: geometry.shelfTop - 30)
+        let originalForeground = frontmostApplication
+        let originalActive = keyboardAppIsActive
+        defer {
+            fixtureMouse = .zero
+            reducesMotion = false
+            frontmostApplication = originalForeground
+            keyboardAppIsActive = originalActive
+        }
+        var presented = 0
+        var dismissed: [String] = []
+        var actions: [NotchShelfAction] = []
+        var sharing = false
+        var state = NotchShelfState()
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { state }, onShelfAction: { actions.append($0) },
+                                             onShelfPresented: { presented += 1 }, shareInProgress: { sharing })
+        controller.refresh()
+        controller.showShelf(page: .dashboard)
+        controller.settleForCheck()
+        let window = controller.shelfWindowForCheck
+        let origin = window.firstResponder
+        let initial = NSSize(width: 510, height: 440)
+        let note = NSView()
+        let field = NSTextField(string: "Unsent note")
+        field.frame = NSRect(x: 12, y: 12, width: 120, height: 24)
+        note.addSubview(field)
+        check(!controller.showInlineDetail(note, title: "Note", symbol: "note", size: NSSize(width: CGFloat.infinity, height: 110)),
+              "an invalid detail request leaves the current shelf unchanged")
+
+        check(controller.showInlineDetail(note, title: "Note", symbol: "note", size: initial,
+                                          focusesInput: true, onDismiss: { dismissed.append("note") }),
+              "a detail opens in the existing visible shelf")
+        check(note.window === window && controller.isCurrentInlineDetail(note) && !controller.isDashboardVisible && presented == 1 &&
+              controller.inlineMotionInProgressForCheck && field.currentEditor() != nil,
+              "the same panel focuses inline input and no longer reports Dashboard visible")
+        controller.sampleInlineMotionForCheck(after: 0.092)
+        FileHandle.standardError.write(Data("Inline expand sample \(window.frame), expected top \(geometry.shelfTop) and center \(geometry.dropFrame.midX), content opacity \(controller.detailOpacityForCheck)\n".utf8))
+        check(window.frame.maxY == geometry.shelfTop && window.frame.midX == geometry.dropFrame.midX &&
+              window.frame.width > NotchShelfView.bodySize(for: state, page: .dashboard).width && window.frame.width < initial.width,
+              "the gradual resize preserves the island top and center throughout")
+        check(controller.detailOpacityForCheck > 0.6 && controller.detailOpacityForCheck < 1 && note.window === window,
+              "destination detail content is visible during the anchored expansion")
+        controller.sampleInlineMotionForCheck(after: 0.24)
+        check(window.frame.size == initial && note.frame.size == NSSize(width: initial.width - 24, height: initial.height - 54),
+              "the detail receives the requested panel dimensions and the common insets")
+        state.theme = .light
+        controller.refresh()
+        check(note.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua,
+              "visible inline content adopts the explicitly chosen light theme")
+
+        reducesMotion = true
+        let resized = NSSize(width: 520, height: 400)
+        controller.resizeInlineDetail(note, to: resized)
+        controller.resizeInlineDetail(note, to: NSSize(width: resized.width + 0.01, height: resized.height))
+        check(window.frame.size == resized && !controller.inlineMotionInProgressForCheck,
+              "Reduce Motion resizes immediately and ignores requests within the same backing pixel")
+
+        let prompter = NSView()
+        check(controller.showInlineDetail(prompter, title: "Prompter", symbol: "text.alignleft",
+                                          size: NSSize(width: 425, height: 240),
+                                          onDismiss: { dismissed.append("prompter") }, pushes: true) &&
+              note.superview == nil && controller.isCurrentInlineDetail(prompter),
+              "a pushed detail preserves the inactive note instance offscreen")
+        controller.resizeInlineDetail(note, to: initial)
+        check(window.frame.size == NSSize(width: 425, height: 240), "a stale nested detail cannot change the active panel size")
+        controller.setInlineReading(true, for: note)
+        check(controller.isKeyboardSession, "a stale view cannot relinquish the current keyboard session")
+        controller.setInlineReading(true, for: prompter)
+        controller.changeSpaceForCheck()
+        controller.islandMouseForCheck(.leftMouseDown, at: .zero)
+        controller.islandMouseForCheck(.leftMouseUp, at: .zero)
+        controller.recheckForCheck()
+        check(controller.isCurrentInlineDetail(prompter) && !controller.isKeyboardSession,
+              "reading survives an ordinary Space transition and outside click without holding keyboard focus")
+        controller.setInlineReading(false, for: prompter)
+        check(controller.isKeyboardSession, "returning to the prompter editor restores its keyboard session")
+
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        check(controller.isCurrentInlineDetail(note) && dismissed == ["prompter"] && field.currentEditor() != nil &&
+              field.stringValue == "Unsent note" && window.frame.size == resized,
+              "Escape pops one detail and restores the original note, focus and dimensions")
+        let back = button(in: window.contentView!, labeled: "뒤로")!
+        check(back.title.isEmpty && !back.isBordered && back.frame.size == NSSize(width: 32, height: 32),
+              "the native Back control shows only a chevron with an accessible 32-point hit area")
+        check(window.makeFirstResponder(back), "the keyboard can focus the Back control")
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(!controller.isInlineDetailVisible && controller.isDashboardVisible && window.firstResponder === origin &&
+              dismissed == ["prompter", "note"] && note.superview == nil && presented == 2,
+              "Return on focused Back returns to the original page and focus, dismissing exactly once")
+        controller.performShelfActionForCheck(.setTools([.quickNote]))
+        check(controller.isDashboardVisible && actions == [.setTools([.quickNote])], "tool editing is forwarded without dismissing the shelf")
+
+        state.theme = .island
+        check(controller.showInlineDetail(note, title: "Note", symbol: "note", size: initial),
+              "detail is ready before testing its animated Back")
+        reducesMotion = false
+        controller.hideInlineDetail()
+        controller.sampleInlineMotionForCheck(after: 0.082)
+        let midBack = window.frame
+        let backOpacity = controller.normalShelfOpacityForCheck
+        FileHandle.standardError.write(Data("Inline Back sample \(midBack), expected top \(geometry.shelfTop) and center \(geometry.dropFrame.midX), page opacity \(backOpacity)\n".utf8))
+        check(note.superview == nil && !controller.shelfAcceptsClicksForCheck &&
+              midBack.width < initial.width && midBack.width > NotchShelfView.bodySize(for: state, page: .dashboard).width &&
+              midBack.maxY == geometry.shelfTop && midBack.midX == geometry.dropFrame.midX &&
+              backOpacity > 0.35 && backOpacity < 1,
+              "Back shows the original page during the actual resize and blocks transitional mouse targets")
+        let normalSurface = controller.normalSurfaceForCheck
+        let outgoingSurface = controller.inlineSurfaceForCheck
+        let normalRim = normalSurface.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 2 }!
+        let outgoingRim = outgoingSurface.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 2 }!
+        let normalMask = normalSurface.mask as! CAShapeLayer
+        let outerPath = normalMask.path!
+        check(normalSurface.opacity == 1 && normalSurface.backgroundColor == NSColor.black.cgColor &&
+              normalMask.opacity == 1 && normalRim.opacity == 1 && !normalRim.isHidden &&
+              CFEqual(outerPath, normalRim.path) && outerPath.boundingBoxOfPath.size == midBack.size &&
+              outgoingSurface.backgroundColor == nil && outgoingRim.isHidden &&
+              abs(CGFloat(outgoingSurface.opacity) + backOpacity - 1) < 0.01,
+              "Back keeps one opaque black surface and outline at the animated bounds while content crossfades")
+        for theme in [NotchShelfTheme.light, .system] {
+            state.theme = theme
+            controller.refresh()
+            check(normalSurface.opacity == 1 && normalSurface.backgroundColor != NSColor.black.cgColor &&
+                  !normalRim.isHidden && normalMask.path?.boundingBoxOfPath.size == midBack.size &&
+                  outgoingSurface.backgroundColor == nil && outgoingRim.isHidden,
+                  "Back keeps one themed surface during a \(theme.rawValue) theme change")
+        }
+        state.theme = .island
+        check(controller.showInlineDetail(prompter, title: "Next", symbol: "text.alignleft", size: resized),
+              "a new detail may interrupt the animated Back")
+        try? await Task.sleep(for: .milliseconds(270))
+        check(controller.isCurrentInlineDetail(prompter) && window.frame.size == resized &&
+              controller.shelfAcceptsClicksForCheck && !controller.isDashboardVisible &&
+              outgoingSurface.opacity == 1 && outgoingSurface.backgroundColor == NSColor.black.cgColor && !outgoingRim.isHidden,
+              "an interrupted Back completion cannot overwrite newer detail content")
+        reducesMotion = true
+        controller.hideInlineDetail()
+        check(!controller.inlineMotionInProgressForCheck && controller.normalShelfOpacityForCheck == 1 &&
+              normalSurface.backgroundColor == NSColor.black.cgColor &&
+              normalMask.path?.boundingBoxOfPath.size == NotchShelfView.bodySize(for: state, page: .dashboard),
+              "Reduce Motion restores the normal outline and full content immediately")
+
+        check(controller.showInlineDetail(prompter, title: "Mirror", symbol: "camera", size: initial,
+                                          onDismiss: { dismissed.append("mirror") }), "an inline camera detail opens")
+        controller.setInlineInteractionHeld(true, for: prompter)
+        controller.islandMouseForCheck(.leftMouseDown, at: .zero)
+        controller.islandMouseForCheck(.leftMouseUp, at: .zero)
+        controller.recheckForCheck()
+        check(controller.isCurrentInlineDetail(prompter), "a camera permission alert can hold the same detail while focus leaves")
+        controller.setIndicatorFallbackForCheck(true)
+        check(!controller.isShelfVisible && !controller.isInlineDetailVisible && prompter.superview == nil &&
+              dismissed.last == "mirror", "the HUD overrides a held detail and removes its hosted view")
+        controller.setIndicatorFallbackForCheck(false)
+
+        controller.showShelf(page: .tray)
+        controller.settleForCheck()
+        let trayOrigin = window.firstResponder
+        check(controller.showInlineDetail(note, title: "Files", symbol: "folder", size: initial, focusesInput: true),
+              "inline file browser opens from Tray")
+        check(controller.beginNativeTool() && !controller.isInlineDetailVisible && !controller.isShelfVisible,
+              "native picker hands off only after disposing the inline browser")
+        controller.endNativeTool()
+        check(controller.isShelfVisible && !controller.isInlineDetailVisible && window.firstResponder === trayOrigin,
+              "native cancel returns to the originating shelf page and control")
+        controller.dismissForSettings()
+        controller.openPassiveShelfForCheck()
+        let requestsBeforePassiveDetail = activationRequests
+        check(controller.showInlineDetail(note, title: "Files", symbol: "folder", size: initial) &&
+              !controller.isKeyboardSession && activationRequests == requestsBeforePassiveDetail &&
+              (window.firstResponder as? NSButton)?.accessibilityLabel() == "뒤로",
+              "passive read-only detail places keyboard focus on Back without activating the app")
+        check(controller.beginNativeTool() && !controller.isShelfVisible, "passively opened file browser hands off to native picker")
+        controller.endNativeTool()
+        check(controller.isShelfVisible && controller.isKeyboardSession && !controller.isInlineDetailVisible &&
+              window.firstResponder === trayOrigin, "cancel after a passive detail also returns to its originating tab")
+
+        let pickerFrame = NSRect(x: geometry.dropFrame.midX - 200, y: geometry.shelfTop - 410, width: 400, height: 80)
+        let picker = makeFixtureWindow(pickerFrame)
+        picker.title = "AirDrop"
+        picker.orderFrontRegardless()
+        sharing = true
+        check(!controller.showInlineDetail(note, title: "Files", symbol: "folder", size: initial) &&
+              controller.isShelfVisible, "a picker intersecting only the expanded destination vetoes inline opening")
+        sharing = false
+        picker.orderOut(nil)
+
+        check(controller.showInlineDetail(note, title: "Files", symbol: "folder", size: initial,
+                                          onDismiss: { dismissed.append("files") }), "inline browser reopens after the picker goes away")
+        check(controller.showInlineDetail(prompter, title: "Editor", symbol: "note", size: resized,
+                                          onDismiss: { dismissed.append("editor") }, pushes: true), "a second detail enters the inline stack")
+        controller.suspendForCheck()
+        check(!controller.isShelfVisible && !controller.isInlineDetailVisible && dismissed.suffix(2) == ["editor", "files"] &&
+              note.superview == nil && prompter.superview == nil, "session suspension disposes the entire detail stack from top down")
+    }
+
+    private static func button(in view: NSView, labeled label: String) -> NSButton? {
+        if let button = view as? NSButton, button.accessibilityLabel() == label { return button }
+        return view.subviews.lazy.compactMap { button(in: $0, labeled: label) }.first
+    }
+
     private static func checkReadingPrompter(_ geometry: NotchDropGeometry) {
         var received: [URL] = []
         let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { received = $0; return nil },
                                              shelfState: { NotchShelfState() }, onShelfAction: { _ in })
         controller.refresh()
-        let anchor = geometry.cameraPopoverAnchorFrame
-        let window = makeFixtureWindow(NSRect(x: anchor.midX - 190, y: anchor.minY - 286, width: 380, height: 284))
-        let editorBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
-        window.collectionBehavior = editorBehavior
-        window.orderBack(nil)
-        defer { window.orderOut(nil); fixtureMouse = .zero }
+        reducesMotion = true
+        defer { fixtureMouse = .zero; reducesMotion = false }
+        let size = NSSize(width: 385, height: 285)
 
-        func open(_ reading: Bool = true) -> RecordingPopover {
+        func open(_ reading: Bool = true) -> NSView {
             controller.showShelf(page: .tools)
-            let popover = makePopover()
-            popover.contentViewController = window.contentViewController
-            precondition(controller.isKeyboardSession && controller.showPopover(popover, closeToCamera: true))
-            if reading { controller.setPrompterReading(true, for: popover) }
-            return popover
+            let view = NSView()
+            precondition(controller.isKeyboardSession &&
+                         controller.showInlineDetail(view, title: "Prompter", symbol: "text.alignleft", size: size))
+            if reading { controller.setInlineReading(true, for: view) }
+            return view
         }
 
         let previous = NSWorkspace.shared.runningApplications.first {
@@ -659,63 +754,65 @@ enum NotchPickerChecks {
         }!
         frontmostApplication = previous
         keyboardAppIsActive = false
-        let popover = open(false)
-        controller.setPrompterReading(true, for: makePopover())
-        check(controller.isKeyboardSession && controller.hasSavedPopoverFocusForCheck && controller.applicationBeforeKeyboardShelf == previous,
-              "a stale popover cannot relinquish the current shelf's keyboard ownership")
-        controller.setPrompterReading(true, for: popover)
-        check(!controller.isKeyboardSession && !controller.hasSavedPopoverFocusForCheck && controller.applicationBeforeKeyboardShelf == nil,
-              "starting to read relinquishes keyboard session, saved popover focus and prior app ownership")
+        let reader = open(false)
+        controller.setInlineReading(true, for: NSView())
+        check(controller.isKeyboardSession && controller.applicationBeforeKeyboardShelf === previous,
+              "a stale view cannot relinquish the current shelf's keyboard ownership")
+        controller.setInlineReading(true, for: reader)
+        let window = controller.shelfWindowForCheck
+        check(!controller.isKeyboardSession && controller.applicationBeforeKeyboardShelf == nil,
+              "starting to read relinquishes the keyboard session and prior app ownership")
         check(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]) &&
-              !window.collectionBehavior.contains(.moveToActiveSpace), "reader window may join the current Space")
-        controller.setPrompterReading(false, for: makePopover())
+              !window.collectionBehavior.contains(.moveToActiveSpace), "reader uses the shelf's existing Space behavior")
+        controller.setInlineReading(false, for: NSView())
         controller.changeSpaceForCheck()
-        check(popover.isShown && popover.capturedAnchor?.isVisible == true,
+        check(controller.isCurrentInlineDetail(reader),
               "ordinary Space change and stale reading callbacks leave the aligned reader open")
 
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-notched-reading-drop.txt")
         controller.beginSyntheticDrop(file, at: .zero)
-        check(popover.isShown && !controller.dropWindowForCheck.isVisible, "an unrelated drag away from the notch preserves reading")
+        check(controller.isCurrentInlineDetail(reader) && !controller.dropWindowForCheck.isVisible, "an unrelated drag away from the notch preserves reading")
         let point = NSPoint(x: geometry.dropFrame.midX, y: geometry.dropFrame.minY + 45)
         controller.sampleDropForCheck(at: point)
-        check(popover.isShown && controller.dropWindowForCheck.isVisible, "approaching the notch arms a drop without dismissing reading")
+        check(controller.isCurrentInlineDetail(reader) && controller.dropWindowForCheck.isVisible, "approaching the notch arms a drop without dismissing reading")
         let drop = controller.dropWindowForCheck
         let input = SyntheticDrag(drop, at: drop.convertPoint(fromScreen: point), board: controller.boardForCheck)
-        check(controller.destinationForCheck.performDragOperation(input) && received == [file] && !popover.isShown,
+        check(controller.destinationForCheck.performDragOperation(input) && received == [file] && !controller.isCurrentInlineDetail(reader),
               "a committed Option drop still closes the reader and stores the file")
         controller.resetDragForCheck()
 
         let editor = open()
-        controller.setPrompterReading(false, for: editor)
-        check(window.collectionBehavior == editorBehavior && !controller.isKeyboardSession,
-              "returning to edit restores normal window behavior without reclaiming the old shelf session")
+        controller.setInlineReading(false, for: editor)
+        check(controller.isKeyboardSession && controller.isCurrentInlineDetail(editor),
+              "returning to edit restores the current shelf's keyboard session")
         controller.changeSpaceForCheck()
-        check(!editor.isShown, "editing or a transient tool keeps its existing Space dismissal behavior")
+        check(!controller.isCurrentInlineDetail(editor), "editing retains the existing Space dismissal behavior")
 
         let overlap = open()
         expandedSystemSurface = true
         controller.changeSpaceForCheck()
-        check(!overlap.isShown, "expanded system activity still closes an active reader")
+        check(!controller.isCurrentInlineDetail(overlap), "expanded system activity still closes an active reader")
         expandedSystemSurface = false
         controller.recheckForCheck()
 
         let moved = open()
         fixtureScreenOffset += 200
         controller.changeSpaceForCheck()
-        check(!moved.isShown, "reader is retired when the camera anchor no longer matches the screen")
+        check(!controller.isCurrentInlineDetail(moved), "reader is retired when the shelf anchor no longer matches the screen")
         fixtureScreenOffset -= 200
         controller.changeSpaceForCheck()
 
         let disconnected = open()
         fixtureScreenRemoved = true
         controller.changeSpaceForCheck()
-        check(!disconnected.isShown, "reader closes when its screen disappears")
+        check(!controller.isCurrentInlineDetail(disconnected), "reader closes when its screen disappears")
         fixtureScreenRemoved = false
         controller.changeSpaceForCheck()
 
         let locked = open()
         controller.suspendForCheck()
-        check(!locked.isShown && !controller.isKeyboardSession, "session lock closes reading and leaves no stale ownership")
+        check(!controller.isCurrentInlineDetail(locked) && !controller.isKeyboardSession,
+              "session lock closes reading and leaves no stale ownership")
     }
 
     private static func checkKeyboardShelf() async {
@@ -930,12 +1027,6 @@ enum NotchPickerChecks {
     private static func check(_ condition: @autoclosure () -> Bool, _ message: String) {
         precondition(condition(), message)
         print("PASS \(message)")
-    }
-
-    private static func makePopover() -> RecordingPopover {
-        let popover = RecordingPopover()
-        popover.contentSize = NSSize(width: 354, height: 248)
-        return popover
     }
 
     private static func makeFixtureWindow(_ frame: NSRect) -> NotchPanel {
