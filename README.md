@@ -51,6 +51,7 @@ Claude의 구독 사용량은 **설정 → 통합 → Claude**에서 공식 사�
 | 노치·캡슐 간격 및 드롭 판정 | `xcrun swiftc -parse-as-library Sources/Host/NotchDropPanels.swift QA/NotchLayoutChecks.swift -o /tmp/dc-notch-layout && /tmp/dc-notch-layout` |
 | AirDrop 창과 겹침·드롭 직전 좌표·피드백 복원 | `bash QA/check-notch-picker.sh` |
 | 네이티브 공유·재시도 액션 검사 | `bash QA/NativeShareActionChecks.sh` |
+| AirDrop 종료 뒤 앞 앱 복귀 | `bash QA/check-airdrop-focus.sh` |
 | Finder 서비스의 복수 선택·오류 반환 검사 | `xcrun swiftc Sources/Integration/FinderInputBridge.swift QA/FinderInputChecks.swift -o /tmp/dynamic-continent-finder-checks && /tmp/dynamic-continent-finder-checks` |
 | 일정, 미리 알림, 카메라 | `xcrun swiftc -swift-version 6 Sources/Host/ShelfAgenda.swift QA/AgendaChecks.swift -o /tmp/dc-agenda && /tmp/dc-agenda` · `bash QA/MirrorChecks.sh` |
 | 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |
@@ -66,7 +67,7 @@ DEVELOPER_DIR=/Applications/Xcode-27.3-beta-2.app/Contents/Developer CONFIGURATI
 
 개인 기기용 개발 서명을 적용하려면 위 명령에 `DEVELOPMENT_TEAM` 환경 변수로 본인의 Apple Developer 팀 ID를 전달한다. 키체인에 해당 팀의 Apple Development 인증서와 개인 키가 있어야 한다. 팀을 지정하지 않으면 로컬 실행용 ad hoc 서명을 사용한다.
 
-[NotchNook Pro·boring.notch 기능 비교](docs/feature-coverage.md) · [Claude 시각·코드 검토](docs/review-v3.md) · 독립 QA [1차](docs/independent-v3-r1.md), [2차](docs/independent-v3-r2.md), [3차](docs/independent-v3-r3.md), [4차](docs/independent-v3-r4.md) · [이전 버전 검토 기록](docs/review-rounds.md)
+[NotchNook Pro·boring.notch 기능 비교](docs/feature-coverage.md) · [Claude 시각·코드 검토](docs/review-v3.md) · [프롬프터 후속 검토](docs/review-v3-prompter-follow-up.md) · 독립 QA [1차](docs/independent-v3-r1.md), [2차](docs/independent-v3-r2.md), [3차](docs/independent-v3-r3.md), [4차](docs/independent-v3-r4.md) · [이전 버전 검토 기록](docs/review-rounds.md)
 
 ## Live Activity와 노치 드롭
 

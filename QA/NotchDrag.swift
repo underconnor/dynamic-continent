@@ -150,12 +150,18 @@ private func finderSource(folder: URL, selection: [String]) throws -> CGPoint {
 }
 
 private func postMouse(_ type: CGEventType, _ point: CGPoint, option: Bool) throws {
+    guard sessionUnlocked() else { throw NotchQAError.eventPosting }
     guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
         throw NotchQAError.mouse
     }
     event.flags = option ? .maskAlternate : []
     event.setIntegerValueField(.mouseEventClickState, value: 1)
     event.post(tap: .cghidEventTap)
+}
+
+private func sessionUnlocked() -> Bool {
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session?["CGSSessionScreenIsLocked"] as? Bool != true
 }
 
 private func finderOwnsFixturePoint(_ point: CGPoint, folder: URL, pid: pid_t) -> Bool {
@@ -186,6 +192,7 @@ private func clickFixture(folder: URL, file: String) throws {
 }
 
 private func postOption(pressed: Bool) {
+    guard sessionUnlocked() else { return }
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: pressed) else { return }
     event.type = .flagsChanged
     event.flags = pressed ? .maskAlternate : []
@@ -277,6 +284,7 @@ private struct DragReceipt {
 }
 
 private func cancelDrag(at source: CGPoint, option: Bool) {
+    guard sessionUnlocked() else { return }
     let eventSource = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
         if let event = CGEvent(keyboardEventSource: eventSource, virtualKey: 53, keyDown: down) {
@@ -443,7 +451,7 @@ private func inspectHost(path: String, cancel: Bool) throws {
     }
     print("host_standard_windows=\(standard.count) system_airdrop_windows=\(airDrop.count)")
     if cancel {
-        guard airDrop.count == 1, let target = airDrop.first else { throw NotchQAError.target }
+        guard sessionUnlocked(), airDrop.count == 1, let target = airDrop.first else { throw NotchQAError.target }
         let buttons = descendants(target).filter {
             attribute($0, kAXRoleAttribute) as? String == kAXButtonRole
                 && strings($0).contains(where: { ["Cancel", "취소"].contains($0) })

@@ -13,6 +13,8 @@
 
 `agy --print /usage --output-format json`은 이 계정에서 Gemini 모델과 Claude·GPT 모델의 주간·5시간 잔여량 및 Gemini Argon의 주간 잔여량을 반환했다. 다섯 버킷의 `remaining_fraction`에 100을 곱하면 텍스트 표시와 일치했고, `reset_time`은 모두 시간대가 포함된 ISO 8601이었다. Google은 `/usage`를 할당량 조회 명령으로 문서화한다. 세부 JSON 스키마는 1.5.15에서 관측한 결과다. [Google CLI 명령](https://antigravity.google/docs/cli-reference)
 
+오전 9시 26분 KST에는 같은 로그인으로 설치본과 공식 CLI에서 모델 그룹 2개, 한도 구간 4개가 확인됐다. 오전 9시 28분 03초에 같은 프로필의 1.5.15로 보낸 짧은 생성 요청은 계정의 서비스가 비활성화됐다는 `HTTP 403 PERMISSION_DENIED`와 종료 코드 3을 반환했다. 서버는 재시도 불가로 표시했고 입력·출력 토큰은 각각 0이었다. 프로젝트 자료는 전송되지 않았다.
+
 ### Claude 계정 사용량
 
 Anthropic의 `/usage`는 Claude Code 세션에서 요금, 플랜 한도와 통계를 보는 명령이다. 구조화된 상태 표시줄의 구독 한도는 세션의 첫 API 응답 뒤에만 제공된다. 네트워크를 차단한 2.1.323의 비대화형 `/usage` 시험에서는 15초 안에 로컬 JSON 결과를 받지 못했다. 앱의 Claude 바로가기는 공식 사용량 설정을 연다. [Claude Code 명령](https://code.claude.com/docs/en/commands) · [상태 표시줄 데이터](https://code.claude.com/docs/en/statusline) · [Claude 사용량 설정](https://claude.ai/settings/usage)

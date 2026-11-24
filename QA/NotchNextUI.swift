@@ -149,7 +149,10 @@ private enum NotchNextUI {
 
     private static func click(_ target: AXUIElement, owner: pid_t) throws {
         let bounds = try frame(target)
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        try click(CGPoint(x: bounds.midX, y: bounds.midY), owner: owner)
+    }
+
+    private static func click(_ center: CGPoint, owner: pid_t) throws {
         guard !CGEventSource.buttonState(.combinedSessionState, button: .left) else { throw Failure.action }
         try checkPointer(center, owner: owner)
         for type: CGEventType in [.leftMouseDown, .leftMouseUp] {
@@ -446,8 +449,22 @@ private enum NotchNextUI {
                     let label = args[1] == "fixture-activate" ? "합성 전면 확인" : "합성 전체 화면 전환"
                     let controls = nodes(window).filter { labels($0).contains(label) }
                     guard controls.count == 1, let control = controls.first else { throw Failure.match }
-                    try click(control, owner: fixture.processIdentifier)
-                    print("qa_fixture_input=mouse")
+                    if args[1] == "fixture-activate" {
+                        let bounds = try frame(window)
+                        let titleBar = CGPoint(x: bounds.midX, y: bounds.minY + 12)
+                        do {
+                            try click(titleBar, owner: fixture.processIdentifier)
+                            print("qa_fixture_input=mouse")
+                        } catch {
+                            let raised = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                            let activated = fixture.activate()
+                            guard raised == .success || activated else { throw Failure.action }
+                            print("qa_fixture_input=ax_raise_and_app_activation")
+                        }
+                    } else {
+                        try click(control, owner: fixture.processIdentifier)
+                        print("qa_fixture_input=mouse")
+                    }
                 }
             case ("inspect", 2):
                 print("qa_window_count=\(windows.count) qa_settings_count=\(settings.count)")

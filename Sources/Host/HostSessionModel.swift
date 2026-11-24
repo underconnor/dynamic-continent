@@ -27,6 +27,8 @@ final class HostSessionModel {
     private var hasInterruptedDrop = false
     private var needsActivitySync = false
     private var syncingActivity = false
+    @ObservationIgnored private var airDropFocus: (id: UUID, previous: NSRunningApplication, resignation: any NSObjectProtocol)?
+    @ObservationIgnored private var airDropFocusTask: Task<Void, Never>?
 
     var canShare: Bool {
         guard let session else { return false }
@@ -49,6 +51,11 @@ final class HostSessionModel {
         hasInterruptedDrop = store?.recoveredInterruptedDrop == true
         refresh()
         scheduleActivitySync()
+    }
+
+    isolated deinit {
+        airDropFocusTask?.cancel()
+        if let airDropFocus { NotificationCenter.default.removeObserver(airDropFocus.resignation) }
     }
 
     func updateActivityPreference() {
@@ -151,6 +158,7 @@ final class HostSessionModel {
         _ id: UUID, from window: NSWindow?,
         stage: @escaping @Sendable () throws -> StagedBatch
     ) {
+        clearAirDropFocus()
         Task { [weak self] in
             guard let self else { return }
             let isDrop = store?.droppedAttemptID == id
@@ -190,7 +198,7 @@ final class HostSessionModel {
             let isDrop = store.droppedAttemptID == batch.attemptID
             if isDrop { onDropFeedback?("시스템 AirDrop에서 계속하세요.") }
             let sourceWindow = window.flatMap { $0.isVisible ? $0 : nil }
-            if sourceWindow == nil { NSApplication.shared.activate() }
+            if sourceWindow == nil { activateForAirDrop(batch.attemptID) }
             airDrop.present(service, batch: batch, sourceWindow: sourceWindow)
         } catch {
             preparationFailed(batch.attemptID, message: "공유 상태를 저장할 수 없습니다. AirDrop을 열지 못했습니다.")
@@ -218,6 +226,10 @@ final class HostSessionModel {
         let isDrop = store.droppedAttemptID == id
         var accepted = false
         withStore(isDrop: isDrop) { accepted = try store.finish(id, as: outcome) }
+        if accepted {
+            if outcome == .unknown { clearAirDropFocus(for: id) }
+            else { restoreAirDropFocusAfterDismissal(id) }
+        }
         if accepted, isDrop {
             let message = switch outcome {
             case .completed: "AirDrop이 공유를 완료했습니다."
@@ -229,6 +241,54 @@ final class HostSessionModel {
             onDropFeedback?(message)
         }
         return accepted
+    }
+
+    private func activateForAirDrop(_ id: UUID) {
+        let app = NSApplication.shared
+        if let previous = NSWorkspace.shared.frontmostApplication,
+           previous.processIdentifier != NSRunningApplication.current.processIdentifier {
+            let observer = NotificationCenter.default.addObserver(
+                forName: NSApplication.didResignActiveNotification, object: app, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.clearAirDropFocus(for: id) }
+            }
+            airDropFocus = (id, previous, observer)
+        }
+        app.activate()
+    }
+
+    private func clearAirDropFocus(for id: UUID? = nil) {
+        guard let airDropFocus, id == nil || airDropFocus.id == id else { return }
+        NotificationCenter.default.removeObserver(airDropFocus.resignation)
+        self.airDropFocus = nil
+        airDropFocusTask?.cancel()
+        airDropFocusTask = nil
+    }
+
+    private func restoreAirDropFocusAfterDismissal(_ id: UUID) {
+        guard airDropFocus?.id == id, airDropFocusTask == nil else { return }
+        airDropFocusTask = Task { [weak self] in
+            // The service delegate can be called before the picker orders out.
+            for _ in 0..<30 {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                guard let self, let focus = airDropFocus, focus.id == id else { return }
+                let app = NSApplication.shared
+                let windows = app.windows.filter(\.isVisible)
+                let otherKeyWindow = app.keyWindow.map { $0.isVisible && $0.title != "AirDrop" } == true
+                let otherWindow = windows.contains { $0.title != "AirDrop" && $0.canBecomeKey && !($0 is NotchPanel) }
+                guard app.isActive, !focus.previous.isTerminated, !isSharing, !otherKeyWindow, !otherWindow,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == NSRunningApplication.current.processIdentifier else {
+                    clearAirDropFocus(for: id)
+                    return
+                }
+                if !windows.contains(where: { $0.title == "AirDrop" }) {
+                    clearAirDropFocus(for: id)
+                    focus.previous.activate()
+                    return
+                }
+            }
+            self?.clearAirDropFocus(for: id)
+        }
     }
 
     @discardableResult
