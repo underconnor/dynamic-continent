@@ -30,8 +30,8 @@ final class HostSessionModel {
 
     var trayShareStatus: String? {
         guard let session else { return nil }
-        if session.phase == .preparing { return "공유할 파일을 준비하고 있습니다." }
-        if session.lastOutcome == .failed, !session.files.isEmpty { return "AirDrop을 완료할 수 없습니다." }
+        if session.phase == .preparing { return DCText("공유할 파일을 준비하고 있습니다.") }
+        if session.lastOutcome == .failed, !session.files.isEmpty { return DCText("AirDrop을 완료할 수 없습니다.") }
         return nil
     }
 
@@ -43,8 +43,8 @@ final class HostSessionModel {
             store = try SessionStore(directory: appSupport.appendingPathComponent("DynamicContinent", isDirectory: true))
         } catch {
             store = nil
-            storageError = (error as? SessionStoreError)?.errorDescription
-                ?? "공유 세션 저장소를 열 수 없습니다. 파일은 그대로 보관됩니다."
+            storageError = (error as? SessionStoreError).map(DCShelfError)
+                ?? DCText("공유 세션 저장소를 열 수 없습니다. 파일은 그대로 보관됩니다.")
         }
         airDrop.willShare = { [weak self] id in self?.willShare(id) }
         airDrop.finish = { [weak self] id, outcome in self?.finish(id, outcome: outcome) ?? false }
@@ -64,17 +64,17 @@ final class HostSessionModel {
 
     @discardableResult
     func add(_ urls: [URL]) -> String? {
-        guard let store else { return storageError ?? "공유 세션을 열 수 없습니다." }
+        guard let store else { return storageError ?? DCText("공유 세션을 열 수 없습니다.") }
         guard !urls.isEmpty else { return nil }
         var rejection: String?
         let saved = withStore {
             let result = try store.add(urls)
             var messages: [String] = []
             if result.duplicates > 0 {
-                messages.append("이미 추가한 파일 \(result.duplicates)개를 건너뛰었습니다.")
+                messages.append(DCText("이미 추가한 파일 %d개를 건너뛰었습니다.", result.duplicates))
             }
             if let first = result.rejected.first {
-                let message = "파일 \(result.rejected.count)개를 추가하지 못했습니다. \(first.localizedDescription)"
+                let message = DCText("파일 %d개를 추가하지 못했습니다. %@", result.rejected.count, DCShelfError(first))
                 rejection = message
                 messages.append(message)
             }
@@ -114,7 +114,7 @@ final class HostSessionModel {
         guard let store, store.canPurgePreviousStages else { return }
         withStore {
             try store.purgePreviousStages()
-            feedback = "이전 실행의 AirDrop 임시 사본을 정리했습니다."
+            feedback = DCText("이전 실행의 AirDrop 임시 사본을 정리했습니다.")
         }
     }
 
@@ -136,7 +136,7 @@ final class HostSessionModel {
     /// Call inside the drop handler so the Finder URLs' temporary access is still available.
     @discardableResult
     func shareDroppedFiles(_ urls: [URL], from _: NSWindow) -> String? {
-        guard let store else { return storageError ?? "AirDrop을 시작할 수 없습니다." }
+        guard let store else { return storageError ?? DCText("AirDrop을 시작할 수 없습니다.") }
         do {
             let drop = try store.beginDrop(urls)
             refresh()
@@ -145,11 +145,11 @@ final class HostSessionModel {
             prepare(drop.id, from: nil) { try vault.stage(drop) }
             return nil
         } catch let error as DroppedShareError {
-            return error.errorDescription
+            return DCShelfError(error)
         } catch let error as FileVaultError {
             return dropFileError(error)
         } catch {
-            return "AirDrop 시도를 저장하지 못했습니다. 저장 공간과 접근 권한을 확인하세요."
+            return DCText("AirDrop 시도를 저장하지 못했습니다. 저장 공간과 접근 권한을 확인하세요.")
         }
     }
 
@@ -169,7 +169,7 @@ final class HostSessionModel {
                 if isDrop, let error = error as? FileVaultError {
                     message = dropFileError(error)
                 } else {
-                    message = (error as? FileVaultError)?.errorDescription ?? "AirDrop에 사용할 파일을 준비할 수 없습니다."
+                    message = (error as? FileVaultError).map(DCShelfError) ?? DCText("AirDrop에 사용할 파일을 준비할 수 없습니다.")
                 }
                 preparationFailed(id, message: message)
             }
@@ -178,16 +178,16 @@ final class HostSessionModel {
 
     private func dropFileError(_ error: FileVaultError) -> String {
         switch error {
-        case .unavailable: "일부 파일을 열 수 없습니다. 위치와 접근 권한을 확인한 뒤 전체 파일을 다시 드롭하세요."
-        case .replacedFile: "드롭한 파일이 다른 파일로 교체되었습니다. 전체 파일을 다시 드롭하세요."
-        default: error.localizedDescription
+        case .unavailable: DCText("일부 파일을 열 수 없습니다. 위치와 접근 권한을 확인한 뒤 전체 파일을 다시 드롭하세요.")
+        case .replacedFile: DCText("드롭한 파일이 다른 파일로 교체되었습니다. 전체 파일을 다시 드롭하세요.")
+        default: DCShelfError(error)
         }
     }
 
     private func present(_ batch: StagedBatch, from window: NSWindow?) {
         guard let store else { return }
         guard let service = airDrop.service(for: batch) else {
-            preparationFailed(batch.attemptID, message: "현재 이 파일에 AirDrop을 사용할 수 없습니다.")
+            preparationFailed(batch.attemptID, message: DCText("현재 이 파일에 AirDrop을 사용할 수 없습니다."))
             return
         }
         do {
@@ -197,7 +197,7 @@ final class HostSessionModel {
             if sourceWindow == nil { activateForAirDrop(batch.attemptID) }
             airDrop.present(service, batch: batch, sourceWindow: sourceWindow)
         } catch {
-            preparationFailed(batch.attemptID, message: "공유 상태를 저장할 수 없습니다. AirDrop을 열지 못했습니다.")
+            preparationFailed(batch.attemptID, message: DCText("공유 상태를 저장할 수 없습니다. AirDrop을 열지 못했습니다."))
         }
     }
 
@@ -227,7 +227,7 @@ final class HostSessionModel {
             else { restoreAirDropFocusAfterDismissal(id) }
         }
         if accepted, isDrop, outcome == .failed {
-            onDropFeedback?("AirDrop을 완료할 수 없습니다. 다시 드롭해 시도하세요.")
+            onDropFeedback?(DCText("AirDrop을 완료할 수 없습니다. 다시 드롭해 시도하세요."))
         }
         return accepted
     }
@@ -287,7 +287,7 @@ final class HostSessionModel {
             refresh()
             return true
         } catch {
-            let message = "공유 세션을 저장할 수 없습니다. 저장 공간과 접근 권한을 확인하세요."
+            let message = DCText("공유 세션을 저장할 수 없습니다. 저장 공간과 접근 권한을 확인하세요.")
             if isDrop {
                 onDropFeedback?(message)
             } else {

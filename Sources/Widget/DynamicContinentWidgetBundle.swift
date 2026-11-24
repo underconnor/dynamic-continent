@@ -61,23 +61,33 @@ private struct SessionPresentation {
         NativeActivityActionURL.make(sessionID: sessionID, revision: state.revision, action: .open)
     }
 
-    private var statusLabel: LocalizedStringKey? {
+    private func localized(_ key: String) -> String {
+        let bundle = state.languageCode.flatMap { Bundle.main.url(forResource: $0, withExtension: "lproj") }
+            .flatMap(Bundle.init(url:)) ?? Bundle.main
+        return bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+
+    private func number(_ key: String) -> String {
+        String(format: localized(key), state.fileCount)
+    }
+
+    private var statusLabel: String? {
         switch state.phase.inlineStatus(isStale: context.isStale) {
-        case .preparing: return "파일 준비 중"
-        case .failed: return "공유 실패"
+        case .preparing: return localized("파일 준비 중")
+        case .failed: return localized("공유 실패")
         case nil: return nil
         }
     }
 
     var statusIcon: some View {
         Image(systemName: "tray.full")
-            .accessibilityLabel(Text(statusLabel ?? "파일 보관함"))
+            .accessibilityLabel(Text(statusLabel ?? localized("파일 보관함")))
     }
 
     var count: some View {
-        Text("\(state.fileCount)개")
+        Text(number("%d개"))
             .monospacedDigit()
-            .accessibilityLabel(Text("파일 \(state.fileCount)개"))
+            .accessibilityLabel(Text(number("파일 %d개")))
     }
 
     @ViewBuilder
@@ -87,7 +97,7 @@ private struct SessionPresentation {
 
     var summary: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("공유할 파일 \(state.fileCount)개")
+            Text(number("공유할 파일 %d개"))
                 .font(.headline)
             status
         }
@@ -96,14 +106,14 @@ private struct SessionPresentation {
     var actions: some View {
         HStack(spacing: 8) {
             if state.phase.shareAction(fileCount: state.fileCount, isStale: context.isStale) != nil {
-                let title: LocalizedStringKey = state.phase == .failed ? "다시 시도" : "AirDrop"
+                let title = state.phase == .failed ? localized("다시 시도") : "AirDrop"
                 Button(intent: ShareNativeSessionIntent(sessionID: sessionID, revision: state.revision)) {
                     Text(title)
                 }
             }
-            Link("보관함 열기", destination: openURL)
+            Link(localized("보관함 열기"), destination: openURL)
             Button(intent: CloseNativeSessionIntent(sessionID: sessionID, revision: state.revision)) {
-                Text("활동 닫기")
+                Text(localized("활동 닫기"))
             }
         }
     }

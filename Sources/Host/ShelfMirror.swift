@@ -230,12 +230,12 @@ struct ShelfMirrorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("거울", systemImage: "camera")
+            Label(DCText("거울"), systemImage: "camera")
                 .font(.headline)
             ZStack {
                 Color(nsColor: .controlBackgroundColor)
                 ShelfMirrorSurface(model: model, preview: model.state.previewLayer)
-                    .accessibilityLabel("좌우 반전된 카메라 미리보기")
+                    .accessibilityLabel(DCText("좌우 반전된 카메라 미리보기"))
                     .accessibilityHidden(model.state.previewLayer == nil)
                 status
             }
@@ -254,18 +254,18 @@ struct ShelfMirrorView: View {
         case .needsPermission:
             VStack(spacing: 12) {
                 message("거울을 열어 둔 동안 카메라 영상을 표시합니다.", icon: "camera")
-                Button("카메라 허용", action: model.requestPermission)
+                Button(DCText("카메라 허용"), action: model.requestPermission)
                     .buttonStyle(.borderedProminent)
             }
         case .requesting:
-            ProgressView("카메라 권한 확인 중")
+            ProgressView(DCText("카메라 권한 확인 중"))
         case .denied:
             message("카메라 접근이 꺼져 있습니다.", icon: "camera.slash",
                     detail: "시스템 설정의 개인정보 보호 및 보안에서 카메라 접근을 허용하세요.")
         case .restricted:
             message("이 Mac에서는 카메라 접근이 제한되어 있습니다.", icon: "camera.slash")
         case .starting:
-            ProgressView("카메라 연결 중")
+            ProgressView(DCText("카메라 연결 중"))
         case .unavailable:
             message("카메라를 사용할 수 없습니다.", icon: "camera.slash",
                     detail: "카메라 연결 상태와 다른 앱에서 사용 중인지 확인한 뒤 거울을 다시 여세요.")
@@ -280,8 +280,8 @@ struct ShelfMirrorView: View {
                 .font(.title2)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text(title).font(.callout.weight(.medium))
-            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            Text(DCText(title)).font(.callout.weight(.medium))
+            if let detail { Text(DCText(detail)).font(.caption).foregroundStyle(.secondary) }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 24)

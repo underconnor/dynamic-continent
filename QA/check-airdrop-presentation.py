@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='dc-airdrop-presentation-') as directory
     subprocess.run([
         'xcrun', 'swiftc', '-swift-version', '6', '-I', str(work), '-L', str(work), '-lIslandCore',
         '-Xlinker', '-rpath', '-Xlinker', str(work),
-        str(repo / 'Sources/ActivityHost/NativeActivityBridge.swift'), str(model),
+        str(repo / 'Sources/ActivityHost/NativeActivityBridge.swift'), str(repo / 'Sources/Host/DCLocalization.swift'), str(repo / 'Sources/Host/DCShelfError.swift'), str(model),
         str(qa / 'AirDropPresentationChecks.swift'), '-o', str(executable),
     ], check=True)
     subprocess.run([str(executable), str(work)], check=True, timeout=15)

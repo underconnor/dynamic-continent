@@ -32,13 +32,22 @@ def replace(source, old, new):
     return source.replace(old, new)
 
 panels = (host / "NotchDropPanels.swift").read_text()
-start = panels.index("    func systemSurfaceIsExpanded() -> Bool {")
-end = panels.index("    static let shelfFeedbackHeight", start)
-panels = panels[:start] + "    func systemSurfaceIsExpanded() -> Bool { NotchPickerChecks.expandedSystemSurface }\n\n" + panels[end:]
+start = panels.index("    func systemSurface() -> ShelfSystemSurface {")
+end = panels.index("    func isTransientSystemSurface", start)
+panels = panels[:start] + """    func systemSurface() -> ShelfSystemSurface {
+        if NotchPickerChecks.expandedSystemSurface { return .priority }
+        if let offset = NotchPickerChecks.hudClearance { return .transient(shelfTop: shelfTop - offset) }
+        return .clear
+    }
+
+""" + panels[end:]
 panels = replace(panels, "guard let screen = builtIn ?? screens.first", "guard !NotchPickerChecks.fixtureScreenRemoved, let screen = builtIn ?? screens.first")
 panels = replace(panels, "let frame = screen.frame", "let frame = screen.frame.offsetBy(dx: NotchPickerChecks.fixtureScreenOffset, dy: 0)")
 panels = replace(panels, "visibleFrame = screen.visibleFrame", "visibleFrame = screen.visibleFrame.offsetBy(dx: NotchPickerChecks.fixtureScreenOffset, dy: 0)")
 panels = replace(panels, "center = (left.maxX + right.minX) / 2", "center = (left.maxX + right.minX) / 2 + NotchPickerChecks.fixtureScreenOffset")
+panels = replace(panels, "if let left = screen.auxiliaryTopLeftArea,", "if !NotchPickerChecks.fixtureNotchless, let left = screen.auxiliaryTopLeftArea,")
+panels = replace(panels, "let topBand = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)",
+                 "let topBand = max(NotchPickerChecks.fixtureNotchless ? 0 : screen.safeAreaInsets.top, NSStatusBar.system.thickness)")
 (work / "NotchDropPanels.swift").write_text(panels)
 
 controller = (host / "NotchDropController.swift").read_text()
@@ -51,6 +60,7 @@ for original, fixture in [
     ("NSEvent.mouseLocation", "NotchPickerChecks.fixtureMouse"),
     ("NSEvent.pressedMouseButtons & 1 != 0", "NotchPickerChecks.fixtureLeft"),
     ("NSEvent.modifierFlags.contains(.option)", "NotchPickerChecks.fixtureOption"),
+    ("NSWorkspace.shared.accessibilityDisplayShouldReduceMotion", "NotchPickerChecks.fixtureReduceMotion"),
     ("NSPasteboard(name: .drag)", "NSPasteboard.withUniqueName()"),
 ]:
     controller = replace(controller, original, fixture)
@@ -58,6 +68,10 @@ controller += r"""
 extension NotchDropController {
     func settleForCheck() { shelfView.setExpanded(true, animated: false) }
     func recheckForCheck() { systemPriority = ShelfSystemPriority(); sampleHover() }
+    func estimateHUDForCheck(_ visible: Bool) {
+        transientIndicatorUntil = visible ? ProcessInfo.processInfo.systemUptime + 1 : 0
+        recheckForCheck()
+    }
     func suspendForCheck() { setAvailable(\.sessionActive, false) }
     var shownMessageForCheck: String? { feedback }
     var queuedMessageForCheck: String? { deferredFeedback?.message }
@@ -68,6 +82,8 @@ extension NotchDropController {
     var shelfWindowForCheck: NSWindow { shelfPanel }
     var hasSavedPopoverFocusForCheck: Bool { focusBeforePopover != nil }
     func openPassiveShelfForCheck() { presentShelf() }
+    func focusKeyboardShelfForCheck() { focusKeyboardShelf() }
+    func performShelfActionForCheck(_ action: NotchShelfAction) { performShelfAction(action) }
     func changeSpaceForCheck() { resetPosition(keepingReader: true) }
 
     func stepShelfMotionForCheck() {
@@ -82,11 +98,19 @@ extension NotchDropController {
     }
 
     func beginSyntheticDrop(_ file: URL, at point: NSPoint) {
-        pressDragChangeCount = dragPasteboard.changeCount
+        beginPress(baseline: dragPasteboard.changeCount)
         dragPasteboard.clearContents()
         precondition(dragPasteboard.writeObjects([file as NSURL]))
         NotchPickerChecks.fixtureLeft = true
         NotchPickerChecks.fixtureOption = true
+        sampleDropForCheck(at: point)
+    }
+
+    func beginSyntheticTextDragForCheck(at point: NSPoint) {
+        beginPress(baseline: dragPasteboard.changeCount)
+        dragPasteboard.clearContents()
+        precondition(dragPasteboard.writeObjects(["non-file" as NSString]))
+        NotchPickerChecks.fixtureLeft = true
         sampleDropForCheck(at: point)
     }
 
@@ -103,6 +127,6 @@ extension NotchDropController {
 PY
 
 binary="$app/MacOS/NotchPickerChecks"
-xcrun swiftc -swift-version 6 "$repo/Sources/Host/NotchShelfView.swift" "$work/NotchDropPanels.swift" \
+xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$repo/Sources/Host/NotchShelfView.swift" "$work/NotchDropPanels.swift" \
     "$work/NotchDropController.swift" "$repo/QA/NotchPickerChecks.swift" -o "$binary"
 "$binary"

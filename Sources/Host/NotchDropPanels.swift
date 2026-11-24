@@ -3,11 +3,16 @@ import CoreGraphics
 import os
 import QuartzCore
 
+func localizedNotchFileCount(_ count: Int) -> String {
+    if count == 1 { return DCText("파일 1개") }
+    return DCText("파일 %@개", count.formatted(.number.locale(DCLanguage.current.locale)))
+}
+
 enum ShelfHoverPlacement: String, CaseIterable {
     case notch, belowMenuBar, manual
     static let defaultsKey = "shelfHoverPlacement"
     static func current(in defaults: UserDefaults = .standard) -> Self {
-        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .belowMenuBar
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .notch
     }
 }
 
@@ -19,32 +24,41 @@ struct ShelfSessionAvailability {
     var allowsInteraction: Bool { screensAwake && systemAwake && sessionActive }
 }
 
+enum ShelfSystemSurface: Equatable {
+    case clear
+    case transient(shelfTop: CGFloat)
+    case priority
+}
+
 struct ShelfSystemPriority {
     private var nextCheck: TimeInterval = 0
-    private var expanded = false
+    private var surface = ShelfSystemSurface.clear
 
-    mutating func shouldYield(at now: TimeInterval, overlappingPicker: Bool, committingDrop: Bool,
-                              scan: () -> Bool) -> Bool {
-        if overlappingPicker { return true }
-        if committingDrop || now >= nextCheck {
-            expanded = scan()
-            nextCheck = now + 0.15
+    mutating func current(at now: TimeInterval, recheck: Bool, tracking: Bool,
+                          scan: () -> ShelfSystemSurface) -> ShelfSystemSurface {
+        if recheck || now >= nextCheck {
+            surface = scan()
+            // Pointer sampling and the reveal stay responsive. Window-server scans
+            // can run less often; explicit openings and drops still force a scan.
+            nextCheck = now + (tracking ? 1.0 / 15 : 0.15)
         }
-        return expanded
+        return surface
     }
 }
 
 @MainActor
 struct NotchDropGeometry {
     static let cardHeight: CGFloat = 90
-    static let gapBelowNotch: CGFloat = 8
+    nonisolated static let gapBelowNotch: CGFloat = 8
     private static let capsuleWidth: CGFloat = 312
 
     let hoverFrame: NSRect
+    private let notchApproachFrame: NSRect
     let approachFrame: NSRect
     let dropFrame: NSRect
     let topGuideWidth: CGFloat
-    private let shelfTop: CGFloat
+    let shelfTop: CGFloat
+    private let screenTop: CGFloat
     private let visibleFrame: NSRect
     let displayID: CGDirectDisplayID
     let systemAnchor: CGPoint // Window Server display coordinates, measured from the top left.
@@ -66,6 +80,7 @@ struct NotchDropGeometry {
         let frame = screen.frame
         visibleFrame = screen.visibleFrame
         let top = frame.maxY
+        screenTop = top
         let center: CGFloat
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, left.maxX < right.minX {
             center = (left.maxX + right.minX) / 2
@@ -80,50 +95,90 @@ struct NotchDropGeometry {
         systemAnchor = CGPoint(x: display.minX + center - frame.minX, y: display.minY)
         systemBandHeight = topBand
         shelfTop = top - topBand - Self.gapBelowNotch
-        hoverFrame = NSRect(x: center - topGuideWidth / 2, y: top - topBand - 6,
+        let notch = NSRect(x: center - topGuideWidth / 2, y: top - topBand - 6,
                            width: topGuideWidth, height: topBand + 7)
+        notchApproachFrame = notch
+        let sideInset = min(8, floor(topGuideWidth / 8))
+        hoverFrame = NSRect(x: notch.minX + sideInset, y: notch.minY + 4,
+                            width: notch.width - 2 * sideInset, height: notch.height - 4)
         dropFrame = NSRect(x: center - Self.capsuleWidth / 2, y: shelfTop - Self.cardHeight,
                           width: Self.capsuleWidth, height: top - shelfTop + Self.cardHeight)
         approachFrame = dropFrame.insetBy(dx: -46, dy: -38).intersection(frame)
     }
 
-    var belowMenuBarHoverFrame: NSRect {
-        NSRect(x: hoverFrame.midX - 55, y: shelfTop - 10, width: 110, height: 18)
+    var belowMenuBarHoverFrame: NSRect { belowMenuBarHoverFrame(at: shelfTop) }
+
+    private func belowMenuBarHoverFrame(at top: CGFloat, continuing: Bool = false) -> NSRect {
+        if continuing { return NSRect(x: hoverFrame.midX - 55, y: top - 10, width: 110, height: 18) }
+        return NSRect(x: hoverFrame.midX - 47, y: top - 6, width: 94, height: 12)
     }
 
-    func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement) -> Bool {
+    func mayShiftHover(to point: NSPoint) -> Bool {
+        abs(point.x - hoverFrame.midX) <= 55 && point.y >= shelfTop - 150 && point.y <= screenTop
+    }
+
+    func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement, shelfTop: CGFloat? = nil,
+                     continuing: Bool = false) -> Bool {
+        let island = continuing ? notchApproachFrame : hoverFrame
         switch placement {
-        case .notch: hoverFrame.contains(point)
-        case .belowMenuBar: hoverFrame.contains(point) || belowMenuBarHoverFrame.contains(point)
-        case .manual: false
+        case .notch: return island.contains(point)
+        case .belowMenuBar:
+            return island.contains(point)
+                || belowMenuBarHoverFrame(at: shelfTop ?? self.shelfTop, continuing: continuing).contains(point)
+        case .manual: return false
         }
     }
 
     // Expanded system surfaces can extend below the menu bar. Inspect bounds and
     // owner only. A compact activity confined to the system band leaves room below.
-    func isExpandedSystemSurface(_ bounds: CGRect, level: Int, alpha: Double) -> Bool {
+    func isExpandedSystemSurface(_ bounds: CGRect, level: Int, alpha: Double, extensionBelowBand: CGFloat = Self.gapBelowNotch) -> Bool {
         let top = bounds.minY - systemAnchor.y
         return alpha > 0.04 && level >= 0 && bounds.width >= 64 && bounds.width < 900
             && top >= -12 && top <= systemBandHeight + Self.gapBelowNotch
             && bounds.minX < systemAnchor.x + 16 && bounds.maxX > systemAnchor.x - 16
-            && bounds.maxY > systemAnchor.y + systemBandHeight + Self.gapBelowNotch
+            && bounds.maxY > systemAnchor.y + systemBandHeight + extensionBelowBand
     }
 
-    func systemSurfaceIsExpanded() -> Bool {
+    func systemSurface() -> ShelfSystemSurface {
         guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return false }
+                as? [[String: Any]] else { return .clear }
+        var transientTop = shelfTop
         for row in rows {
             guard let dict = row[kCGWindowBounds as String] as? [String: CGFloat],
                   let x = dict["X"], let y = dict["Y"], let width = dict["Width"], let height = dict["Height"],
-                  let level = row[kCGWindowLayer as String] as? Int,
-                  isExpandedSystemSurface(CGRect(x: x, y: y, width: width, height: height),
-                                          level: level, alpha: row[kCGWindowAlpha as String] as? Double ?? 1),
+                  let level = row[kCGWindowLayer as String] as? Int else { continue }
+            let bounds = CGRect(x: x, y: y, width: width, height: height)
+            let alpha = row[kCGWindowAlpha as String] as? Double ?? 1
+            guard isExpandedSystemSurface(bounds, level: level, alpha: alpha, extensionBelowBand: 0),
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t,
                   let owner = NSRunningApplication(processIdentifier: pid),
-                  let path = owner.bundleURL?.path else { continue }
-            if path.hasPrefix("/System/Library/") && owner.activationPolicy != .regular { return true }
+                  owner.bundleURL?.path.hasPrefix("/System/Library/") == true,
+                  owner.activationPolicy != .regular else { continue }
+            if isTransientSystemSurface(bounds, owner: owner.bundleIdentifier) {
+                transientTop = min(transientTop, shelfTop(below: bounds))
+            } else if isExpandedSystemSurface(bounds, level: level, alpha: alpha) {
+                return .priority
+            }
         }
-        return false
+        return transientTop < shelfTop ? .transient(shelfTop: transientTop) : .clear
+    }
+
+    func isTransientSystemSurface(_ bounds: CGRect, owner: String?) -> Bool {
+        // Only the shallow centered indicator is eligible to move the shelf.
+        // Larger system surfaces retain exclusive use of the island region.
+        guard abs(bounds.midX - systemAnchor.x) <= 8, bounds.width <= 420 else { return false }
+        switch owner {
+        case "com.apple.controlcenter":
+            return bounds.height <= systemBandHeight + 60
+        case "com.apple.OSDUIHelper":
+            return bounds.height <= systemBandHeight + 100
+        default:
+            return false
+        }
+    }
+
+    func shelfTop(below systemBounds: CGRect) -> CGFloat {
+        min(shelfTop, screenTop - (systemBounds.maxY - systemAnchor.y) - Self.gapBelowNotch)
     }
 
     static let shelfFeedbackHeight: CGFloat = 36
@@ -143,16 +198,18 @@ struct NotchDropGeometry {
         visibleFrame.insetBy(dx: -1, dy: -1).contains(frame) && frame.maxY <= shelfTop + 1
     }
 
-    func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136)) -> NSRect {
+    func shelfFrame(showsFeedback: Bool, size: NSSize = NSSize(width: 340, height: 136), top: CGFloat? = nil) -> NSRect {
         let height = size.height + (showsFeedback ? Self.shelfFeedbackHeight : 0)
-        return NSRect(x: dropFrame.midX - size.width / 2, y: shelfTop - height,
+        return NSRect(x: dropFrame.midX - size.width / 2, y: (top ?? shelfTop) - height,
                       width: size.width, height: height)
     }
 
-    func keepsShelfOpen(at point: NSPoint, size: NSSize, showsFeedback: Bool) -> Bool {
-        let shelf = shelfFrame(showsFeedback: showsFeedback, size: size)
-        let approach = hoverFrame.union(NSRect(x: hoverFrame.minX, y: shelf.maxY - 10,
-                                              width: hoverFrame.width, height: 10))
+    func fitsShelf(_ frame: NSRect) -> Bool { frame.minY >= visibleFrame.minY }
+
+    func keepsShelfOpen(at point: NSPoint, size: NSSize, showsFeedback: Bool, top: CGFloat? = nil) -> Bool {
+        let shelf = shelfFrame(showsFeedback: showsFeedback, size: size, top: top)
+        let approach = notchApproachFrame.union(NSRect(x: notchApproachFrame.minX, y: shelf.maxY - 10,
+                                                        width: notchApproachFrame.width, height: 10))
         return approach.contains(point) || shelf.insetBy(dx: -8, dy: -7).contains(point)
     }
 
@@ -208,7 +265,7 @@ final class NotchFileDropView: NSView {
     private let card = NSView()
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "AirDrop")
-    private let subtitle = NSTextField(labelWithString: "⌥ 보관함에 담기")
+    private let subtitle = NSTextField(labelWithString: DCText("⌥ 보관함에 담기"))
     private let fileIcon = NSImageView()
     private let fileCountLabel = NSTextField(labelWithString: "")
     private let files = NSStackView()
@@ -223,7 +280,7 @@ final class NotchFileDropView: NSView {
     private var capsuleHitPath = CGPath(rect: .zero, transform: nil)
     private var cameraHitRect = NSRect.zero
     private var pickerOcclusions: [NSRect] = []
-    private var guideVisible = false
+    private(set) var guideVisible = false
     private var summarizedBoard: (name: NSPasteboard.Name, changeCount: Int)?
     private var fileCount = 0
 
@@ -380,7 +437,7 @@ final class NotchFileDropView: NSView {
         guard count != fileCount else { return }
         fileCount = count
         files.isHidden = count == 0
-        fileCountLabel.stringValue = count > 0 ? "파일 \(count)개" : ""
+        fileCountLabel.stringValue = count > 0 ? localizedNotchFileCount(count) : ""
         let symbol = count > 1 ? "doc.on.doc.fill" : "doc.fill"
         fileIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             ?? NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
@@ -404,10 +461,25 @@ final class NotchFileDropView: NSView {
         setHighlighted(false)
     }
 
+    private var prefersDark: Bool? = true
+
+    func applyTheme(prefersDark: Bool?, islandBlack: Bool) {
+        self.prefersDark = prefersDark
+        surface.islandBlack = islandBlack
+        updateAccessibilityAppearance()
+    }
+
     func updateAccessibilityAppearance() {
         let workspace = NSWorkspace.shared
-        appearance = NSAppearance(named: workspace.accessibilityDisplayShouldIncreaseContrast
-                                  ? .accessibilityHighContrastDarkAqua : .darkAqua)
+        if let prefersDark {
+            let highContrast = workspace.accessibilityDisplayShouldIncreaseContrast
+            let name: NSAppearance.Name = prefersDark
+                ? (highContrast ? .accessibilityHighContrastDarkAqua : .darkAqua)
+                : (highContrast ? .accessibilityHighContrastAqua : .aqua)
+            appearance = NSAppearance(named: name)
+        } else {
+            appearance = nil
+        }
         surface.updateMaterial()
         if workspace.accessibilityDisplayShouldReduceMotion {
             setGuideVisible(guideVisible, animated: false)
@@ -497,11 +569,11 @@ final class NotchFileDropView: NSView {
 
     private func updateAppearance() {
         if showsStore {
-            title.stringValue = highlighted ? "놓아서 보관함에 담기" : "보관함에 담기"
-            subtitle.stringValue = "⌥ 없이 AirDrop"
+            title.stringValue = highlighted ? DCText("놓아서 보관함에 담기") : DCText("보관함에 담기")
+            subtitle.stringValue = DCText("⌥ 없이 AirDrop")
         } else {
-            title.stringValue = highlighted ? "놓아서 AirDrop 열기" : "AirDrop"
-            subtitle.stringValue = "⌥ 보관함에 담기"
+            title.stringValue = highlighted ? DCText("놓아서 AirDrop 열기") : "AirDrop"
+            subtitle.stringValue = DCText("⌥ 보관함에 담기")
         }
         let symbol = showsStore ? "tray.and.arrow.down.fill" : "antenna.radiowaves.left.and.right"
         let fallback = showsStore ? "tray" : "arrow.up.right.circle"
@@ -512,6 +584,7 @@ final class NotchFileDropView: NSView {
 
 @MainActor
 private final class NotchDropSurface: NSView {
+    var islandBlack = true
     private let mask = CAShapeLayer()
     private let outline = CAShapeLayer()
 
@@ -556,7 +629,7 @@ private final class NotchDropSurface: NSView {
     private func updateColors(highContrast: Bool) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             // Only the detached, lower capsule uses an opaque fill.
-            layer?.backgroundColor = NSColor.black.cgColor
+            layer?.backgroundColor = (islandBlack ? NSColor.black : .windowBackgroundColor).cgColor
             outline.strokeColor = highContrast ? NSColor.labelColor.cgColor : nil
         }
     }

@@ -32,11 +32,11 @@ final class FinderInputBridge: NSObject {
             let host = url.host ?? ""
             return url.isFileURL && (host.isEmpty || host.caseInsensitiveCompare("localhost") == .orderedSame)
         }) else {
-            error.pointee = "Finder에서 로컬 파일을 선택한 뒤 다시 시도하세요."
+            error.pointee = DCText("Finder에서 로컬 파일을 선택한 뒤 다시 시도하세요.") as NSString
             return
         }
         guard let handler else {
-            error.pointee = "공유 세션이 준비되지 않았습니다. 다시 시도하세요."
+            error.pointee = DCText("공유 세션이 준비되지 않았습니다. 다시 시도하세요.") as NSString
             return
         }
         error.pointee = handler(urls) as NSString?

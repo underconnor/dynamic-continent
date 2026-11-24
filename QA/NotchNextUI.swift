@@ -12,7 +12,32 @@ private enum NotchNextUI {
     private static let backID = personalID + ".QA.NotchBackdrop"
     private static let settingsTitle = "Dynamic Continent 설정"
     private static let focusFixtureTitle = "Notch QA focus fixture"
-    private static let panes: Set<String> = ["일반", "노치 선반", "통합", "파일"]
+    private static let panes: Set<String> = ["일반", "노치 선반", "통합", "파일", "모양", "도구", "AI 사용량", "연결",
+                                                    "General", "Appearance", "Tools", "AI Usage", "Connections", "Files"]
+    private static let v4Labels: Set<String> = [
+        "선반 보기", "보관함", "파일 선택", "파일 선택…", "모든 도구", "즐겨찾기", "빠른 메모 열기",
+        "AI 사용량 상세 보기", "AI 사용량 보기", "AI 사용량 설정…", "AI 사용량 서비스",
+        "전체", "Codex", "Claude", "Antigravity", "Codex 사용량 선반에 표시", "Claude 사용량 선반에 표시",
+        "Antigravity 사용량 선반에 표시", "Claude 사용량 연결 및 조회", "Antigravity 사용량 연결 및 조회",
+        "Claude 사용량 새로 고침", "Antigravity 사용량 새로 고침", "새로 고침", "연결 해제", "연결 및 조회",
+        "크기", "색상 모드", "강조 색상", "촘촘하게", "여유롭게", "시스템 설정", "라이트", "다크", "파랑", "청록",
+        "보라", "주황", "아일랜드 블랙", "선반을 여는 위치", "선반 열기 방식", "수동으로 열기", "아일랜드", "아일랜드와 바로 아래",
+        "Open shelf", "Manually", "Island", "Island and below",
+        "선반을 열 때 햅틱 피드백", "선반 및 파일 드래그 햅틱", "햅틱 테스트", "Haptics for shelf and file drags", "Test Haptics",
+        "앞으로 이동", "뒤로 이동", "즐겨찾기에서 제거",
+        "기본 즐겨찾기 복원", "도구 추가", "도구 선택", "프롬프터 즐겨찾기 옵션", "체크리스트 즐겨찾기 옵션",
+        "빠른 메모 즐겨찾기 옵션", "단위 변환 즐겨찾기 옵션", "작성", "유틸리티", "일정 및 앱",
+        "거울", "화면 색상 추출", "단위 변환", "단위 변환 열기", "변환할 값", "측정 종류", "원래 단위",
+        "결과 단위", "결과 복사", "미터", "킬로미터", "길이", "질량", "온도", "캘린더", "미리 알림", "단축어",
+        "시계", "음악", "파일 보관함", "노치에서 파일 받기", "종료", "보관함 (0)",
+        "언어", "Language", "시스템 언어", "System Language", "한국어", "English", "Dynamic Continent Settings",
+        "Settings", "Settings…", "Open Shelf", "Show AI Allowances", "Quit", "All Tools", "Quick Note", "Checklist",
+        "Shelf Navigation", "도구 목록", "Tool List", "Open Quick Note", "Open Prompter", "Open Checklist", "Open Unit Converter",
+        "AI Usage Details", "AirDrop and File Tray", "Accept file drops at the notch", "AirDrop 및 보관함", "Island Black",
+        "Drop Finder files on the notch’s AirDrop target. Hold Option (⌥) while dropping to add them to the file tray.",
+        "Finder 파일을 노치의 AirDrop 표시 위에 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다."
+    ]
+    private static let fixturePercents: Set<Int> = [27, 34, 41, 52, 68, 73, 89]
     private static let controls: Set<String> = [
         "선반 열기", "설정", "설정…", "Codex 사용량", "파일 보관함", "도구",
         "빠른 메모", "빠른 메모 열기", "메모 닫기", "프롬프터", "체크리스트", "보관함 열기",
@@ -164,6 +189,17 @@ private enum NotchNextUI {
         }
     }
 
+    private static func movePointer(to target: AXUIElement, owner: pid_t) throws {
+        let bounds = try frame(target)
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        try checkPointer(point, owner: owner)
+        guard let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                 mouseCursorPosition: point, mouseButton: .left),
+              CGWarpMouseCursorPosition(point) == .success else { throw Failure.action }
+        move.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.04)
+    }
+
     private static func focusFixture(_ path: String) throws -> (NSRunningApplication, AXUIElement) {
         let fixture = try match(path, id: backID)
         let root = AXUIElementCreateApplication(fixture.processIdentifier)
@@ -189,7 +225,9 @@ private enum NotchNextUI {
         let local = frontmost || guardedFinderFixture
             ? owned(element(attr(AXUIElementCreateApplication(owner), kAXFocusedUIElementAttribute))) : nil
         guard let focused = global ?? local else { throw Failure.focus }
-        let selected = labels(focused).first(where: { controls.contains($0) || panes.contains($0) }) ?? "<unlabelled>"
+        let selected = labels(focused).first(where: {
+            controls.contains($0) || panes.contains($0) || v4Labels.contains($0)
+        }) ?? "<unlabelled>"
         let origin = global != nil ? "global" : frontmost ? "active_app" : "qa_app_with_fixture_finder_front"
         print("qa_keyboard_focus=\(selected) role=\(attr(focused, kAXRoleAttribute) as? String ?? "<unknown>") source=\(origin)")
         if let key {
@@ -200,10 +238,12 @@ private enum NotchNextUI {
                 guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else {
                     throw Failure.action
                 }
-                let tabCharacter: UniChar = backwards ? 25 : 9
-                var character: UniChar = key == 53 ? 27 : tabCharacter
+                let characters: [CGKeyCode: UniChar] = [36: 13, 48: backwards ? 25 : 9, 49: 32, 53: 27,
+                                                       123: 0xf702, 124: 0xf703, 125: 0xf701, 126: 0xf700]
                 event.flags = backwards ? .maskShift : []
-                event.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
+                if var character = characters[key] {
+                    event.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
+                }
                 if targetProcess { event.postToPid(owner) }
                 else { event.post(tap: .cghidEventTap) }
                 if down { Thread.sleep(forTimeInterval: 0.025) }
@@ -309,7 +349,7 @@ private enum NotchNextUI {
     }
 
     private static func statusCommand(_ name: String, root: AXUIElement, owner: pid_t, physical: Bool) throws {
-        guard ["선반 열기", "설정…"].contains(name),
+        guard ["선반 열기", "설정…", "AI 사용량 보기", "종료", "Open Shelf", "Settings…", "Show AI Allowances", "Quit"].contains(name),
               let statusBar = element(attr(root, "AXExtrasMenuBar")) else { throw Failure.match }
         let items = nodes(statusBar).filter { attr($0, kAXRoleAttribute) as? String == kAXMenuBarItemRole }
         guard items.count == 1, let statusItem = items.first else { throw Failure.match }
@@ -365,9 +405,7 @@ private enum NotchNextUI {
     }
 
     private static func captureSettings(_ pid: pid_t, to path: String) throws {
-        guard CGPreflightScreenCaptureAccess(), URL(fileURLWithPath: path).pathExtension == "png",
-              !FileManager.default.fileExists(atPath: path),
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { throw Failure.capture }
         let matches = windows.filter { window in
             guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
@@ -378,13 +416,73 @@ private enum NotchNextUI {
         }
         guard matches.count == 1, let window = matches.first,
               let id = window[kCGWindowNumber as String] as? Int else { throw Failure.match }
+        try captureWindow(id, to: path)
+        print("qa_settings_window_captured=true")
+    }
+
+    private static func captureWindow(_ id: Int, to path: String) throws {
+        guard CGPreflightScreenCaptureAccess(), URL(fileURLWithPath: path).pathExtension == "png",
+              !FileManager.default.fileExists(atPath: path) else { throw Failure.capture }
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         child.arguments = ["-x", "-o", "-l", String(id), path]
         try child.run()
         child.waitUntilExit()
         guard child.terminationStatus == 0, FileManager.default.fileExists(atPath: path) else { throw Failure.capture }
-        print("qa_settings_window_captured=true")
+    }
+
+    private static func ownedMenus(_ root: AXUIElement, pid: pid_t) -> [(Int, AXUIElement)] {
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let system = AXUIElementCreateSystemWide()
+        let extras = element(attr(root, "AXExtrasMenuBar"))
+        let fallback = ([root] + (extras.map { [$0] } ?? [])).flatMap { nodes($0) }.filter {
+            attr($0, kAXRoleAttribute) as? String == kAXMenuRole && (try? frame($0)) != nil
+        }
+        return rows.compactMap { row in
+            guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  let id = row[kCGWindowNumber as String] as? Int,
+                  let layer = row[kCGWindowLayer as String] as? Int, layer >= 20,
+                  let bounds = row[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"],
+                  w >= 85, h >= 40, w <= 450, h <= 740 else { return nil }
+            let center = CGPoint(x: x + w / 2, y: y + h / 2)
+            var hit: AXUIElement?
+            AXUIElementCopyElementAtPosition(system, Float(center.x), Float(center.y), &hit)
+            for _ in 0..<12 {
+                guard let candidate = hit else { break }
+                var owner: pid_t = 0
+                guard AXUIElementGetPid(candidate, &owner) == .success, owner == pid else { break }
+                if attr(candidate, kAXRoleAttribute) as? String == kAXMenuRole { return (id, candidate) }
+                hit = element(attr(candidate, kAXParentAttribute))
+            }
+            guard let menu = fallback.first(where: { (try? frame($0).contains(center)) == true }) else { return nil }
+            return (id, menu)
+        }
+    }
+
+    private static func inspectV4(_ items: [AXUIElement]) {
+        let allowed = controls.union(panes).union(v4Labels)
+        for item in items {
+            let role = attr(item, kAXRoleAttribute) as? String ?? "?"
+            let names = labels(item)
+            let bounds = try? frame(item)
+            let position = bounds.map { " x=\(Int($0.midX)) y=\(Int($0.midY))" } ?? ""
+            if role == kAXProgressIndicatorRole, let value = attr(item, kAXValueAttribute) as? NSNumber,
+               fixturePercents.contains(value.intValue), let name = names.first(where: { $0.hasSuffix(" 남은 한도") }) {
+                print("\(role) \(name) \(value.intValue)%\(position)")
+            } else if let name = names.first(where: { allowed.contains($0) }) {
+                var state = ""
+                if let value = attr(item, kAXValueAttribute) as? NSNumber, (0...1).contains(value.intValue) {
+                    state = " value=\(value.intValue)"
+                } else if let value = attr(item, kAXValueAttribute) as? String, allowed.contains(value), value != name {
+                    state = " value=\(value)"
+                }
+                print("\(role) \(name)\(state)\(position)")
+            } else if names.contains("변환 결과 1") || names.contains("변환 결과 0.393700787") {
+                print("\(role) \(names.first(where: { $0.hasPrefix("변환 결과 ") }) ?? "")\(position)")
+            }
+        }
     }
 
     private static func captureShelf(_ pid: pid_t, backdrop: pid_t, height: CGFloat, to path: String) async throws {
@@ -428,7 +526,8 @@ private enum NotchNextUI {
             let windows = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
             let contents = windows.flatMap { nodes($0) }
             let settings = windows.filter { window in
-                labels(window).contains(settingsTitle) || nodes(window).contains { labels($0).contains("설정 항목") }
+                labels(window).contains(settingsTitle) || labels(window).contains("Dynamic Continent Settings")
+                    || nodes(window).contains { item in labels(item).contains { ["설정 항목", "Settings categories"].contains($0) } }
             }
             switch (args[1], args.count) {
             case ("front", 2):
@@ -476,6 +575,94 @@ private enum NotchNextUI {
                         print("\(name) \(value.intValue)%")
                     }
                 }
+            case ("v4-inspect", 2):
+                print("qa_window_count=\(windows.count) qa_settings_count=\(settings.count)")
+                inspectV4(contents)
+            case ("v4-click", 3), ("v4-press", 3):
+                guard controls.contains(args[2]) || panes.contains(args[2]) || v4Labels.contains(args[2]) else {
+                    throw Failure.arguments
+                }
+                let allowedRoles: Set<String> = [kAXButtonRole, kAXMenuButtonRole, kAXPopUpButtonRole, kAXCheckBoxRole,
+                                                 "AXSwitch", kAXRadioButtonRole, kAXTextFieldRole, kAXMenuItemRole]
+                let candidates = contents.filter {
+                    labels($0).contains(args[2]) && allowedRoles.contains(attr($0, kAXRoleAttribute) as? String ?? "")
+                        && (try? frame($0)) != nil && (attr($0, kAXEnabledAttribute) as? Bool) != false
+                }
+                guard let control = candidates.first, let targetFrame = try? frame(control),
+                      candidates.allSatisfy({ (try? frame($0)) == targetFrame }) else {
+                    print("qa_control_candidates=\(candidates.count)")
+                    throw Failure.match
+                }
+                if args[1] == "v4-press" { try press(control) }
+                else {
+                    try movePointer(to: control, owner: pid)
+                    try click(control, owner: pid)
+                }
+            case ("v4-pick", 4):
+                guard ["크기", "색상 모드", "강조 색상", "선반을 여는 위치", "선반 열기 방식", "Open shelf", "언어", "Language"].contains(args[2]),
+                      v4Labels.contains(args[3]), settings.count == 1, let window = settings.first else {
+                    throw Failure.match
+                }
+                let items = nodes(window)
+                let titles = items.filter {
+                    labels($0).contains(args[2]) && attr($0, kAXRoleAttribute) as? String == kAXStaticTextRole
+                }
+                guard titles.count == 1, let title = titles.first else { throw Failure.match }
+                let row = try frame(title).midY
+                let controls = items.filter {
+                    attr($0, kAXRoleAttribute) as? String == kAXPopUpButtonRole
+                        && (try? abs(frame($0).midY - row) <= 4) == true
+                }
+                guard controls.count == 1, let control = controls.first else { throw Failure.match }
+                let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
+                try await Task.sleep(for: .milliseconds(180))
+                let menus = nodes(control).filter { attr($0, kAXRoleAttribute) as? String == kAXMenuRole }
+                    + ownedMenus(root, pid: pid).map(\.1)
+                let liveWindows = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
+                let choices = (menus + liveWindows).flatMap { nodes($0) }.filter {
+                    labels($0).contains(args[3]) && attr($0, kAXRoleAttribute) as? String == kAXMenuItemRole
+                        && (try? frame($0)) != nil
+                }
+                guard let choice = choices.first, let targetFrame = try? frame(choice),
+                      choices.allSatisfy({ (try? frame($0)) == targetFrame }) else {
+                    print("qa_picker_open=\(result.rawValue) qa_picker_menu_candidates=\(menus.count)")
+                    throw Failure.match
+                }
+                try press(choice)
+            case ("v4-option", 3):
+                guard v4Labels.contains(args[2]) || controls.contains(args[2]) else { throw Failure.arguments }
+                let visibleChoices = (contents + ownedMenus(root, pid: pid).flatMap { nodes($0.1) }).filter {
+                    labels($0).contains(args[2]) && attr($0, kAXRoleAttribute) as? String == kAXMenuItemRole
+                        && (try? frame($0)) != nil && pressable($0)
+                }
+                guard let choice = visibleChoices.first, let targetFrame = try? frame(choice),
+                      visibleChoices.allSatisfy({ (try? frame($0)) == targetFrame }) else { throw Failure.match }
+                try press(choice)
+            case ("v4-place-settings", 2):
+                guard settings.count == 1, let window = settings.first else { throw Failure.match }
+                var point = CGPoint(x: 450, y: 210)
+                guard let value = AXValueCreate(.cgPoint, &point),
+                      AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value) == .success
+                else { throw Failure.action }
+            case ("v4-menu-inspect", 2), ("v4-menu-capture", 3):
+                let menus = ownedMenus(root, pid: pid)
+                guard menus.count == 1, let (id, menu) = menus.first else {
+                    print("qa_menu_candidates=\(menus.count)")
+                    throw Failure.match
+                }
+                if args[1] == "v4-menu-inspect" { inspectV4(nodes(menu)) }
+                else { try captureWindow(id, to: args[2]) }
+            case ("v4-key", 3):
+                let keys: [String: CGKeyCode] = ["left": 123, "right": 124, "up": 126, "down": 125, "space": 49, "return": 36]
+                guard let key = keys[args[2]] else { throw Failure.arguments }
+                try describeFocus(pid, send: key)
+            case ("v4-set-unit", 2):
+                let fields = contents.filter {
+                    labels($0).contains("변환할 값") && attr($0, kAXRoleAttribute) as? String == kAXTextFieldRole
+                }
+                guard fields.count == 1, let field = fields.first else { throw Failure.match }
+                let value = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, "2.54" as CFString)
+                guard value == .success else { throw Failure.action }
             case ("geometry", 2):
                 let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                     as? [[String: Any]] ?? []
@@ -579,14 +766,23 @@ private enum NotchNextUI {
                     if pressable(toggle) { try press(toggle) }
                     else { try click(toggle, owner: pid) }
                 }
-            case ("pane", 3):
+            case ("pane", 3), ("v4-pane", 3):
                 guard panes.contains(args[2]), settings.count == 1, let window = settings.first else { throw Failure.match }
                 let rows = nodes(window).filter { item in
                     attr(item, kAXRoleAttribute) as? String == kAXRowRole
                         && nodes(item).contains(where: { labels($0).contains(args[2]) })
                 }
                 guard rows.count == 1, let row = rows.first else { throw Failure.match }
-                try click(row, owner: pid)
+                if args[1] == "v4-pane" {
+                    let result = AXUIElementSetAttributeValue(row, kAXSelectedAttribute as CFString, kCFBooleanTrue)
+                    if result != .success && pressable(row) { try press(row) }
+                    else if result != .success {
+                        try movePointer(to: row, owner: pid)
+                        try click(row, owner: pid)
+                    }
+                } else {
+                    try click(row, owner: pid)
+                }
             case ("shelf-hover-setting", 2):
                 guard settings.count == 1, let window = settings.first else { throw Failure.match }
                 let pickers = nodes(window).filter { item in

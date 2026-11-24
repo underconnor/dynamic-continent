@@ -1,36 +1,54 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 @MainActor
 final class HostSettingsSelection: ObservableObject {
     @Published var pane: HostSettingsPane = .general
+    @Published var usageProvider: ShelfUsageProvider = .all
 }
 
 enum HostSettingsPane: String, CaseIterable {
-    case general, shelf, integrations, files
+    case general, appearance, tools, usage, connections, files
 
     var title: String {
         switch self {
-        case .general: "일반"
-        case .shelf: "노치 선반"
-        case .integrations: "통합"
-        case .files: "파일"
+        case .general: DCText("일반")
+        case .appearance: DCText("모양")
+        case .tools: DCText("도구")
+        case .usage: DCText("AI 사용량")
+        case .connections: DCText("연결")
+        case .files: DCText("파일")
         }
     }
 
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .shelf: "macwindow"
-        case .integrations: "puzzlepiece.extension"
-        case .files: "tray.full"
+        case .appearance: "paintbrush.pointed"
+        case .tools: "square.grid.2x2.fill"
+        case .usage: "chart.bar.fill"
+        case .connections: "link"
+        case .files: "tray.full.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .general: .gray
+        case .appearance: .purple
+        case .tools: .blue
+        case .usage: .teal
+        case .connections: .indigo
+        case .files: .orange
         }
     }
 }
 
 struct HostSettingsView: View {
-    static let minimumSize = CGSize(width: 640, height: 460)
-    static let idealSize = CGSize(width: 720, height: 570)
+    static let minimumSize = CGSize(width: 648, height: 460)
+    static let idealSize = CGSize(width: 750, height: 540)
+    static let menuBarIconVisibilityKey = "showsMenuBarIcon"
     static let codexVisibilityKey = "showCodexInShelf"
     private static let claudeVisibilityKey = "showClaudeInShelf"
     private static let antigravityVisibilityKey = "showAntigravityInShelf"
@@ -38,77 +56,116 @@ struct HostSettingsView: View {
     let model: HostSessionModel
     @ObservedObject var usage: CodexUsageStore
     let agenda: ShelfAgendaStore
+    let claude: ClaudeUsageStore
     let antigravity: AntigravityUsageStore
     @ObservedObject var selection: HostSettingsSelection
     let refreshDrop: () -> Void
+    let openShelf: () -> Void
 
+    @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
+    @AppStorage(Self.menuBarIconVisibilityKey) private var showsMenuBarIcon = false
     @AppStorage("notchDropEnabled") private var dropEnabled = true
     @AppStorage(HostSessionModel.nativeActivityPreferenceKey) private var nativeEnabled = false
-    @AppStorage(ShelfHoverPlacement.defaultsKey) private var hoverPlacement = ShelfHoverPlacement.belowMenuBar
+    @AppStorage(ShelfHoverPlacement.defaultsKey) private var hoverPlacement = ShelfHoverPlacement.notch
+    @AppStorage(NotchShelfPreferences.openingHapticsKey) private var openingHaptics = true
+    @AppStorage(NotchShelfPreferences.densityKey) private var density = NotchShelfDensity.comfortable
+    @AppStorage(NotchShelfPreferences.themeKey) private var theme = NotchShelfTheme.island
+    @AppStorage(NotchShelfPreferences.accentKey) private var accent = NotchShelfAccent.system
+    @AppStorage(NotchShelfPreferences.favoritesKey) private var favoritePreference: String?
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
-    @AppStorage(Self.claudeVisibilityKey) private var showClaude = false
-    @AppStorage(Self.antigravityVisibilityKey) private var showAntigravity = false
+    @AppStorage(Self.claudeVisibilityKey) private var claudeVisibilityOverride: Bool?
+    @AppStorage(Self.antigravityVisibilityKey) private var antigravityVisibilityOverride: Bool?
     @State private var confirmPurge = false
+    @State private var isTestingHaptics = false
 
     static func showsCodex(in defaults: UserDefaults = .standard, sourceConfigured: Bool? = nil) -> Bool {
         defaults.object(forKey: codexVisibilityKey) as? Bool
             ?? sourceConfigured ?? CodexUsageStore.hasConfiguredSource(in: defaults)
     }
 
-    static func showsClaude(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: claudeVisibilityKey)
+    static func showsClaude(in defaults: UserDefaults = .standard, sourceConfigured: Bool? = nil) -> Bool {
+        defaults.object(forKey: claudeVisibilityKey) as? Bool
+            ?? sourceConfigured ?? ClaudeUsageStore.hasConfiguredSource(in: defaults)
     }
 
-    static func showsAntigravity(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: antigravityVisibilityKey)
+    static func showsAntigravity(in defaults: UserDefaults = .standard, sourceConfigured: Bool? = nil) -> Bool {
+        defaults.object(forKey: antigravityVisibilityKey) as? Bool
+            ?? sourceConfigured ?? AntigravityUsageStore.hasConfiguredSource(in: defaults)
     }
 
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(HostSettingsPane.allCases, id: \.self, selection: paneSelection) { pane in
-                Label(pane.title, systemImage: pane.symbol)
-                    .tag(pane)
+                Label {
+                    Text(pane.title)
+                } icon: {
+                    Image(systemName: pane.symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 23, height: 23)
+                        .background(pane.tint.gradient, in: .rect(cornerRadius: 6))
+                }
+                .tag(pane)
             }
             .listStyle(.sidebar)
-            .accessibilityLabel("설정 항목")
-            .navigationSplitViewColumnWidth(min: 155, ideal: 174, max: 220)
+            .accessibilityLabel(DCText("설정 항목"))
+            .navigationSplitViewColumnWidth(min: 154, ideal: 174, max: 212)
         } detail: {
-            Form {
-                switch selection.pane {
-                case .general: generalSettings
-                case .shelf: shelfSettings
-                case .integrations:
-                    usageSettings
-                    ShelfAgendaSettingsView(store: agenda)
-                    CompanionSettingsSections(antigravity: antigravity)
-                case .files: fileSettings
-                }
-            }
-            .formStyle(.grouped)
-            .onAppear(perform: refreshIntegrations)
-            .id(selection.pane)
-            .navigationTitle(selection.pane.title)
+            detail
+                .id(selection.pane)
+                .navigationTitle(selection.pane.title)
         }
         .navigationSplitViewStyle(.balanced)
+        .environment(\.locale, language.locale)
+        .id(language)
         .toolbar(removing: .sidebarToggle)
         .frame(minWidth: Self.minimumSize.width, idealWidth: Self.idealSize.width,
                minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height)
+        .onChange(of: language) {
+            NotificationCenter.default.post(name: .dcLanguageDidChange, object: nil)
+        }
+        .onChange(of: showsMenuBarIcon) {
+            NotificationCenter.default.post(name: .dcMenuBarVisibilityDidChange, object: nil)
+        }
         .onChange(of: dropEnabled) { refreshDrop() }
         .onChange(of: hoverPlacement) { refreshDrop() }
+        .onChange(of: openingHaptics) { refreshDrop() }
+        .onChange(of: density) { refreshDrop() }
+        .onChange(of: theme) { refreshDrop() }
+        .onChange(of: accent) { refreshDrop() }
+        .onChange(of: favoritePreference) { refreshDrop() }
         .onChange(of: codexVisibilityOverride) { refreshDrop() }
-        .onChange(of: showClaude) { refreshDrop() }
-        .onChange(of: showAntigravity) { refreshDrop() }
+        .onChange(of: claudeVisibilityOverride) { refreshDrop() }
+        .onChange(of: antigravityVisibilityOverride) { refreshDrop() }
         .onChange(of: nativeEnabled) { model.updateActivityPreference() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notice in
-            guard let window = notice.object as? NSWindow,
-                  window.contentViewController is NSHostingController<HostSettingsView> else { return }
-            refreshIntegrations()
-        }
-        .alert("이전 실행의 임시 사본을 정리할까요?", isPresented: $confirmPurge) {
-            Button("취소", role: .cancel) {}
-            Button("정리", role: .destructive) { model.purgePreviousStages() }
+        .alert(DCText("이전 실행의 임시 사본을 정리할까요?"), isPresented: $confirmPurge) {
+            Button(DCText("취소"), role: .cancel) {}
+            Button(DCText("정리"), role: .destructive) { model.purgePreviousStages() }
         } message: {
-            Text("이전 AirDrop 전송이 끝났는지 먼저 확인해 주세요. 원본 파일은 보존됩니다.")
+            Text(DCText("이전 AirDrop 전송이 끝났는지 먼저 확인해 주세요. 원본 파일은 보존됩니다."))
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if selection.pane == .usage {
+            ShelfUsageDetailsView(
+                usage: usage, claude: claude, antigravity: antigravity,
+                visibility: .init(codex: codexVisibility, claude: claudeVisibility, antigravity: antigravityVisibility),
+                providerSelection: $selection.usageProvider
+            )
+        } else {
+            Form {
+                switch selection.pane {
+                case .general: generalSettings
+                case .appearance: appearanceSettings
+                case .tools: toolsSettings
+                case .connections: connectionSettings
+                case .files: fileSettings
+                case .usage: EmptyView()
+                }
+            }
+            .formStyle(.grouped)
         }
     }
 
@@ -118,147 +175,227 @@ struct HostSettingsView: View {
         })
     }
 
-    private func refreshIntegrations() {
-        guard selection.pane == .integrations else { return }
-        usage.updateHelperAvailability()
-        if usage.isConnected { usage.refreshIfNeeded() }
-        antigravity.updateHelperAvailability()
-        antigravity.refreshIfNeeded()
-    }
-
     private var codexVisibility: Binding<Bool> {
         Binding(get: { codexVisibilityOverride ?? usage.isConnected }, set: { codexVisibilityOverride = $0 })
     }
 
-    private var generalSettings: some View {
-        Section {
-            Toggle("보관함 상태를 Live Activity로 표시", isOn: $nativeEnabled)
-                .disabled(model.nativeStatus == .unsupported)
-        } header: {
-            Text("Live Activity")
-        } footer: {
-            if let hint = activityHint { Text(hint) }
-        }
+    private var claudeVisibility: Binding<Bool> {
+        Binding(get: { claudeVisibilityOverride ?? claude.isEnabled }, set: { claudeVisibilityOverride = $0 })
     }
 
-    private var shelfSettings: some View {
+    private var antigravityVisibility: Binding<Bool> {
+        Binding(get: { antigravityVisibilityOverride ?? antigravity.isEnabled }, set: { antigravityVisibilityOverride = $0 })
+    }
+
+    private var generalSettings: some View {
         Group {
             Section {
-                Picker("선반을 여는 위치", selection: $hoverPlacement) {
-                    Text("아일랜드와 바로 아래").tag(ShelfHoverPlacement.belowMenuBar)
-                    Text("아일랜드").tag(ShelfHoverPlacement.notch)
-                    Text("수동으로 열기").tag(ShelfHoverPlacement.manual)
+                Picker(DCText("언어"), selection: $language) {
+                    ForEach(DCLanguage.allCases) { Text($0.title).tag($0) }
                 }
-            } header: {
-                Text("마우스로 열기")
-            } footer: {
-                Text(hoverHint)
             }
             Section {
-                Toggle("Codex 사용량 표시", isOn: codexVisibility)
-                Toggle("Claude 바로가기 표시", isOn: $showClaude)
-                Toggle("Antigravity 사용량 바로가기 표시", isOn: $showAntigravity)
+                Picker(DCText("선반 열기 방식"), selection: $hoverPlacement) {
+                    Text(DCText("아일랜드와 바로 아래")).tag(ShelfHoverPlacement.belowMenuBar)
+                    Text(DCText("아일랜드")).tag(ShelfHoverPlacement.notch)
+                    Text(DCText("수동으로 열기")).tag(ShelfHoverPlacement.manual)
+                }
+                Toggle(DCText("메뉴 막대에 아이콘 표시"), isOn: $showsMenuBarIcon)
+                if hoverPlacement == .manual {
+                    Button(DCText("선반 열기"), action: openShelf)
+                }
             } header: {
-                Text("선반에 표시")
+                Text(DCText("선반"))
             } footer: {
-                Text("Codex와 Antigravity 사용량의 연결은 통합에서 관리합니다.")
+                if let shelfEntryHint { Text(shelfEntryHint) }
+            }
+            Section {
+                LabeledContent {
+                    HStack {
+                        Button(DCText("햅틱 테스트")) { isTestingHaptics = true }
+                            .disabled(!openingHaptics || isTestingHaptics)
+                            .help(DCText("테스트할 때 Force Touch 트랙패드에 손가락을 올려 두세요. 시스템 설정에서 ‘세게 클릭 및 햅틱 피드백’을 켜세요."))
+                            .task(id: isTestingHaptics) {
+                                guard isTestingHaptics else { return }
+                                // Separate the preview from the physical click used to start it.
+                                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                                isTestingHaptics = false
+                                ShelfHapticFeedback.opening.play()
+                            }
+                            .onDisappear { isTestingHaptics = false }
+                        Toggle(DCText("선반 및 파일 드래그 햅틱"), isOn: $openingHaptics)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
+                } label: {
+                    Text(DCText("선반 및 파일 드래그 햅틱")).accessibilityHidden(true)
+                }
             }
         }
     }
 
-    private var hoverHint: String {
-        switch hoverPlacement {
-        case .belowMenuBar: "화면 상단의 아일랜드 안이나 바로 아래에 포인터를 두면 선반이 열립니다."
-        case .notch: "아일랜드 안에 포인터를 두면 선반이 열립니다."
-        case .manual: "메뉴 막대의 Dynamic Continent에서 선반 열기를 선택하세요."
+    private var shelfEntryHint: String? {
+        guard hoverPlacement == .manual else { return nil }
+        return showsMenuBarIcon
+            ? DCText("메뉴 막대의 Dynamic Continent에서 선반 열기를 선택하세요.")
+            : DCText("Finder 또는 Spotlight에서 Dynamic Continent를 여세요. 선반에서는 톱니바퀴나 ⌘,로 설정을 엽니다.")
+    }
+
+    private var appearanceSettings: some View {
+        Group {
+            Section {
+                Picker(DCText("크기"), selection: $density) {
+                    ForEach(NotchShelfDensity.allCases) { Text($0.title).tag($0) }
+                }
+                Picker(DCText("색상 모드"), selection: $theme) {
+                    ForEach(NotchShelfTheme.allCases) { Text($0.title).tag($0) }
+                }
+                Picker(DCText("강조 색상"), selection: $accent) {
+                    ForEach(NotchShelfAccent.allCases) { option in
+                        Label {
+                            Text(option.title)
+                        } icon: {
+                            Image(systemName: "circle.fill")
+                                .foregroundStyle(Color(nsColor: option.color))
+                        }
+                        .tag(option)
+                    }
+                }
+            }
+            Section(DCText("미리보기")) {
+                let preview = ShelfAppearancePreview(state: appearancePreviewState)
+                preview
+                    .frame(width: preview.size.width, height: preview.size.height)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var appearancePreviewState: NotchShelfState {
+        var state = NotchShelfState()
+        state.density = density
+        state.theme = theme
+        state.accent = accent
+        state.showsCodexUsage = codexVisibility.wrappedValue
+        state.showsClaude = claudeVisibility.wrappedValue
+        state.showsAntigravity = antigravityVisibility.wrappedValue
+        return state
+    }
+
+    private var favorites: [NotchShelfTool] {
+        NotchShelfPreferences.decodeFavorites(favoritePreference)
+    }
+
+    private var toolsSettings: some View {
+        Section {
+            ForEach(favorites) { tool in
+                LabeledContent {
+                    Menu {
+                        Menu(DCText("다른 도구로 교체")) { favoriteChoices(replacing: tool) }
+                        Divider()
+                        if tool != favorites.first {
+                            Button(DCText("앞으로 이동")) { moveFavorite(tool, by: -1) }
+                        }
+                        if tool != favorites.last {
+                            Button(DCText("뒤로 이동")) { moveFavorite(tool, by: 1) }
+                        }
+                        Button(DCText("즐겨찾기에서 제거"), role: .destructive) {
+                            saveFavorites(favorites.filter { $0 != tool })
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .help(DCText("교체, 순서 변경 및 제거"))
+                    .accessibilityLabel(DCText("%@ 즐겨찾기 옵션", tool.title))
+                } label: {
+                    Label(tool.title, systemImage: tool.symbol)
+                }
+            }
+            if favorites.count < NotchShelfTool.maximumFavorites {
+                LabeledContent(DCText("도구 추가")) {
+                    Menu(DCText("도구 선택")) { favoriteChoices() }
+                }
+            } else {
+                LabeledContent(DCText("즐겨찾기가 가득 찼습니다")) {
+                    Menu(DCText("교체할 도구 선택")) {
+                        ForEach(favorites) { tool in
+                            Menu(tool.title) { favoriteChoices(replacing: tool) }
+                        }
+                    }
+                }
+            }
+            if favorites != NotchShelfTool.defaultFavorites {
+                Button(DCText("기본 즐겨찾기 복원")) { favoritePreference = nil }
+            }
+        } header: {
+            Text(DCText("즐겨찾기"))
+        } footer: {
+            Text(DCText("즐겨찾기는 이 순서로 표시됩니다. 나머지는 선반의 ‘모든 도구’에서 열 수 있습니다."))
+        }
+    }
+
+    private func favoriteChoices(replacing oldTool: NotchShelfTool? = nil) -> some View {
+        ForEach(NotchShelfTool.allCases.filter { !favorites.contains($0) }) { tool in
+            Button {
+                var updated = favorites
+                if let oldTool, let index = updated.firstIndex(of: oldTool) {
+                    updated[index] = tool
+                } else {
+                    updated.append(tool)
+                }
+                saveFavorites(updated)
+            } label: {
+                Label(tool.title, systemImage: tool.symbol)
+            }
+        }
+    }
+
+    private func moveFavorite(_ tool: NotchShelfTool, by offset: Int) {
+        var updated = favorites
+        guard let index = updated.firstIndex(of: tool), updated.indices.contains(index + offset) else { return }
+        updated.swapAt(index, index + offset)
+        saveFavorites(updated)
+    }
+
+    private func saveFavorites(_ tools: [NotchShelfTool]) {
+        favoritePreference = NotchShelfPreferences.encodeFavorites(tools)
+    }
+
+    private var connectionSettings: some View {
+        Group {
+            ShelfAgendaSettingsView(store: agenda)
+            CameraAccessSettings()
         }
     }
 
     private var fileSettings: some View {
         Group {
             Section {
-                Toggle("노치에서 파일 받기", isOn: $dropEnabled)
+                Toggle(DCText("노치에서 파일 받기"), isOn: $dropEnabled)
             } header: {
-                Text("AirDrop 및 보관함")
+                Text(DCText("AirDrop 및 보관함"))
             } footer: {
-                Text("Finder 파일을 노치의 AirDrop 표시 위에 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다.")
+                Text(DCText("Finder 파일을 노치의 AirDrop 표시 위에 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다."))
             }
-            Section("저장 공간") {
+            Section {
+                Toggle(DCText("보관함 상태를 Live Activity로 표시"), isOn: $nativeEnabled)
+                    .disabled(model.nativeStatus == .unsupported)
+            } header: {
+                Text("Live Activity")
+            } footer: {
+                if let hint = activityHint { Text(hint) }
+            }
+            Section(DCText("저장 공간")) {
                 if let error = model.storageError {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(DCText(error), systemImage: "exclamationmark.triangle")
                 } else if model.canPurgePreviousStages {
-                    Button("이전 AirDrop 임시 사본 정리…") { confirmPurge = true }
+                    Button(DCText("이전 AirDrop 임시 사본 정리…")) { confirmPurge = true }
                 } else {
-                    Text("정리할 이전 AirDrop 임시 사본이 없습니다.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var usageSettings: some View {
-        Section("Codex 사용량") {
-            LabeledContent("연결 방식", value: usage.sourceDescription)
-            switch usage.state {
-            case .available(let snapshot):
-                if let window = snapshot.fiveHour { usageRow("5시간", window) }
-                if let window = snapshot.weekly { usageRow("주간", window) }
-                LabeledContent("마지막 확인", value: snapshot.observedAt.formatted(date: .abbreviated, time: .shortened))
-                if let warning = snapshot.warning {
-                    statusMessage(warning, symbol: "exclamationmark.triangle")
-                } else if snapshot.isStale {
-                    statusMessage("이전 기록입니다. 새로 고쳐 현재 잔여량을 확인하세요.", symbol: "clock")
-                }
-            case .loading where usage.isRefreshing:
-                ProgressView("Codex 사용량 확인 중")
-                    .controlSize(.small)
-            case .loading:
-                Text("새로 고침하면 현재 잔여량과 초기화 시각을 표시합니다.")
-                    .foregroundStyle(.secondary)
-            case .unavailable(let message):
-                statusMessage(message, symbol: "exclamationmark.triangle")
-            case .disconnected:
-                Text("연결하면 5시간 및 주간 잔여량과 초기화 시각이 표시됩니다.")
-                    .foregroundStyle(.secondary)
-            }
-            HStack {
-                Spacer()
-                if usage.isConnected {
-                    Menu("연결 옵션") {
-                        if usage.hasLiveHelper && usage.isSessionsConnected {
-                            Button(usage.isLiveEnabled ? "세션 기록 사용" : "App Server 사용") {
-                                usage.setLiveEnabled(!usage.isLiveEnabled)
-                            }
-                        }
-                        Button("세션 폴더 연결…") { usage.chooseSessionsFolder() }
-                        Divider()
-                        Button("연결 해제") { usage.disconnect() }
-                    }
-                    Button("새로 고침") { usage.refresh() }
-                } else {
-                    Button("세션 폴더 연결…") { usage.chooseSessionsFolder() }
-                    if usage.hasLiveHelper {
-                        Button("Codex 연결") { usage.setLiveEnabled(true) }
-                    }
-                }
-            }
-            .buttonStyle(.bordered)
-        }
-    }
-
-    private func statusMessage(_ message: String, symbol: String) -> some View {
-        Label(message, systemImage: symbol)
-            .foregroundStyle(.secondary)
-    }
-
-    private func usageRow(_ label: String, _ window: CodexUsageWindow) -> some View {
-        LabeledContent(label) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("\(window.remainingPercent.formatted(.number.precision(.fractionLength(0...1))))% 남음")
-                    .monospacedDigit()
-                if let reset = window.resetsAt {
-                    Text("\(reset.formatted(date: .abbreviated, time: .shortened)) 초기화")
-                        .font(.caption)
+                    Text(DCText("정리할 이전 AirDrop 임시 사본이 없습니다."))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -268,17 +405,71 @@ struct HostSettingsView: View {
     private var activityHint: String? {
         switch model.nativeStatus {
         case .unsupported:
-            "이 기능에는 macOS 27.3 이상과 Live Activity 지원 버전의 앱이 필요합니다."
+            DCText("이 기능에는 macOS 27.3 이상과 Live Activity 지원 버전의 앱이 필요합니다.")
         case .notAuthorized where nativeEnabled:
-            "시스템 설정에서 Live Activity를 허용해 주세요."
+            DCText("시스템 설정에서 Live Activity를 허용해 주세요.")
         case .startFailed where nativeEnabled:
-            "보관함 활동을 시작하지 못했습니다."
+            DCText("보관함 활동을 시작하지 못했습니다.")
         default:
             nil
         }
     }
 }
 
+private struct ShelfAppearancePreview: NSViewRepresentable {
+    let state: NotchShelfState
+
+    var size: CGSize { NotchShelfView.bodySize(for: state, page: .tray) }
+
+    func makeNSView(context: Context) -> NotchShelfView {
+        let view = NotchShelfView(onAction: { _ in }, onPage: { _ in })
+        view.setExpanded(true, animated: false)
+        return view
+    }
+
+    func updateNSView(_ view: NotchShelfView, context: Context) {
+        view.update(state: state, page: .tray, feedback: nil, animated: false)
+    }
+}
+
+private struct CameraAccessSettings: View {
+    @State private var status = AVCaptureDevice.authorizationStatus(for: .video)
+
+    var body: some View {
+        Section {
+            LabeledContent(DCText("카메라 접근"), value: statusTitle)
+        } header: {
+            Text(DCText("거울"))
+        } footer: {
+            switch status {
+            case .denied:
+                Text(DCText("시스템 설정 › 개인정보 보호 및 보안 › 카메라에서 접근을 허용할 수 있습니다."))
+            case .notDetermined:
+                Text(DCText("거울을 열고 ‘카메라 허용’을 누르면 접근을 요청합니다."))
+            default:
+                EmptyView()
+            }
+        }
+        .onAppear(perform: updateStatus)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            updateStatus()
+        }
+    }
+
+    private var statusTitle: String {
+        switch status {
+        case .authorized: DCText("허용됨")
+        case .notDetermined: DCText("요청 전")
+        case .denied: DCText("허용되지 않음")
+        case .restricted: DCText("제한됨")
+        @unknown default: DCText("확인할 수 없음")
+        }
+    }
+
+    private func updateStatus() {
+        status = AVCaptureDevice.authorizationStatus(for: .video)
+    }
+}
 @MainActor
 enum HostCompanionApplication {
     case claude, antigravity
@@ -314,68 +505,5 @@ enum HostCompanionApplication {
             guard error != nil else { return }
             Task { @MainActor in onFailure() }
         }
-    }
-}
-
-private struct CompanionSettingsSections: View {
-    let antigravity: AntigravityUsageStore
-    @State private var claudeApp: URL?
-    @State private var antigravityApp: URL?
-    @State private var showOpenError = false
-
-    var body: some View {
-        Group {
-            Section {
-                applicationRow(claudeApp)
-                LabeledContent("계정 사용량") {
-                    Link("Claude 사용량 열기", destination: HostCompanionApplication.claude.fallbackURL)
-                }
-            } header: {
-                Text("Claude")
-            } footer: {
-                Text("Claude 계정의 사용량과 초기화 시각은 Claude의 사용량 설정에서 확인할 수 있습니다.")
-            }
-            Section {
-                applicationRow(antigravityApp)
-                if antigravityApp == nil {
-                    LabeledContent("Mac 앱 설치") {
-                        Link("Mac 앱 다운로드", destination: HostCompanionApplication.antigravity.fallbackURL)
-                    }
-                }
-                AntigravityUsageSettingsRows(store: antigravity)
-            } header: {
-                Text("Google Antigravity")
-            } footer: {
-                Text("로그인한 Antigravity 계정의 모델 그룹별 잔여량과 서비스가 보고한 초기화 시각을 표시합니다.")
-            }
-        }
-        .onAppear(perform: updateApplications)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            updateApplications()
-        }
-        .alert("앱을 열 수 없습니다.", isPresented: $showOpenError) {
-            Button("확인", role: .cancel) {}
-        }
-    }
-
-    private func applicationRow(_ url: URL?) -> some View {
-        LabeledContent("Mac 앱") {
-            if let url {
-                Button("앱 열기") {
-                    HostCompanionApplication.openApplication(at: url) {
-                        updateApplications()
-                        showOpenError = true
-                    }
-                }
-            } else {
-                Text("설치되지 않음")
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func updateApplications() {
-        claudeApp = HostCompanionApplication.claude.applicationURL
-        antigravityApp = HostCompanionApplication.antigravity.applicationURL
     }
 }

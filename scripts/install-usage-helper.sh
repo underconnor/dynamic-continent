@@ -10,7 +10,8 @@ codesign --force --sign - --identifier kr.flyjung.DynamicContinent.usage "$stage
 chmod 700 "$stage/codex-usage"
 target="$script_dir/codex-usage"
 if [[ -e "$target" || -L "$target" ]]; then
-    if [[ -L "$target" ]] || ! codesign -dv "$target" 2>&1 | grep -Fxq 'Identifier=kr.flyjung.DynamicContinent.usage'; then
+    if [[ -L "$target" || ! -f "$target" ]] || ! signature=$(codesign -dv "$target" 2>&1) \
+        || ! grep -Fxq 'Identifier=kr.flyjung.DynamicContinent.usage' <<<"$signature"; then
         echo "An existing user script occupies $target" >&2
         exit 1
     fi

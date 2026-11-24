@@ -31,6 +31,7 @@ private enum WritingToolChecks {
             switch arguments[0] {
             case "write":
                 await checkChecklist(defaults)
+                await checkNoteTransfer(defaults)
                 await checkPrompter(defaults)
                 precondition(defaults.synchronize())
             case "verify":
@@ -71,6 +72,24 @@ private enum WritingToolChecks {
         await wait("checklist persists completion") { rows(defaults).first?.done == true }
         await press(secondTask + " 삭제", in: view)
         await wait("checklist deletes only the requested item") { rows(defaults).map(\.title) == [firstTask] }
+    }
+
+    private static func checkNoteTransfer(_ defaults: UserDefaults) async {
+        defaults.set("QA note", forKey: "shelfQuickNote")
+        var openCount = 0
+        let window = show(ShelfQuickNote(openPrompter: { openCount += 1 }, close: {}), using: defaults)
+        defer { window.close(); defaults.removeObject(forKey: "shelfPrompterScript") }
+        let view = window.contentView!
+        await press("프롬프터로 열기", in: view)
+        await wait("an empty prompter opens with the original note") {
+            openCount == 1 && defaults.string(forKey: "shelfPrompterScript") == "QA note"
+        }
+        defaults.set("Existing script", forKey: "shelfPrompterScript")
+        try? await Task.sleep(for: .milliseconds(100))
+        await press("프롬프터로 열기", in: view)
+        try? await Task.sleep(for: .milliseconds(100))
+        precondition(defaults.string(forKey: "shelfPrompterScript") == "Existing script" && openCount == 1)
+        print("PASS different saved script is preserved until explicit replacement")
     }
 
     private static func checkPrompter(_ defaults: UserDefaults) async {

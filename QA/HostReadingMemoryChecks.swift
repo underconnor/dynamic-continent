@@ -82,6 +82,7 @@ struct FixtureStatusItem { var button: FixtureStatusButton? }
 final class FixtureNotch {
     var applicationBeforeKeyboardShelf: FixtureApplication?
     var isKeyboardSession = false
+    var isNativeToolActive = false
     private(set) var readingTransitions: [Bool] = []
 
     func setPrompterReading(_ reading: Bool, for popover: FixturePopover) {
@@ -164,6 +165,35 @@ struct HostReadingMemoryChecks {
         FixtureWorkspace.postActivation(ignored)
         await drain()
         check(!host.observing && host.remembered == nil, "activation after Close cannot restore retired state")
+
+        FixtureWorkspace.frontmost = finder
+        host.openPrompter()
+        let closeDuringNativeTool = try require(host.popover)
+        let beforeNativeClose = FixtureWorkspace.activations.count
+        host.notch.isNativeToolActive = true
+        closeDuringNativeTool.close()
+        await drain()
+        check(host.popover == nil && FixtureWorkspace.activations.count == beforeNativeClose,
+              "closing a popover to open a native tool does not restore the prior app")
+
+        host.notch.isNativeToolActive = false
+        FixtureWorkspace.frontmost = finder
+        host.openPrompter()
+        let queuedClose = try require(host.popover)
+        let beforeQueuedClose = FixtureWorkspace.activations.count
+        queuedClose.close()
+        host.notch.isNativeToolActive = true
+        await drain()
+        check(FixtureWorkspace.activations.count == beforeQueuedClose,
+              "a queued popover close cannot displace a native tool that opened afterward")
+
+        host.notch.isNativeToolActive = false
+        FixtureWorkspace.frontmost = finder
+        host.openPrompter()
+        let ordinaryClose = try require(host.popover)
+        ordinaryClose.close()
+        await drain()
+        check(FixtureWorkspace.frontmost === finder, "closing a normal popover still restores the prior app")
         print("PASS: no real application activation, workspace access, display, unlock or login")
     }
 

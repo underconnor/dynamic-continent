@@ -25,7 +25,11 @@ def between(start, end):
 
 case = '        case .openPrompter:\n'
 handler = between(case, '        case .openChecklist:').removeprefix(case)
-methods = between('    private func rememberReadingApplication(', '    @objc private func showSettings()')
+popover_close = '    func popoverDidClose('
+methods = between('    private func rememberReadingApplication(', popover_close)
+close_start = source.index(popover_close)
+close_end = source.index('\n    }\n', close_start) + len('\n    }\n')
+methods += source[close_start:close_end]
 fields = '\n'.join(line for line in source.splitlines() if line.startswith((
     '    private var toolPopover:', '    private var returnToApplication:', '    private var readingAppObservation:',
 )))
@@ -52,6 +56,7 @@ for original, fixture in [
     ('NSApp.isActive', 'FixtureWorkspace.hostIsActive'),
     ('NSApp.keyWindow', 'FixtureWorkspace.keyWindow'),
     (' is NotchPanel', ' is FixtureNotchWindow'),
+    ('content(popover).environment(\\.locale, DCLanguage.current.locale)', 'content(popover)'),
     ('NSHostingController(rootView:', 'FixtureHostingController(rootView:'),
     ('NSPopover', 'FixturePopover'),
     ('ShelfPrompter(', 'FixturePrompter('),

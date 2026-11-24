@@ -1,8 +1,10 @@
 import AppKit
 import QuartzCore
+import SwiftUI
 
-enum NotchShelfAction {
+enum NotchShelfAction: Equatable {
     case openTray
+    case chooseFiles
     case openSettings
     case storeClipboardFiles
     case openQuickNote
@@ -14,29 +16,174 @@ enum NotchShelfAction {
     case openShortcuts
     case openClock
     case openMusic
+    case sampleColor
+    case copyLastColor
+    case convertUnits
+    case openCodex
     case openClaude
     case openAntigravity
+    case openUsageDetails
 }
 
-enum NotchShelfPage: String {
-    case codex
+enum NotchShelfPage: String, CaseIterable {
     case tray
+    case codex
     case tools
 
     var title: String {
         switch self {
-        case .codex: "Codex 사용량"
-        case .tray: "파일 보관함"
-        case .tools: "도구"
+        case .tray: DCText("파일")
+        case .codex: DCText("AI 사용량")
+        case .tools: DCText("도구")
+        }
+    }
+}
+
+enum NotchShelfDensity: String, CaseIterable, Identifiable {
+    case compact
+    case comfortable
+
+    var id: String { rawValue }
+    var title: String { self == .compact ? DCText("촘촘하게") : DCText("여유롭게") }
+
+    fileprivate var width: CGFloat { self == .compact ? 350 : 380 }
+    fileprivate var inset: CGFloat { self == .compact ? 17 : 21 }
+    fileprivate var navigationTop: CGFloat { self == .compact ? 10 : 13 }
+    fileprivate var rowHeight: CGFloat { self == .compact ? 32 : 38 }
+    fileprivate var bottomInset: CGFloat { self == .compact ? 12 : 16 }
+    fileprivate var trayRowHeight: CGFloat { self == .compact ? 43 : 48 }
+    fileprivate var trayActionGap: CGFloat { self == .compact ? 6 : 8 }
+    fileprivate var trayActionHeight: CGFloat { self == .compact ? 26 : 28 }
+}
+
+enum NotchShelfTheme: String, CaseIterable, Identifiable {
+    case island
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    static func current(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: NotchShelfPreferences.themeKey).flatMap(Self.init(rawValue:)) ?? .island
+    }
+
+    var title: String {
+        switch self {
+        case .island: DCText("아일랜드 블랙")
+        case .system: DCText("시스템 설정")
+        case .light: DCText("라이트")
+        case .dark: DCText("다크")
+        }
+    }
+}
+
+enum NotchShelfAccent: String, CaseIterable, Identifiable {
+    case system
+    case blue
+    case teal
+    case purple
+    case orange
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: DCText("시스템 설정")
+        case .blue: DCText("파랑")
+        case .teal: DCText("청록")
+        case .purple: DCText("보라")
+        case .orange: DCText("주황")
+        }
+    }
+
+    var color: NSColor {
+        switch self {
+        case .system: .controlAccentColor
+        case .blue: .systemBlue
+        case .teal: .systemTeal
+        case .purple: .systemPurple
+        case .orange: .systemOrange
+        }
+    }
+}
+
+enum NotchShelfTool: String, CaseIterable, Identifiable {
+    case quickNote, prompter, checklist, mirror, calendar, reminders, shortcuts, clock, music, colorPicker, unitConverter
+
+    static let defaultFavorites: [Self] = [.quickNote, .prompter, .checklist]
+    static let maximumFavorites = 3
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .quickNote: DCText("빠른 메모")
+        case .prompter: DCText("프롬프터")
+        case .checklist: DCText("체크리스트")
+        case .mirror: DCText("거울")
+        case .calendar: DCText("캘린더")
+        case .reminders: DCText("미리 알림")
+        case .shortcuts: DCText("단축어")
+        case .clock: DCText("시계")
+        case .music: DCText("음악")
+        case .colorPicker: DCText("화면 색상 추출")
+        case .unitConverter: DCText("단위 변환")
         }
     }
 
     var symbol: String {
         switch self {
-        case .codex: "gauge.with.dots.needle.67percent"
-        case .tray: "tray"
-        case .tools: "square.grid.2x2"
+        case .quickNote: "square.and.pencil"
+        case .prompter: "text.alignleft"
+        case .checklist: "checklist"
+        case .mirror: "camera"
+        case .calendar: "calendar"
+        case .reminders: "list.bullet.circle"
+        case .shortcuts: "square.on.square"
+        case .clock: "clock"
+        case .music: "music.note"
+        case .colorPicker: "eyedropper"
+        case .unitConverter: "ruler"
         }
+    }
+
+    fileprivate var action: NotchShelfAction {
+        switch self {
+        case .quickNote: .openQuickNote
+        case .prompter: .openPrompter
+        case .checklist: .openChecklist
+        case .mirror: .openMirror
+        case .calendar: .openCalendar
+        case .reminders: .openReminders
+        case .shortcuts: .openShortcuts
+        case .clock: .openClock
+        case .music: .openMusic
+        case .colorPicker: .sampleColor
+        case .unitConverter: .convertUnits
+        }
+    }
+}
+
+enum NotchShelfPreferences {
+    static let densityKey = "shelfDensity"
+    static let themeKey = "shelfTheme"
+    static let accentKey = "shelfAccent"
+    static let favoritesKey = "shelfFavoriteTools"
+    static let openingHapticsKey = "shelfOpeningHaptics"
+
+    static func encodeFavorites(_ tools: [NotchShelfTool]) -> String {
+        validFavorites(tools).map(\.rawValue).joined(separator: ",")
+    }
+
+    static func decodeFavorites(_ stored: String?) -> [NotchShelfTool] {
+        guard let stored else { return NotchShelfTool.defaultFavorites }
+        return validFavorites(stored.split(separator: ",").compactMap { NotchShelfTool(rawValue: String($0)) })
+    }
+
+    fileprivate static func validFavorites(_ tools: [NotchShelfTool]) -> [NotchShelfTool] {
+        var seen = Set<NotchShelfTool>()
+        return Array(tools.filter { seen.insert($0).inserted }.prefix(NotchShelfTool.maximumFavorites))
     }
 }
 
@@ -45,11 +192,17 @@ enum NotchCodexUsage: Equatable {
     case loading
     case unavailable
     case ready(fiveHourRemaining: Int?, weeklyRemaining: Int?, observedAt: Date, isStale: Bool)
+}
 
-    var hasUsage: Bool {
-        if case let .ready(fiveHour, weekly, _, _) = self { return fiveHour != nil || weekly != nil }
-        return false
-    }
+struct NotchShelfLimit: Equatable {
+    let period: String
+    let remaining: Int
+    var group: String? = nil
+}
+
+enum NotchShelfProviderUsage: Equatable {
+    case status(String)
+    case ready(limits: [NotchShelfLimit], isStale: Bool)
 }
 
 struct NotchShelfState: Equatable {
@@ -57,65 +210,100 @@ struct NotchShelfState: Equatable {
     var showsClaude = false
     var showsAntigravity = false
     var codex: NotchCodexUsage = .disconnected
-    var usageSource = ""
     var trayCount = 0
     var canStoreClipboardFiles = false
-    var note = ""
+    var lastSampledColor: String?
+    var density: NotchShelfDensity = .comfortable
+    var theme: NotchShelfTheme = .island
+    var accent: NotchShelfAccent = .system
+    var favorites = NotchShelfTool.defaultFavorites
+    var claude: NotchShelfProviderUsage = .status("계정에서 확인")
+    var antigravity: NotchShelfProviderUsage = .status("사용량 데이터 없음")
 
     var pages: [NotchShelfPage] {
-        showsCodexUsage ? [.tray, .codex, .tools] : [.tray, .tools]
+        hasUsagePage ? NotchShelfPage.allCases : [.tray, .tools]
     }
 
+    private var hasUsagePage: Bool { showsCodexUsage || showsClaude || showsAntigravity }
+
     func visiblePage(_ page: NotchShelfPage) -> NotchShelfPage {
-        page == .codex && !showsCodexUsage ? .tray : page
+        page == .codex && !hasUsagePage ? .tray : page
+    }
+
+    fileprivate var providers: [ShelfProvider] {
+        ShelfProvider.allCases.filter {
+            switch $0 {
+            case .codex: showsCodexUsage
+            case .claude: showsClaude
+            case .antigravity: showsAntigravity
+            }
+        }
+    }
+}
+
+private enum ShelfProvider: String, CaseIterable {
+    case codex = "Codex"
+    case claude = "Claude"
+    case antigravity = "Antigravity"
+
+    var symbol: String {
+        switch self {
+        case .codex: "chevron.left.forwardslash.chevron.right"
+        case .claude: "asterisk"
+        case .antigravity: "sparkles"
+        }
+    }
+
+    var action: NotchShelfAction {
+        switch self {
+        case .codex: .openCodex
+        case .claude: .openClaude
+        case .antigravity: .openAntigravity
+        }
     }
 }
 
 @MainActor
 final class NotchShelfView: NSView {
-    static let panelSize = NSSize(width: 356, height: 202 + NotchDropGeometry.shelfFeedbackHeight)
+    static let panelSize = NSSize(width: 380, height: 220 + NotchDropGeometry.shelfFeedbackHeight)
 
     private static let collapsedSize = NSSize(width: 78, height: 0)
+    private static let navigationHeight: CGFloat = 31
+    private static let sectionGap: CGFloat = 8
+    private static let sectionHeaderHeight: CGFloat = 25
+    private static let rowInset: CGFloat = 4
+    private static let textInset: CGFloat = 7
     private let mask = CAShapeLayer()
     private let outline = CAShapeLayer()
+    private let material = NSVisualEffectView()
     private let content = NSView()
-    private let headerLabel = NSTextField(labelWithString: "")
-    private let headerIcon = NSImageView()
-    private let pageChoices = NSView()
-    private let codexPage = ShelfControl(icon: NotchShelfPage.codex.symbol, label: NotchShelfPage.codex.title)
-    private let trayPage = ShelfControl(icon: NotchShelfPage.tray.symbol, label: NotchShelfPage.tray.title)
-    private let toolsPage = ShelfControl(icon: NotchShelfPage.tools.symbol, label: NotchShelfPage.tools.title)
-    private let settings = ShelfControl(icon: "gearshape", label: "설정")
+    private let navigation = NSView()
+    private let codexPage = ShelfControl(title: NotchShelfPage.codex.title, style: .tab)
+    private let trayPage = ShelfControl(title: NotchShelfPage.tray.title, style: .tab)
+    private let toolsPage = ShelfControl(title: NotchShelfPage.tools.title, style: .tab)
+    private let settings = ShelfControl(icon: "gearshape", label: DCText("설정"))
     private let codexContent = NSView()
-    private let codexDetails = NSView()
-    private let codexStatus = NSView()
-    private let fiveHour = ShelfUsageGauge(period: "5시간")
-    private let weekly = ShelfUsageGauge(period: "주간")
-    private let timestamp = NSTextField(labelWithString: "")
-    private let statusIcon = NSImageView()
-    private let codexMessage = NSTextField(labelWithString: "")
+    private let usageCaption = NSTextField(labelWithString: DCText("남은 한도"))
+    private let detailButton = ShelfControl(title: DCText("상세 보기"), label: DCText("AI 사용량 상세 보기"), style: .link, trailingSymbol: "chevron.right")
+    private let providerRows: [ShelfProvider: ShelfUsageRow] = Dictionary(uniqueKeysWithValues: ShelfProvider.allCases.map {
+        ($0, ShelfUsageRow(provider: $0))
+    })
     private let trayContent = NSView()
-    private let trayRow = NSView()
+    private let openTray = ShelfControl(label: DCText("보관함 열기"), style: .hero, trailingSymbol: "chevron.right")
+    private let trayIconPlate = NSView()
+    private let trayIcon = NSImageView()
+    private let trayTitle = NSTextField(labelWithString: DCText("보관함"))
     private let trayCount = NSTextField(labelWithString: "")
-    private let traySubtitle = NSTextField(labelWithString: "보관 중인 파일")
-    private let openTray = ShelfControl(icon: "arrow.up.right", label: "보관함 열기")
-    private let pasteFiles = ShelfControl(icon: "document.on.clipboard", label: "복사한 파일 담기")
-    private let noteButton = ShelfControl(title: "빠른 메모", icon: "square.and.pencil", label: "빠른 메모 열기")
+    private let chooseFiles = ShelfControl(title: DCText("파일 선택…"), icon: "plus", label: DCText("파일 선택"), style: .primary)
+    private let pasteFiles = ShelfControl(title: DCText("복사한 파일 담기"), icon: "document.on.clipboard", style: .secondary)
     private let toolsContent = NSView()
-    private let prompter = ShelfControl(title: "프롬프터", icon: "text.alignleft", label: "프롬프터 열기", hasBackground: true)
-    private let checklist = ShelfControl(title: "체크리스트", icon: "checklist", label: "체크리스트 열기", hasBackground: true)
-    private let mirror = ShelfControl(title: "거울", icon: "camera", label: "거울 열기", hasBackground: true)
-    private let companions: [(title: String, symbol: String, action: NotchShelfAction)] = [
-        ("캘린더", "calendar", .openCalendar),
-        ("미리 알림", "list.bullet.circle", .openReminders),
-        ("시계", "clock", .openClock),
-        ("단축어", "square.on.square", .openShortcuts),
-        ("음악", "music.note", .openMusic)
-    ]
-    private var companionButtons: [ShelfControl] = []
-    private let claude = ShelfControl(title: "Claude", icon: "asterisk", label: "Claude 열기", imagePosition: .imageAbove)
-    private let antigravity = ShelfControl(title: "Antigravity", icon: "chart.bar.xaxis", label: "Antigravity 사용량",
-                                          imagePosition: .imageAbove)
+    private let favoritesCaption = NSTextField(labelWithString: DCText("즐겨찾기"))
+    private let emptyFavorites = NSTextField(labelWithString: DCText("설정에서 자주 쓰는 도구를 고정할 수 있습니다."))
+    private let moreTools = ShelfControl(title: DCText("모든 도구"), style: .link, trailingSymbol: "chevron.down")
+    private let toolButtons: [NotchShelfTool: ShelfControl] = Dictionary(uniqueKeysWithValues: NotchShelfTool.allCases.map {
+        ($0, ShelfControl(title: $0.title, icon: $0.symbol, label: DCText("%@ 열기", $0.title), style: .row))
+    })
+    private let toolSeparators = (1..<NotchShelfTool.maximumFavorites).map { _ in NSBox() }
     private let feedback = NSTextField(labelWithString: "")
 
     private let onAction: (NotchShelfAction) -> Void
@@ -126,6 +314,8 @@ final class NotchShelfView: NSView {
     private var message: String?
     private var scrollDelta: CGFloat = 0
     private var switchedDuringScroll = false
+    private var themeIsReady = false
+    private(set) var tracksToolMenu = false
 
     private var width = ShelfSpring(value: collapsedSize.width)
     private var height = ShelfSpring(value: collapsedSize.height)
@@ -145,17 +335,22 @@ final class NotchShelfView: NSView {
         self.onDismiss = onDismiss
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
         mask.fillColor = NSColor.black.cgColor
         layer?.mask = mask
         outline.fillColor = NSColor.clear.cgColor
         outline.lineWidth = 2
+        outline.zPosition = 1
         layer?.addSublayer(outline)
 
+        material.material = .popover
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.setAccessibilityElement(false)
+        addSubview(material)
         content.wantsLayer = true
         addSubview(content)
-        configureHeader()
-        configureCodex()
+        configureNavigation()
+        configureUsage()
         configureTray()
         configureTools()
         configureLabel(feedback, size: 11, color: .secondaryLabelColor)
@@ -166,14 +361,7 @@ final class NotchShelfView: NSView {
         feedback.setAccessibilityRole(.staticText)
         content.addSubview(feedback)
 
-        codexPage.handler = { [weak self] in self?.onPage(.codex) }
-        trayPage.handler = { [weak self] in self?.onPage(.tray) }
-        toolsPage.handler = { [weak self] in self?.onPage(.tools) }
-        settings.handler = { [weak self] in self?.onAction(.openSettings) }
-        openTray.handler = { [weak self] in self?.onAction(.openTray) }
-        pasteFiles.handler = { [weak self] in self?.onAction(.storeClipboardFiles) }
-        noteButton.handler = { [weak self] in self?.onAction(.openQuickNote) }
-
+        themeIsReady = true
         updateAccessibilityAppearance()
         update(state: state, page: page, feedback: nil, animated: false)
     }
@@ -181,22 +369,27 @@ final class NotchShelfView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    var bodySize: NSSize {
-        Self.bodySize(for: state, page: page)
-    }
+    var bodySize: NSSize { Self.bodySize(for: state, page: page) }
 
     static func bodySize(for state: NotchShelfState, page: NotchShelfPage) -> NSSize {
-        let height: CGFloat = switch state.visiblePage(page) {
-        case .codex: state.codex.hasUsage ? 142 : 104
-        case .tray: 134
-        case .tools: 202
+        let density = state.density
+        let contentHeight: CGFloat = switch state.visiblePage(page) {
+        case .tray:
+            density.trayRowHeight + density.trayActionGap + density.trayActionHeight
+        case .codex:
+            sectionHeaderHeight + CGFloat(state.providers.count) * density.rowHeight
+        case .tools:
+            sectionHeaderHeight + CGFloat(max(1, NotchShelfPreferences.validFavorites(state.favorites).count)) * density.rowHeight
         }
-        return NSSize(width: Self.panelSize.width, height: height)
+        return NSSize(width: density.width,
+                      height: sectionTop(for: density) + contentHeight + density.bottomInset)
     }
 
-    private var availableCompanions: [ShelfControl] {
-        (companionButtons + [claude, antigravity]).filter { !$0.isHidden }
+    private static func sectionTop(for density: NotchShelfDensity) -> CGFloat {
+        density.navigationTop + navigationHeight + sectionGap
     }
+
+    private var favorites: [NotchShelfTool] { NotchShelfPreferences.validFavorites(state.favorites) }
 
     private var expandedSize: NSSize {
         NSSize(width: bodySize.width,
@@ -213,40 +406,39 @@ final class NotchShelfView: NSView {
         let previous = targetSize
         let page = state.visiblePage(requestedPage)
         let pageChanged = self.page != page
+        let themeChanged = self.state.theme != state.theme
+        let accentChanged = self.state.accent != state.accent
         let previousFocus = window?.firstResponder as? ShelfControl
         self.state = state
         self.page = page
         self.message = message
-        headerLabel.stringValue = page.title
-        headerIcon.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
-        headerIcon.contentTintColor = page == .codex ? .systemTeal : .secondaryLabelColor
-        codexPage.isHidden = !state.showsCodexUsage
-        codexPage.selected = page == .codex
-        trayPage.selected = page == .tray
-        toolsPage.selected = page == .tools
-        pageChoices.setAccessibilityChildren(state.pages.map(pageControl))
+        for destination in NotchShelfPage.allCases {
+            let control = pageControl(destination)
+            control.isHidden = !state.pages.contains(destination)
+            control.selected = page == destination
+        }
         codexContent.isHidden = page != .codex
         trayContent.isHidden = page != .tray
         toolsContent.isHidden = page != .tools
-        claude.isHidden = !state.showsClaude
-        antigravity.isHidden = !state.showsAntigravity
         feedback.stringValue = message ?? ""
         feedback.toolTip = message
         feedback.isHidden = message == nil
 
-        updateCodex()
+        updateUsage()
         updateTray()
+        updateTools()
+        if themeChanged { updateAccessibilityAppearance() }
+        if !themeChanged && (accentChanged || state.accent == .system) { refreshPalette() }
         updateKeyLoop(previousFocus: previousFocus)
         needsLayout = true
         layoutSubtreeIfNeeded()
 
         if previous != targetSize { retarget(animated: animated) }
-        if pageChanged, animated, expanded, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let current: NSView
-            switch page {
-            case .codex: current = codexContent
-            case .tray: current = trayContent
-            case .tools: current = toolsContent
+        if pageChanged, animated, expanded, !reduceMotion {
+            let current: NSView = switch page {
+            case .codex: codexContent
+            case .tray: trayContent
+            case .tools: toolsContent
             }
             let settle = CABasicAnimation(keyPath: "opacity")
             settle.fromValue = 0.55
@@ -269,24 +461,59 @@ final class NotchShelfView: NSView {
         window?.makeFirstResponder(pageControl(page))
     }
 
-    override func cancelOperation(_ sender: Any?) {
-        onDismiss()
-    }
+    override func cancelOperation(_ sender: Any?) { onDismiss() }
 
     func updateAccessibilityAppearance() {
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        appearance = NSAppearance(named: highContrast ? .accessibilityHighContrastDarkAqua : .darkAqua)
-        outline.strokeColor = NSColor.white.withAlphaComponent(highContrast ? 0.68 : 0.12).cgColor
+        let workspace = NSWorkspace.shared
+        let highContrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        let dark = state.theme == .island || state.theme == .dark
+        let resolvedAppearance: NSAppearance.Name = switch (dark, highContrast) {
+        case (true, true): .accessibilityHighContrastDarkAqua
+        case (false, true): .accessibilityHighContrastAqua
+        case (true, false): .darkAqua
+        case (false, false): .aqua
+        }
+        appearance = state.theme == .system ? nil : NSAppearance(named: resolvedAppearance)
+        refreshPalette()
+
         let previous = reduceMotion
-        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if previous != reduceMotion, displayLink != nil || dissolveTask != nil {
-            retarget(animated: true)
+        reduceMotion = workspace.accessibilityDisplayShouldReduceMotion
+        if previous != reduceMotion, displayLink != nil || dissolveTask != nil { retarget(animated: true) }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if themeIsReady { refreshPalette() }
+    }
+
+    private func refreshPalette() {
+        let workspace = NSWorkspace.shared
+        let highContrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let island = state.theme == .island
+        let reducesTransparency = workspace.accessibilityDisplayShouldReduceTransparency
+        material.isHidden = island || highContrast || reducesTransparency
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let accent = state.accent.color
+            let stroke = dark ? NSColor.white : NSColor.black
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let fallback: NSColor = island ? .black : .windowBackgroundColor
+            layer?.backgroundColor = fallback.cgColor
+            outline.strokeColor = stroke.withAlphaComponent(highContrast ? 0.68 : 0.12).cgColor
+            navigation.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(dark ? 0.085 : 0.055).cgColor
+            trayIconPlate.layer?.backgroundColor = accent.withAlphaComponent(dark ? 0.13 : 0.11).cgColor
+            trayIcon.contentTintColor = accent
+            for control in [trayPage, codexPage, toolsPage, settings, openTray, chooseFiles, pasteFiles,
+                            detailButton, moreTools] + Array(toolButtons.values) {
+                control.applyPalette(accent: accent, dark: dark)
+            }
+            for row in providerRows.values { row.statusAction.applyPalette(accent: accent, dark: dark) }
+            CATransaction.commit()
         }
     }
 
-    func containsPresentedPoint(_ point: NSPoint) -> Bool {
-        shapePath.contains(point)
-    }
+    func containsPresentedPoint(_ point: NSPoint) -> Bool { shapePath.contains(point) }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let location = convert(point, from: superview)
@@ -332,13 +559,12 @@ final class NotchShelfView: NSView {
 
     private func updateKeyLoop(previousFocus: ShelfControl? = nil) {
         let root = state.pages.map(pageControl) + [settings]
-        let actions: [ShelfControl]
-        switch page {
-        case .codex: actions = []
-        case .tray: actions = (pasteFiles.isEnabled ? [pasteFiles] : []) + [openTray, noteButton]
-        case .tools: actions = [prompter, checklist, mirror] + availableCompanions
+        let actions: [ShelfControl] = switch page {
+        case .codex: [detailButton] + state.providers.compactMap { providerRows[$0]?.statusAction }
+        case .tray: [openTray, chooseFiles] + (pasteFiles.isEnabled ? [pasteFiles] : [])
+        case .tools: [moreTools] + favorites.compactMap { toolButtons[$0] }
         }
-        let controls = root + actions
+        let controls = root + actions.filter { $0.isEnabled && !$0.isHidden }
         for (control, next) in zip(controls, Array(controls.dropFirst()) + [root[0]]) {
             control.nextKeyView = next
         }
@@ -352,197 +578,255 @@ final class NotchShelfView: NSView {
         super.layout()
         let size = expandedSize
         let bodyHeight = bodySize.height
+        let density = state.density
+        let inset = density.inset
+        let navigationTop = density.navigationTop
+        let contentTop = Self.sectionTop(for: density)
+        let settingsWidth: CGFloat = 33
+        let settingsX = size.width - inset - settingsWidth
+        let navigationWidth = settingsX - inset - 7
+        let choiceWidth = (navigationWidth - 6) / CGFloat(state.pages.count)
+        material.frame = bounds
         content.frame = NSRect(x: bounds.midX - size.width / 2, y: bounds.maxY - size.height,
                                width: size.width, height: size.height)
-        let inset: CGFloat = 24
-        let choiceWidth: CGFloat = 31
-        let pageChoicesWidth = CGFloat(state.pages.count) * choiceWidth + 4
-        let settingsX = size.width - inset - 30
-        let pageChoicesX = settingsX - 8 - pageChoicesWidth
-        place(headerIcon, x: inset + 2, top: 17, width: 18, height: 18)
-        place(headerLabel, x: 50, top: 16, width: pageChoicesX - 57, height: 21)
-        place(pageChoices, x: pageChoicesX, top: 11, width: pageChoicesWidth, height: 30)
-        for (index, page) in state.pages.enumerated() {
-            place(pageControl(page), x: 2 + CGFloat(index) * choiceWidth, top: 2, width: choiceWidth, height: 26)
+        place(navigation, x: inset, top: navigationTop, width: navigationWidth, height: Self.navigationHeight)
+        for (index, destination) in state.pages.enumerated() {
+            place(pageControl(destination), x: 3 + CGFloat(index) * choiceWidth, top: 3,
+                  width: choiceWidth, height: Self.navigationHeight - 6)
         }
-        place(settings, x: settingsX, top: 11, width: 30, height: 30)
+        place(settings, x: settingsX, top: navigationTop, width: settingsWidth, height: Self.navigationHeight)
         for section in [codexContent, trayContent, toolsContent] {
-            place(section, x: 0, top: 46, width: size.width, height: bodyHeight - 46)
+            place(section, x: inset, top: contentTop, width: size.width - inset * 2, height: bodyHeight - contentTop)
         }
-        place(feedback, x: inset + 4, top: bodyHeight - 1, width: size.width - inset * 2 - 8,
-              height: NotchDropGeometry.shelfFeedbackHeight - 4)
-        layoutCodex(width: size.width)
-        layoutTray(width: size.width)
-        layoutTools(width: size.width)
+        place(feedback, x: inset + Self.textInset, top: bodyHeight - 3, width: size.width - (inset + Self.textInset) * 2,
+              height: NotchDropGeometry.shelfFeedbackHeight - 5)
+        layoutUsage()
+        layoutTray()
+        layoutTools()
         drawPresentation()
     }
 
-    private func configureHeader() {
-        configureLabel(headerLabel, size: 14, weight: .semibold, color: .labelColor)
-        headerIcon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
-        headerIcon.imageScaling = .scaleProportionallyDown
-        headerIcon.setAccessibilityElement(false)
-        [headerIcon, headerLabel, pageChoices, settings].forEach { content.addSubview($0) }
-        pageChoices.wantsLayer = true
-        pageChoices.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.07).cgColor
-        pageChoices.layer?.cornerCurve = .continuous
-        pageChoices.layer?.cornerRadius = 10
-        pageChoices.setAccessibilityElement(true)
-        pageChoices.setAccessibilityRole(.radioGroup)
-        pageChoices.setAccessibilityLabel("선반 보기")
-        for control in [trayPage, codexPage, toolsPage] {
-            pageChoices.addSubview(control)
+    private func configureNavigation() {
+        content.addSubview(navigation)
+        content.addSubview(settings)
+        settings.handler = { [weak self] in self?.onAction(.openSettings) }
+        navigation.wantsLayer = true
+        navigation.layer?.cornerCurve = .continuous
+        navigation.layer?.cornerRadius = 10
+        navigation.setAccessibilityElement(true)
+        navigation.setAccessibilityRole(.radioGroup)
+        navigation.setAccessibilityLabel(DCText("선반 보기"))
+        for destination in NotchShelfPage.allCases {
+            let control = pageControl(destination)
+            navigation.addSubview(control)
             control.setAccessibilityRole(.radioButton)
+            control.handler = { [weak self] in self?.onPage(destination) }
             control.moveSelection = { [weak self] in self?.movePage(by: $0) }
         }
     }
 
-    private func configureCodex() {
+    private func configureUsage() {
         codexContent.wantsLayer = true
         content.addSubview(codexContent)
-        codexContent.addSubview(codexDetails)
-        codexContent.addSubview(codexStatus)
-        configureLabel(timestamp, size: 11, color: .secondaryLabelColor)
-        configureLabel(codexMessage, size: 12, color: .secondaryLabelColor)
-        statusIcon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
-        statusIcon.contentTintColor = .secondaryLabelColor
-        statusIcon.imageScaling = .scaleProportionallyDown
-        statusIcon.setAccessibilityElement(false)
-        [fiveHour, weekly, timestamp].forEach { codexDetails.addSubview($0) }
-        [statusIcon, codexMessage].forEach { codexStatus.addSubview($0) }
+        configureLabel(usageCaption, size: 11, weight: .semibold, color: .secondaryLabelColor)
+        detailButton.handler = { [weak self] in self?.onAction(.openUsageDetails) }
+        codexContent.addSubview(usageCaption)
+        codexContent.addSubview(detailButton)
+        for provider in ShelfProvider.allCases {
+            if let row = providerRows[provider] {
+                row.statusAction.handler = { [weak self] in self?.onAction(provider.action) }
+                codexContent.addSubview(row)
+            }
+        }
     }
 
     private func configureTray() {
         trayContent.wantsLayer = true
         content.addSubview(trayContent)
-        configureLabel(trayCount, size: 23, weight: .semibold, color: .labelColor)
-        trayCount.font = .monospacedDigitSystemFont(ofSize: 23, weight: .semibold)
-        configureLabel(traySubtitle, size: 12, color: .secondaryLabelColor)
-        trayRow.wantsLayer = true
-        trayRow.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.07).cgColor
-        trayRow.layer?.cornerCurve = .continuous
-        trayRow.layer?.cornerRadius = 15
-        [trayRow, noteButton].forEach { trayContent.addSubview($0) }
-        [trayCount, traySubtitle, pasteFiles, openTray].forEach { trayRow.addSubview($0) }
+        configureLabel(trayTitle, size: 13, weight: .semibold)
+        configureLabel(trayCount, size: 12, color: .secondaryLabelColor)
+        trayTitle.setAccessibilityElement(false)
+        trayCount.setAccessibilityElement(false)
+        trayIconPlate.wantsLayer = true
+        trayIconPlate.layer?.cornerCurve = .continuous
+        trayIconPlate.layer?.cornerRadius = 7
+        trayIcon.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
+        trayIcon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
+        trayIcon.imageScaling = .scaleProportionallyDown
+        trayIcon.setAccessibilityElement(false)
+        trayIconPlate.addSubview(trayIcon)
+        [trayIconPlate, trayTitle, trayCount].forEach { openTray.addSubview($0) }
+        [openTray, chooseFiles, pasteFiles].forEach { trayContent.addSubview($0) }
+        openTray.handler = { [weak self] in self?.onAction(.openTray) }
+        chooseFiles.handler = { [weak self] in self?.onAction(.chooseFiles) }
+        pasteFiles.handler = { [weak self] in self?.onAction(.storeClipboardFiles) }
     }
 
     private func configureTools() {
         toolsContent.wantsLayer = true
+        toolsContent.setAccessibilityRole(.group)
+        toolsContent.setAccessibilityElement(true)
+        toolsContent.setAccessibilityLabel(DCText("도구 목록"))
         content.addSubview(toolsContent)
-        prompter.handler = { [weak self] in self?.onAction(.openPrompter) }
-        checklist.handler = { [weak self] in self?.onAction(.openChecklist) }
-        mirror.handler = { [weak self] in self?.onAction(.openMirror) }
-        claude.handler = { [weak self] in self?.onAction(.openClaude) }
-        antigravity.handler = { [weak self] in self?.onAction(.openAntigravity) }
-        companionButtons = companions.map { companion in
-            let button = ShelfControl(title: companion.title, icon: companion.symbol,
-                                      label: "\(companion.title) 열기", imagePosition: .imageAbove)
-            button.handler = { [weak self] in self?.onAction(companion.action) }
-            return button
+        configureLabel(favoritesCaption, size: 11, weight: .semibold, color: .secondaryLabelColor)
+        configureLabel(emptyFavorites, size: 12, color: .secondaryLabelColor)
+        [favoritesCaption, emptyFavorites, moreTools].forEach { toolsContent.addSubview($0) }
+        moreTools.setAccessibilityRole(.menuButton)
+        moreTools.handler = { [weak self] in self?.showToolsMenu() }
+        for (tool, control) in toolButtons {
+            control.handler = { [weak self] in self?.onAction(tool.action) }
+            toolsContent.addSubview(control)
         }
-        ([prompter, checklist, mirror] + companionButtons + [claude, antigravity]).forEach { toolsContent.addSubview($0) }
+        for line in toolSeparators {
+            line.boxType = .separator
+            toolsContent.addSubview(line)
+        }
     }
 
-    private func configureLabel(_ view: NSTextField, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor) {
-        view.font = .systemFont(ofSize: size, weight: weight)
-        view.textColor = color
-        view.lineBreakMode = .byTruncatingTail
-        view.maximumNumberOfLines = 1
+    private func showToolsMenu() {
+        let menu = NSMenu(title: DCText("모든 도구"))
+        menu.appearance = effectiveAppearance
+        let groups: [(String, [NotchShelfTool])] = [
+            (DCText("작성"), [.quickNote, .prompter, .checklist]),
+            (DCText("유틸리티"), [.mirror, .colorPicker, .unitConverter]),
+            (DCText("일정 및 앱"), [.calendar, .reminders, .shortcuts, .clock, .music])
+        ]
+        for (name, tools) in groups {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(.sectionHeader(title: name))
+            for tool in tools {
+                let item = NSMenuItem(title: tool.title, action: #selector(selectTool(_:)), keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
+                item.representedObject = tool.rawValue
+                item.target = self
+                menu.addItem(item)
+                if tool == .colorPicker, let color = state.lastSampledColor {
+                    let copy = NSMenuItem(title: DCText("최근 색상 %@ 복사", color), action: #selector(copyLastColor), keyEquivalent: "")
+                    copy.image = NSImage(systemSymbolName: "document.on.document", accessibilityDescription: nil)
+                    copy.target = self
+                    menu.addItem(copy)
+                }
+            }
+        }
+        tracksToolMenu = true
+        defer { tracksToolMenu = false }
+        let bounds = moreTools.bounds
+        let y = moreTools.isFlipped ? bounds.maxY + 3 : bounds.minY - 3
+        menu.popUp(positioning: nil, at: NSPoint(x: bounds.minX + 2, y: y), in: moreTools)
     }
 
-    private func updateCodex() {
+    @objc private func copyLastColor() { onAction(.copyLastColor) }
+
+    @objc private func selectTool(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String, let tool = NotchShelfTool(rawValue: value) else { return }
+        onAction(tool.action)
+    }
+
+    private func updateUsage() {
+        let visible = state.providers
+        for (provider, row) in providerRows {
+            row.isHidden = !visible.contains(provider)
+            row.showsDivider = provider != visible.last
+            guard !row.isHidden else { continue }
+            switch provider {
+            case .codex: row.setUsage(codexUsage)
+            case .claude: row.setUsage(state.claude)
+            case .antigravity: row.setUsage(state.antigravity)
+            }
+        }
+    }
+
+    private var codexUsage: NotchShelfProviderUsage {
         switch state.codex {
-        case let .ready(fiveHourRemaining, weeklyRemaining, observedAt, isStale) where state.codex.hasUsage:
-            codexDetails.isHidden = false
-            codexStatus.isHidden = true
-            fiveHour.isHidden = fiveHourRemaining == nil
-            weekly.isHidden = weeklyRemaining == nil
-            fiveHour.setRemaining(fiveHourRemaining)
-            weekly.setRemaining(weeklyRemaining)
-            let format: Date.FormatStyle = isStale ? .dateTime.month().day().hour().minute() : .dateTime.hour().minute()
-            let updated = observedAt.formatted(format.locale(Locale(identifier: "ko_KR")))
-            let source = state.usageSource.isEmpty ? "" : "\(state.usageSource) · "
-            let status = isStale ? "\(updated) 기준 · 이전 기록" : "\(updated) 기준"
-            timestamp.stringValue = source + status
-            timestamp.toolTip = timestamp.stringValue
-            timestamp.setAccessibilityLabel(timestamp.stringValue)
-            timestamp.textColor = isStale ? .systemOrange : .secondaryLabelColor
         case .disconnected:
-            setCodexStatus("아직 사용량 정보가 없습니다.", symbol: "chart.bar.xaxis")
+            return .status("연결 필요")
         case .loading:
-            setCodexStatus("사용량을 확인하는 중…", symbol: "ellipsis.circle")
-        case .unavailable, .ready:
-            setCodexStatus("사용량을 불러올 수 없습니다.", symbol: "info.circle")
+            return .status("사용량 확인 중…")
+        case .unavailable:
+            return .status("사용량 조회 불가")
+        case let .ready(fiveHour, weekly, _, stale):
+            var limits: [NotchShelfLimit] = []
+            if let fiveHour { limits.append(NotchShelfLimit(period: "5시간", remaining: fiveHour)) }
+            if let weekly { limits.append(NotchShelfLimit(period: "주간", remaining: weekly)) }
+            return limits.isEmpty ? .status("사용량 조회 불가") : .ready(limits: limits, isStale: stale)
         }
-    }
-
-    private func setCodexStatus(_ message: String, symbol: String) {
-        codexDetails.isHidden = true
-        codexStatus.isHidden = false
-        statusIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        codexMessage.stringValue = message
     }
 
     private func updateTray() {
         let count = max(0, state.trayCount)
-        trayCount.stringValue = count.formatted()
-        trayCount.setAccessibilityLabel("보관 중인 파일 \(count)개")
+        trayCount.stringValue = count == 0 ? DCText("비어 있음") : localizedNotchFileCount(count)
+        let fileCount = count.formatted(.number.locale(DCLanguage.current.locale))
+        let accessibilityCount = count == 1 ? DCText("보관 중인 파일 1개") : DCText("보관 중인 파일 %@개", fileCount)
+        openTray.setAccessibilityValue(accessibilityCount)
         pasteFiles.isEnabled = state.canStoreClipboardFiles
-        let cleanedNote = state.note.split(whereSeparator: \.isNewline).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let preview = String(cleanedNote.prefix(80))
-        noteButton.title = preview.isEmpty ? "빠른 메모" : preview
-        noteButton.setAccessibilityHelp(preview.isEmpty ? nil : preview)
     }
 
-    private func layoutCodex(width: CGFloat) {
-        place(codexDetails, x: 0, top: 0, width: width, height: codexContent.bounds.height)
-        place(codexStatus, x: 0, top: 0, width: width, height: codexContent.bounds.height)
-
-        let inset: CGFloat = 24
-        let gap: CGFloat = 8
-        let gaugeWidth = (width - inset * 2 - gap) / 2
-        let gauges = [fiveHour, weekly].filter { !$0.isHidden }
-        for (index, gauge) in gauges.enumerated() {
-            let x = inset + CGFloat(index) * (gaugeWidth + gap)
-            place(gauge, x: x, top: 2, width: gauges.count == 1 ? width - inset * 2 : gaugeWidth, height: 61)
+    private func updateTools() {
+        let pinned = favorites
+        emptyFavorites.isHidden = !pinned.isEmpty
+        for (tool, control) in toolButtons {
+            control.isHidden = !pinned.contains(tool)
         }
-        place(timestamp, x: inset + 4, top: 69, width: width - inset * 2 - 8, height: 17)
-        place(statusIcon, x: inset + 3, top: 13, width: 20, height: 21)
-        place(codexMessage, x: inset + 30, top: 13, width: width - inset * 2 - 30, height: 21)
-    }
-
-    private func layoutTray(width: CGFloat) {
-        place(trayRow, x: 23, top: 4, width: width - 46, height: 43)
-        let countWidth = min(80, max(25, ceil(trayCount.intrinsicContentSize.width) + 4))
-        place(trayCount, x: 13, top: 6, width: countWidth, height: 31)
-        place(traySubtitle, x: 20 + countWidth, top: 13, width: trayRow.bounds.width - 96 - countWidth, height: 18)
-        place(pasteFiles, x: trayRow.bounds.width - 69, top: 6, width: 32, height: 31)
-        place(openTray, x: trayRow.bounds.width - 36, top: 6, width: 32, height: 31)
-        place(noteButton, x: 24, top: 51, width: width - 48, height: 30)
-    }
-
-    private func layoutTools(width: CGFloat) {
-        let inset: CGFloat = 24
-        let available = width - inset * 2
-        let gap: CGFloat = 8
-        let primaryWidth = (available - gap * 2) / 3
-        for (index, button) in [prompter, checklist, mirror].enumerated() {
-            let x = inset + CGFloat(index) * (primaryWidth + gap)
-            place(button, x: x, top: 2, width: primaryWidth, height: 37)
+        let orderedTools = pinned + NotchShelfTool.allCases.filter { !pinned.contains($0) }
+        let orderedSubviews = [favoritesCaption, moreTools, emptyFavorites]
+            + orderedTools.compactMap { toolButtons[$0] } + toolSeparators
+        if toolsContent.subviews != orderedSubviews { toolsContent.subviews = orderedSubviews }
+        for (index, line) in toolSeparators.enumerated() {
+            line.isHidden = index + 1 >= pinned.count
         }
+    }
 
-        let buttons = availableCompanions
-        let columns = (buttons.count + 1) / 2
-        let companionWidth = available / CGFloat(columns)
-        let rows = [buttons.prefix(columns), buttons.dropFirst(columns)]
-        for (row, controls) in rows.enumerated() {
-            let rowX = (width - CGFloat(controls.count) * companionWidth) / 2
-            let top = 46 + CGFloat(row) * 50
-            for (index, button) in controls.enumerated() {
-                place(button, x: rowX + CGFloat(index) * companionWidth, top: top, width: companionWidth, height: 44)
+    private func layoutUsage() {
+        let width = codexContent.bounds.width
+        layoutSectionHeader(width: width, caption: usageCaption, action: detailButton)
+        for (index, provider) in state.providers.enumerated() {
+            if let row = providerRows[provider] {
+                place(row, x: Self.rowInset, top: Self.sectionHeaderHeight + CGFloat(index) * state.density.rowHeight,
+                      width: width - Self.rowInset * 2, height: state.density.rowHeight)
             }
         }
+    }
+
+    private func layoutTray() {
+        let width = trayContent.bounds.width
+        let density = state.density
+        let height = density.trayRowHeight
+        let iconPlate: CGFloat = 23
+        let labelTop = (height - 34) / 2
+        place(openTray, x: 0, top: 0, width: width, height: height)
+        place(trayIconPlate, x: Self.rowInset, top: (height - iconPlate) / 2, width: iconPlate, height: iconPlate)
+        place(trayIcon, x: 3, top: 3, width: 17, height: 17)
+        let titleX = Self.rowInset + 27
+        place(trayTitle, x: titleX, top: labelTop, width: width - titleX - 29, height: 19)
+        place(trayCount, x: titleX, top: labelTop + 19, width: width - titleX - 29, height: 15)
+        let gap = density.trayActionGap
+        let actionsTop = height + gap
+        let half = (width - gap) / 2
+        place(chooseFiles, x: 0, top: actionsTop, width: half, height: density.trayActionHeight)
+        place(pasteFiles, x: half + gap, top: actionsTop, width: half, height: density.trayActionHeight)
+    }
+
+    private func layoutTools() {
+        let width = toolsContent.bounds.width
+        let rowHeight = state.density.rowHeight
+        layoutSectionHeader(width: width, caption: favoritesCaption, action: moreTools)
+        place(emptyFavorites, x: Self.textInset, top: Self.sectionHeaderHeight + (rowHeight - 17) / 2,
+              width: width - Self.textInset * 2, height: 17)
+        for (index, tool) in favorites.enumerated() {
+            if let control = toolButtons[tool] {
+                place(control, x: Self.rowInset, top: Self.sectionHeaderHeight + CGFloat(index) * rowHeight,
+                      width: width - Self.rowInset * 2, height: rowHeight)
+            }
+        }
+        for (index, line) in toolSeparators.enumerated() {
+            place(line, x: Self.textInset, top: Self.sectionHeaderHeight + CGFloat(index + 1) * rowHeight,
+                  width: width - Self.textInset * 2, height: 1)
+        }
+    }
+
+    private func layoutSectionHeader(width: CGFloat, caption: NSTextField, action: ShelfControl) {
+        place(caption, x: Self.textInset, top: 5, width: width - 116, height: 17)
+        place(action, x: width - 100, top: 1, width: 100, height: 23)
     }
 
     private func drawPresentation() {
@@ -572,9 +856,9 @@ final class NotchShelfView: NSView {
     }
 
     private static func path(in rect: NSRect) -> CGPath {
-        guard rect.height > 0 else { return CGPath(rect: .zero, transform: nil) }
-        let radius = min(34, rect.height / 2)
-        return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        guard !rect.isEmpty else { return CGPath(rect: .zero, transform: nil) }
+        let radius = min(34, min(rect.width, rect.height) / 2)
+        return Path(roundedRect: rect, cornerRadius: radius, style: .continuous).cgPath
     }
 
     private func retarget(animated: Bool) {
@@ -702,38 +986,115 @@ private struct ShelfSpring {
 }
 
 @MainActor
-private final class ShelfUsageGauge: NSView {
-    private let caption: NSTextField
-    private let unit = NSTextField(labelWithString: "남은 한도")
-    private let value = NSTextField(labelWithString: "")
-    private let track = CALayer()
-    private let fill = CALayer()
-    private var fraction: CGFloat = 0
+private final class ShelfUsageRow: NSView {
+    private let provider: ShelfProvider
+    private let icon = NSImageView()
+    private let name: NSTextField
+    private let freshness = NSTextField(labelWithString: DCText("이전 기록"))
+    let statusAction = ShelfControl(style: .link, trailingSymbol: "chevron.right")
+    private let metrics = [ShelfUsageMetric(), ShelfUsageMetric()]
+    private let divider = NSBox()
+    private var showsCombinedPeriod = false
 
-    init(period: String) {
-        caption = NSTextField(labelWithString: period)
+    var showsDivider = false { didSet { divider.isHidden = !showsDivider } }
+
+    init(provider: ShelfProvider) {
+        self.provider = provider
+        name = NSTextField(labelWithString: provider.rawValue)
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        layer?.cornerRadius = 13
-        layer?.cornerCurve = .continuous
-        caption.font = .systemFont(ofSize: 12, weight: .semibold)
-        unit.font = .systemFont(ofSize: 10, weight: .medium)
-        unit.textColor = .secondaryLabelColor
-        value.font = .monospacedDigitSystemFont(ofSize: 24, weight: .semibold)
-        value.alignment = .right
-        track.backgroundColor = NSColor.white.withAlphaComponent(0.17).cgColor
-        track.cornerRadius = 2
-        fill.cornerRadius = 2
-        layer?.addSublayer(track)
-        track.addSublayer(fill)
-        for label in [caption, unit, value] {
+        icon.image = NSImage(systemSymbolName: provider.symbol, accessibilityDescription: nil)
+        icon.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        icon.imageScaling = .scaleProportionallyDown
+        icon.contentTintColor = .secondaryLabelColor
+        icon.setAccessibilityElement(false)
+        configureLabel(name, size: 12, weight: .semibold)
+        configureLabel(freshness, size: 10, weight: .medium, color: .secondaryLabelColor)
+        freshness.setAccessibilityElement(false)
+        divider.boxType = .separator
+        divider.setAccessibilityElement(false)
+        for view in [icon, name, freshness, statusAction, divider] + metrics { addSubview(view) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setUsage(_ usage: NotchShelfProviderUsage) {
+        let visible: [NotchShelfLimit?]
+        let stale: Bool
+        switch usage {
+        case let .status(message):
+            setStatus(message)
+            stale = false
+            visible = []
+        case let .ready(limits, isStale):
+            stale = isStale && !limits.isEmpty
+            visible = selectLimits(limits)
+            if limits.isEmpty { setStatus("사용량 데이터 없음") }
+        }
+        statusAction.isHidden = !visible.isEmpty
+        freshness.isHidden = !stale
+        for (index, metric) in metrics.enumerated() {
+            let limit = visible.indices.contains(index) ? visible[index] : nil
+            metric.isHidden = limit == nil
+            if let limit { metric.setLimit(limit, provider: provider, stale: stale) }
+        }
+        needsLayout = true
+    }
+
+    private func selectLimits(_ limits: [NotchShelfLimit]) -> [NotchShelfLimit?] {
+        showsCombinedPeriod = limits.contains { $0.group != nil }
+        if showsCombinedPeriod {
+            return limits.min(by: { $0.remaining < $1.remaining }).map { [$0] } ?? []
+        }
+        let fiveHour = limits.first { $0.period == "5시간" }
+        let weekly = limits.first { $0.period.hasPrefix("주간") }
+        if fiveHour != nil || weekly != nil { return [fiveHour, weekly] }
+        return limits.prefix(metrics.count).map(Optional.some)
+    }
+
+    private func setStatus(_ message: String) {
+        let localized = DCText(message)
+        statusAction.setLinkTitle(localized, label: DCText("%@ 상세 보기 · %@", provider.rawValue, localized))
+    }
+
+    override func layout() {
+        super.layout()
+        let h = bounds.height
+        let w = bounds.width
+        let available: CGFloat = w - 114
+        place(icon, x: 3, top: (h - 17) / 2, width: 17, height: 17)
+        place(name, x: 27, top: (h - 18) / 2 - (freshness.isHidden ? 0 : 6), width: 85, height: 18)
+        place(freshness, x: 27, top: (h - 18) / 2 + 11, width: 85, height: 13)
+        place(statusAction, x: 112, top: (h - 26) / 2, width: w - 112, height: 26)
+        let gap: CGFloat = 14
+        let firstPeriodWidth = floor((available - gap) * 0.38)
+        let secondPeriodWidth = available - firstPeriodWidth - gap
+        let metricsStart = w - available - 3
+        let top = (h - 29) / 2
+        place(metrics[0], x: metricsStart, top: top,
+              width: showsCombinedPeriod ? available : firstPeriodWidth, height: 29)
+        place(metrics[1], x: metricsStart + firstPeriodWidth + gap, top: top, width: secondPeriodWidth, height: 29)
+        place(divider, x: 3, top: h - 1, width: w - 6, height: 1)
+    }
+}
+
+@MainActor
+private final class ShelfUsageMetric: NSView {
+    private let period = NSTextField(labelWithString: "")
+    private let amount = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        configureLabel(period, size: 10.5, weight: .medium, color: .secondaryLabelColor)
+        configureLabel(amount, size: 12, weight: .semibold)
+        period.alignment = .right
+        amount.alignment = .right
+        for label in [period, amount] {
             label.setAccessibilityElement(false)
             addSubview(label)
         }
         setAccessibilityElement(true)
         setAccessibilityRole(.progressIndicator)
-        setAccessibilityLabel("\(period) 남은 한도")
         setAccessibilityMinValue(0)
         setAccessibilityMaxValue(100)
     }
@@ -741,79 +1102,140 @@ private final class ShelfUsageGauge: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func setRemaining(_ remaining: Int?) {
-        let percent = remaining.map { min(100, max(0, $0)) }
-        fraction = CGFloat(percent ?? 0) / 100
-        value.stringValue = percent.map { "\($0)%" } ?? ""
-        let meterColor: NSColor = fraction < 0.1 ? .systemRed : fraction < 0.25 ? .systemOrange : .systemTeal
-        fill.backgroundColor = meterColor.cgColor
-        setAccessibilityValue(percent.map { NSNumber(value: $0) })
-        needsLayout = true
+    func setLimit(_ limit: NotchShelfLimit, provider: ShelfProvider, stale: Bool) {
+        let remaining = min(100, max(0, limit.remaining))
+        let weeklyPrefix = "주간 · "
+        let displayPeriod: String
+        if limit.period.hasPrefix(weeklyPrefix) {
+            let scope = String(limit.period.dropFirst(weeklyPrefix.count))
+            let displayScope = scope == "전체 모델" ? DCText(scope) : scope
+            displayPeriod = DCText("주간") + " · " + displayScope
+        } else {
+            displayPeriod = DCText(limit.period)
+        }
+        let heading = [displayPeriod, limit.group.map { DCText($0) }].compactMap { $0 }.joined(separator: " · ")
+        period.stringValue = heading
+        let value = NSMutableAttributedString(string: "\(remaining)%", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold),
+            .foregroundColor: stale ? NSColor.secondaryLabelColor : NSColor.labelColor
+        ])
+        value.append(NSAttributedString(string: DCText(" 남음"), attributes: [
+            .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor
+        ]))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .right
+        value.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: value.length))
+        amount.attributedStringValue = value
+        let subject = "\(provider.rawValue) \(heading)"
+        let description = limit.group == nil ? DCText("%@ 남은 한도", subject) : DCText("%@ 가장 적게 남은 한도", subject)
+        let label = stale ? DCText("이전 기록 · %@", description) : description
+        toolTip = "\(label) \(remaining)%"
+        setAccessibilityLabel(label)
+        setAccessibilityValue(NSNumber(value: remaining))
     }
 
     override func layout() {
         super.layout()
-        let inset: CGFloat = 12
-        let valueWidth: CGFloat = 74
-        let textWidth = bounds.width - inset * 2 - valueWidth
-        place(caption, x: inset, top: 9, width: textWidth, height: 17)
-        place(unit, x: inset, top: 27, width: textWidth, height: 13)
-        place(value, x: bounds.width - inset - valueWidth, top: 10, width: valueWidth, height: 31)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        track.frame = NSRect(x: inset + 2, y: 11, width: max(0, bounds.width - inset * 2 - 4), height: 4)
-        fill.isHidden = fraction == 0
-        fill.frame = NSRect(x: 0, y: 0, width: track.bounds.width * fraction, height: 4)
-        CATransaction.commit()
+        place(period, x: 0, top: 0, width: bounds.width, height: 14)
+        place(amount, x: 0, top: 14, width: bounds.width, height: 15)
     }
 }
 
 @MainActor
 private final class ShelfControl: NSButton {
+    enum Style {
+        case plain, tab, primary, secondary, hero, row, link
+    }
+
     var handler: (() -> Void)?
     var moveSelection: ((Int) -> Void)?
     var selected = false { didSet { drawChrome() } }
+    private let style: Style
+    private let displayTitle: String
+    private let customTitle: NSTextField?
+    private let leadingMark: NSImageView?
+    private let trailingMark: NSImageView?
     private var hovered = false
     private var tracking: NSTrackingArea?
-    private let white = NSColor.white
-    private let hasBackground: Bool
+    private var accent = NSColor.controlAccentColor
+    private var dark = false
 
-    init(title: String = "", icon: String, label: String, imagePosition: NSControl.ImagePosition? = nil,
-         hasBackground: Bool = false) {
-        self.hasBackground = hasBackground
+    init(title: String = "", icon: String? = nil, label: String? = nil, style: Style = .plain,
+         trailingSymbol: String? = nil) {
+        self.style = style
+        displayTitle = title
+        customTitle = style == .link || style == .row ? NSTextField(labelWithString: title) : nil
+        leadingMark = style == .row ? Self.symbolView(icon, size: 13) : nil
+        trailingMark = Self.symbolView(trailingSymbol, size: 9)
         super.init(frame: .zero)
-        self.title = title
-        self.imagePosition = imagePosition ?? (title.isEmpty ? .imageOnly : .imageLeading)
-        alignment = title.isEmpty || imagePosition == .imageAbove || hasBackground ? .center : .left
-        font = .systemFont(ofSize: 12, weight: .medium)
+        self.title = customTitle == nil ? title : ""
+        imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        alignment = style == .row ? .left : .center
+        font = .systemFont(ofSize: style == .row ? 13 : 12, weight: .medium)
         isBordered = false
         focusRingType = .default
-        image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: imagePosition == .imageAbove ? 16 : 13, weight: .medium))
-        imageHugsTitle = imagePosition != .imageAbove
+        if let icon, leadingMark == nil {
+            let pointSize: CGFloat = title.isEmpty ? 15 : 12
+            image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: pointSize, weight: .medium))
+        }
+        imageHugsTitle = true
         cell?.lineBreakMode = .byTruncatingTail
-        toolTip = label
-        setAccessibilityLabel(label)
+        toolTip = label ?? title
+        setAccessibilityLabel(label ?? title)
         wantsLayer = true
         layer?.cornerCurve = .continuous
-        layer?.cornerRadius = 9
+        layer?.cornerRadius = style == .hero ? 13 : 8
         target = self
         action = #selector(performAction)
+        if let customTitle {
+            configureLabel(customTitle, size: style == .row ? 13 : 11.5, weight: .medium)
+            customTitle.alignment = style == .row ? .left : .right
+            customTitle.setAccessibilityElement(false)
+            addSubview(customTitle)
+        }
+        for mark in [leadingMark, trailingMark].compactMap({ $0 }) { addSubview(mark) }
         drawChrome()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isEnabled: Bool {
-        didSet { drawChrome() }
+    private static func symbolView(_ symbol: String?, size: CGFloat) -> NSImageView? {
+        guard let symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else {
+            return nil
+        }
+        let view = NSImageView(image: image)
+        view.symbolConfiguration = .init(pointSize: size, weight: .medium)
+        view.imageScaling = .scaleProportionallyDown
+        view.setAccessibilityElement(false)
+        return view
     }
 
-    override var acceptsFirstResponder: Bool { isEnabled }
+    func setLinkTitle(_ title: String, label: String) {
+        customTitle?.stringValue = title
+        setAccessibilityLabel(label)
+        toolTip = label
+    }
 
+    override var isEnabled: Bool { didSet { drawChrome() } }
+    override var acceptsFirstResponder: Bool { isEnabled }
     override var canBecomeKeyView: Bool { isEnabled && window != nil && !isHiddenOrHasHiddenAncestor }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard accessibilityRole() == .menuButton else { return super.accessibilityPerformPress() }
+        return accessibilityPerformShowMenu()
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard accessibilityRole() == .menuButton, isEnabled, !isHiddenOrHasHiddenAncestor else { return false }
+        performClick(nil)
+        return true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     override func keyDown(with event: NSEvent) {
         if let moveSelection {
@@ -829,7 +1251,23 @@ private final class ShelfControl: NSButton {
     override var focusRingMaskBounds: NSRect { bounds }
 
     override func drawFocusRingMask() {
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8).fill()
+        let radius: CGFloat = style == .hero ? 12 : 7
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func layout() {
+        super.layout()
+        if let trailingMark {
+            let x = bounds.width - (style == .hero ? 24 : 15)
+            place(trailingMark, x: x, top: (bounds.height - 12) / 2, width: 10, height: 12)
+            if let customTitle {
+                place(customTitle, x: 5, top: (bounds.height - 17) / 2, width: x - 10, height: 17)
+            }
+        }
+        if let leadingMark, let customTitle {
+            place(leadingMark, x: 3, top: (bounds.height - 17) / 2, width: 17, height: 17)
+            place(customTitle, x: 27, top: (bounds.height - 19) / 2, width: bounds.width - 34, height: 19)
+        }
     }
 
     override func updateTrackingAreas() {
@@ -856,23 +1294,80 @@ private final class ShelfControl: NSButton {
         drawChrome()
     }
 
+    func applyPalette(accent: NSColor, dark: Bool) {
+        self.accent = accent
+        self.dark = dark
+        drawChrome()
+    }
+
     private func drawChrome() {
-        let showsHighlight = isEnabled && (hovered || isHighlighted || selected)
-        let foreground = !isEnabled ? 0.33 : showsHighlight || !title.isEmpty ? 1 : 0.68
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        contentTintColor = white.withAlphaComponent(foreground)
-        let background: CGFloat = isHighlighted ? 0.23 : hovered ? 0.16 : selected ? 0.16 : 0.08
-        layer?.backgroundColor = showsHighlight || hasBackground ? white.withAlphaComponent(background).cgColor : nil
-        CATransaction.commit()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let ink = resolvedInk
+            let background = resolvedBackground
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            contentTintColor = ink
+            customTitle?.textColor = ink
+            leadingMark?.contentTintColor = .secondaryLabelColor
+            trailingMark?.contentTintColor = style == .link ? ink : .tertiaryLabelColor
+            layer?.backgroundColor = background?.cgColor
+            if !displayTitle.isEmpty, customTitle == nil {
+                let weight: NSFont.Weight = selected || style == .primary ? .semibold : .medium
+                attributedTitle = NSAttributedString(string: displayTitle, attributes: [
+                    .foregroundColor: ink, .font: NSFont.systemFont(ofSize: style == .row ? 13 : 12, weight: weight)
+                ])
+            }
+            CATransaction.commit()
+        }
         if accessibilityRole() == .radioButton { setAccessibilityValue(selected ? 1 : 0) }
+    }
+
+    private var resolvedInk: NSColor {
+        guard isEnabled else { return .disabledControlTextColor }
+        switch style {
+        case .tab:
+            return selected ? .labelColor : .secondaryLabelColor
+        case .link:
+            return hovered || isHighlighted ? .labelColor : .secondaryLabelColor
+        case .plain:
+            return displayTitle.isEmpty ? .secondaryLabelColor : .labelColor
+        case .primary, .secondary, .hero, .row:
+            return .labelColor
+        }
+    }
+
+    private var resolvedBackground: NSColor? {
+        guard isEnabled else { return nil }
+        let intensity: CGFloat = isHighlighted ? 0.15 : hovered ? 0.09 : 0
+        if style == .primary || (style == .tab && selected) {
+            let tint: CGFloat = style == .primary ? (dark ? 0.32 : 0.21) : (dark ? 0.30 : 0.19)
+            if style == .tab, selected {
+                let base = NSColor.labelColor.withAlphaComponent(dark ? 0.22 : 0.14)
+                return base.blended(withFraction: 0.36, of: accent.withAlphaComponent(tint + intensity)) ?? base
+            }
+            return accent.withAlphaComponent(tint + intensity)
+        }
+        if style == .hero || style == .secondary {
+            return NSColor.labelColor.withAlphaComponent((dark ? 0.068 : 0.045) + intensity)
+        }
+        return intensity == 0 ? nil : NSColor.labelColor.withAlphaComponent(intensity)
     }
 
     @objc private func performAction() { handler?() }
 }
 
 @MainActor
+private func configureLabel(_ label: NSTextField, size: CGFloat, weight: NSFont.Weight = .regular,
+                            color: NSColor = .labelColor) {
+    label.font = .systemFont(ofSize: size, weight: weight)
+    label.textColor = color
+    label.lineBreakMode = .byTruncatingTail
+    label.maximumNumberOfLines = 1
+}
+
+@MainActor
 private func place(_ view: NSView, x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
     guard let parent = view.superview else { return }
-    view.frame = NSRect(x: x, y: parent.bounds.maxY - top - height, width: max(0, width), height: max(0, height))
+    let y = parent.isFlipped ? parent.bounds.minY + top : parent.bounds.maxY - top - height
+    view.frame = NSRect(x: x, y: y, width: max(0, width), height: max(0, height))
 }

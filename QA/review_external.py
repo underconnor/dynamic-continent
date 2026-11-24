@@ -228,7 +228,6 @@ def run_agy(options, bundle, prompt, result_dir):
         "allowNonWorkspaceAccess": False,
         "toolPermission": "request-review",
         "enableTerminalSandbox": True,
-        "sandboxAllowNetwork": False,
         "historySize": 0,
         "permissions": {"deny": ["command(*)", "unsandboxed(*)", "write_file(*)",
                                 "mcp(*)", "read_url(*)", "execute_url(*)",

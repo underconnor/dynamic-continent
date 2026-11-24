@@ -17,14 +17,14 @@ struct ShelfChecklist: View {
     var body: some View {
         let checklist = items
         VStack(alignment: .leading, spacing: 12) {
-            Label("체크리스트", systemImage: "checklist").font(.headline)
+            Label(DCText("체크리스트"), systemImage: "checklist").font(.headline)
             HStack {
-                TextField("할 일 추가", text: $draft).focused($entering).onSubmit(add)
+                TextField(DCText("할 일 추가"), text: $draft).focused($entering).onSubmit(add)
                 Button(action: add) { Image(systemName: "plus") }
-                    .accessibilityLabel("할 일 추가").disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel(DCText("할 일 추가")).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if checklist.isEmpty {
-                Text("등록한 할 일이 없습니다.").foregroundStyle(.secondary)
+                Text(DCText("등록한 할 일이 없습니다.")).foregroundStyle(.secondary)
             } else if checklist.count <= 3 {
                 checklistRows(checklist)
             } else {
@@ -49,7 +49,7 @@ struct ShelfChecklist: View {
                     Button(role: .destructive) { edit { $0.removeAll { $0.id == item.id } } } label: {
                         Image(systemName: "trash")
                     }
-                    .buttonStyle(.borderless).accessibilityLabel(Text("\(item.title) 삭제"))
+                    .buttonStyle(.borderless).accessibilityLabel(Text(DCText("%@ 삭제", item.title)))
                 }
             }
         }
@@ -83,10 +83,10 @@ struct ShelfPrompter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("프롬프터", systemImage: "text.line.first.and.arrowtriangle.forward").font(.headline)
+                Label(DCText("프롬프터"), systemImage: "text.line.first.and.arrowtriangle.forward").font(.headline)
                 Spacer()
                 if reading {
-                    Button("대본 편집") {
+                    Button(DCText("대본 편집")) {
                         playing = false
                         reading = false
                         readingChanged(false)
@@ -95,7 +95,7 @@ struct ShelfPrompter: View {
                 }
                 Button(action: close) { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel("프롬프터 닫기").keyboardShortcut(.cancelAction)
+                    .accessibilityLabel(DCText("프롬프터 닫기")).keyboardShortcut(.cancelAction)
             }
             if reading {
                 ScrollingScript(text: script, speed: speed, playing: playing, restart: restart) { playing = false }
@@ -104,19 +104,19 @@ struct ShelfPrompter: View {
                     Button {
                         playing.toggle()
                     } label: { Image(systemName: playing ? "pause.fill" : "play.fill") }
-                        .accessibilityLabel(playing ? "일시 정지" : "재생")
+                        .accessibilityLabel(playing ? DCText("일시 정지") : DCText("재생"))
                     Button { restart += 1 } label: { Image(systemName: "backward.end.fill") }
-                        .accessibilityLabel("처음으로")
-                    Slider(value: $speed, in: 12...84, step: 2) { Text("스크롤 속도") }
-                        .accessibilityLabel("스크롤 속도")
+                        .accessibilityLabel(DCText("처음으로"))
+                    Slider(value: $speed, in: 12...84, step: 2) { Text(DCText("스크롤 속도")) }
+                        .accessibilityLabel(DCText("스크롤 속도"))
                     Text("\(Int(speed)) pt/s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
             } else {
                 TextEditor(text: $script).font(.body).focused($editing)
-                    .accessibilityLabel("프롬프터 대본").frame(height: 140)
+                    .accessibilityLabel(DCText("프롬프터 대본")).frame(height: 140)
                 HStack {
                     Spacer()
-                    Button("읽기 시작") {
+                    Button(DCText("읽기 시작")) {
                         reading = true
                         playing = true
                         readingChanged(true)
@@ -168,7 +168,7 @@ private final class ScriptScroller: NSScrollView {
         script.font = .systemFont(ofSize: 22, weight: .medium)
         script.textContainerInset = NSSize(width: 4, height: 8)
         script.textContainer?.widthTracksTextView = true
-        script.setAccessibilityLabel("프롬프터 대본")
+        script.setAccessibilityLabel(DCText("프롬프터 대본"))
         documentView = script
     }
 

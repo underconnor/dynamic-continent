@@ -76,9 +76,9 @@ final class CodexUsageStore: ObservableObject {
         guard folderPanel == nil else { return }
         let panel = NSOpenPanel()
         folderPanel = panel
-        panel.title = "Codex 세션 폴더 연결"
-        panel.message = "사용량과 초기화 시각을 가져올 Codex sessions 폴더를 선택하세요."
-        panel.prompt = "연결"
+        panel.title = DCText("Codex 세션 폴더 연결")
+        panel.message = DCText("사용량과 초기화 시각을 가져올 Codex sessions 폴더를 선택하세요.")
+        panel.prompt = DCText("폴더 연결")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = false

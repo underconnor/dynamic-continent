@@ -2,7 +2,7 @@ import AppKit
 import EventKit
 import SwiftUI
 
-// swiftc -swift-version 6 Sources/Host/ShelfAgenda.swift QA/AgendaChecks.swift -o build/agenda-qa/checks
+// swiftc -swift-version 6 Sources/Host/{DCLocalization,ShelfAgenda}.swift QA/AgendaChecks.swift -o build/agenda-qa/checks
 // build/agenda-qa/checks build/agenda-qa
 @main
 @MainActor
@@ -15,6 +15,7 @@ struct AgendaChecks {
     private static let now = ISO8601DateFormatter().date(from: "2026-11-24T02:00:00Z")!
 
     static func main() {
+        UserDefaults.standard.register(defaults: [DCLanguage.defaultsKey: DCLanguage.korean.rawValue])
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         Task { @MainActor in
@@ -191,7 +192,7 @@ struct AgendaChecks {
         do {
             let calendarPopover = show(on: settings, view: ShelfAgendaView(store: store, kind: .calendar))
             let disabledView = calendarPopover.contentViewController!.view
-            await waitUntil { names(in: disabledView).contains(where: { $0.contains("설정의 통합") }) }
+            await waitUntil { names(in: disabledView).contains(where: { $0.contains("설정 › 연결") }) }
             precondition(button(named: "캘린더 앱 열기", in: disabledView) != nil)
             precondition(fixture.requests.isEmpty && fixture.eventQueries.isEmpty)
             try capture(disabledView, name: "calendar-off", in: evidence)

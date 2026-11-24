@@ -6,9 +6,18 @@ if (( $# != 1 )); then
 fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+fixturepid=""
+cleanup() {
+    if [[ -n "$fixturepid" ]]; then
+        kill "$fixturepid" 2>/dev/null || true
+        wait "$fixturepid" 2>/dev/null || true
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
 app="$work/NotchAccessibilityChecks.app/Contents"
-mkdir -p "$app/MacOS" "$1"
+mkdir -p "$app/MacOS" "$app/Resources/Localization" "$1"
+cp "$repo"/Resources/Localization/*-en.json "$app/Resources/Localization/"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,5 +30,13 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 binary="$app/MacOS/NotchAccessibilityChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/NotchShelfView.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
-    "$repo/QA/NotchAccessibilityChecks.swift" -o "$binary"
+    "$repo/Sources/Host/DCLocalization.swift" "$repo/QA/NotchAccessibilityChecks.swift" -o "$binary"
 "$binary" "$1"
+"$binary" --ax-fixture &
+fixturepid=$!
+if "$binary" --ax-tree "$fixturepid"; then
+    :
+else
+    status=$?
+    if (( status != 77 )); then exit "$status"; fi
+fi

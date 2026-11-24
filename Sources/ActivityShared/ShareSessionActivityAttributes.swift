@@ -10,6 +10,7 @@ struct ShareSessionActivityAttributes: ActivityAttributes {
         let revision: Int
         let fileCount: Int
         let phase: ShareSessionActivityPhase
+        var languageCode: String? = nil
     }
 }
 #endif

@@ -1,0 +1,166 @@
+{
+  "sourceLanguage": "ko",
+  "strings": {
+    "%d개": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d"
+          }
+        }
+      }
+    },
+    "공유 세션 요청을 읽을 수 없습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read the share request."
+          }
+        }
+      }
+    },
+    "공유 세션을 아직 열 수 없습니다. 잠시 후 다시 시도해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t open the share session yet. Try again shortly."
+          }
+        }
+      }
+    },
+    "공유 세션을 저장할 수 없습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save the share session."
+          }
+        }
+      }
+    },
+    "공유 세션이 변경되었습니다. 현재 목록을 확인해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The share session changed. Check the current list."
+          }
+        }
+      }
+    },
+    "공유 실패": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sharing failed"
+          }
+        }
+      }
+    },
+    "공유할 파일 %d개": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files to share: %d"
+          }
+        }
+      }
+    },
+    "다시 시도": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Again"
+          }
+        }
+      }
+    },
+    "목록 버전": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List Revision"
+          }
+        }
+      }
+    },
+    "보관함 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Tray"
+          }
+        }
+      }
+    },
+    "세션 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session ID"
+          }
+        }
+      }
+    },
+    "지금은 이 세션에서 AirDrop을 시작할 수 없습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop is currently unavailable for this session."
+          }
+        }
+      }
+    },
+    "파일 %d개": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files: %d"
+          }
+        }
+      }
+    },
+    "파일 보관함": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Tray"
+          }
+        }
+      }
+    },
+    "파일 준비 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing files"
+          }
+        }
+      }
+    },
+    "활동 닫기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Activity"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

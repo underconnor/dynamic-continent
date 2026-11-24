@@ -1,4 +1,5 @@
 import AppKit
+import ObjectiveC
 
 @MainActor
 private final class RecordingPopover: NSPopover {
@@ -27,11 +28,15 @@ private final class RecordingPopover: NSPopover {
 @MainActor
 enum NotchPickerChecks {
     static var expandedSystemSurface = false
+    static var hudClearance: CGFloat?
+    static var fixtureReduceMotion = false
     static var keyboardAppIsActive = true
+    private static var defersActivationForHaptics = false
     static var fixtureMouse = NSPoint.zero
     static var fixtureLeft = false
     static var fixtureOption = false
     static var fixtureScreenRemoved = false
+    static var fixtureNotchless = false
     static var fixtureScreenOffset: CGFloat = 10_000
     static var frontmostApplication: NSRunningApplication?
     static var keyWindow: NSWindow?
@@ -41,6 +46,7 @@ enum NotchPickerChecks {
 
     static func requestActivation() {
         activationRequests += 1
+        guard !defersActivationForHaptics else { return }
         frontmostApplication = .current
         keyboardAppIsActive = true
     }
@@ -80,6 +86,12 @@ enum NotchPickerChecks {
               !geometry.cameraPopoverFits(NSSize(width: 100, height: 10_000)),
               "normal tool fits below notch, undersized display falls back")
         check(NSScreen.screens.allSatisfy { !near.intersects($0.frame) }, "test geometry is offscreen")
+        checkHoverGeometry(geometry)
+        fixtureNotchless = true
+        let fallback = NotchDropGeometry.current()!
+        fixtureNotchless = false
+        check(fallback.topGuideWidth == 54, "notchless display uses the centered fallback geometry")
+        checkHoverGeometry(fallback)
 
         var sharing = false
         let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
@@ -180,18 +192,248 @@ enum NotchPickerChecks {
         check(!sleeping.isShown && sleeping.capturedAnchor?.isVisible == false && !controller.isKeyboardSession,
               "sleep or session suspension clears tool, anchor and keyboard session")
         await checkDefaultHoverEntry(geometry)
+        await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
+        checkNativeToolFocus(geometry)
+        checkFirstDropTheme(geometry)
         checkReadingPrompter(geometry)
         await runPickerChecks(geometry)
     }
 
-    private static func checkDefaultHoverEntry(_ geometry: NotchDropGeometry) async {
+    private static func checkFirstDropTheme(_ geometry: NotchDropGeometry) {
+        let defaults = UserDefaults.standard
+        let themeKey = NotchShelfPreferences.themeKey
+        let originalTheme = defaults.object(forKey: themeKey)
+        defer { defaults.set(originalTheme, forKey: themeKey) }
+        defaults.set(NotchShelfTheme.dark.rawValue, forKey: themeKey)
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                              shelfState: { NotchShelfState() }, onShelfAction: { _ in }, performHaptic: { _ in })
+        controller.refresh()
+        let file = URL(fileURLWithPath: "/tmp/dc-theme-test.txt")
+        let target = NSPoint(x: geometry.dropFrame.midX, y: geometry.dropFrame.minY + 40)
+        defaults.set(NotchShelfTheme.light.rawValue, forKey: themeKey)
+        controller.beginSyntheticDrop(file, at: target)
+        check(controller.dropWindowForCheck.isVisible &&
+              controller.destinationForCheck.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua,
+              "first visible drop guide uses the saved light theme before a shelf refresh")
+        controller.resetDragForCheck()
+        defaults.set(NotchShelfTheme.island.rawValue, forKey: themeKey)
+        controller.beginSyntheticDrop(file, at: target)
+        let fill = controller.destinationForCheck.subviews.first?.layer?.backgroundColor
+        check(controller.destinationForCheck.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua &&
+              fill == NSColor.black.cgColor, "island-black drop guide stays pure black")
+        controller.resetDragForCheck()
+    }
+
+    private static func checkNativeToolFocus(_ geometry: NotchDropGeometry) {
+        guard let priorApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            fatalError("This focus check requires Finder.")
+        }
+        let savedForeground = frontmostApplication
+        let savedActive = keyboardAppIsActive
+        defer { frontmostApplication = savedForeground; keyboardAppIsActive = savedActive; keyWindow = nil }
+        var actions: [NotchShelfAction] = []
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                              shelfState: { NotchShelfState() }, onShelfAction: { actions.append($0) })
+        controller.refresh()
+        for action in [NotchShelfAction.chooseFiles, .sampleColor] {
+            frontmostApplication = priorApp
+            controller.showShelf(page: .tray)
+            controller.settleForCheck()
+            let shelf = controller.shelfWindowForCheck
+            shelf.selectNextKeyView(nil)
+            let focused = shelf.firstResponder
+            check(focused is NSView && controller.applicationBeforeKeyboardShelf === priorApp,
+                  "keyboard shelf records a control and prior application before the native tool")
+            controller.performShelfActionForCheck(action)
+            check(actions.last == action && controller.isKeyboardSession,
+                  "dispatching a native tool does not destroy the originating keyboard session")
+            check(controller.beginNativeTool() && !controller.isShelfVisible && !controller.beginNativeTool(),
+                  "native tool suspends the shelf and prevents a second native tool from opening")
+            let closingPanel = action == .chooseFiles ? NSOpenPanel() : nil
+            keyWindow = closingPanel
+            let restorations = restorationRequests
+            controller.endNativeTool(closingWindow: closingPanel)
+            check(controller.isKeyboardSession && shelf.firstResponder === focused && restorationRequests == restorations,
+                  "native completion returns to the same shelf control while the host still owns focus")
+            check(controller.applicationBeforeKeyboardShelf === priorApp,
+                  "the prior app is retained for Escape after returning to the shelf")
+            keyWindow = nil
+            controller.dismissForSettings()
+        }
+
+        frontmostApplication = priorApp
+        keyboardAppIsActive = false
+        controller.openPassiveShelfForCheck()
+        check(controller.beginNativeTool(), "passive shelf can start a native tool")
+        frontmostApplication = .current
+        keyboardAppIsActive = true
+        let restorations = restorationRequests
+        controller.endNativeTool()
+        check(!controller.isShelfVisible && restoredApplication === priorApp && restorationRequests == restorations + 1,
+              "completing a passive shelf tool restores the prior app instead of opening a keyboard shelf")
+
+        frontmostApplication = priorApp
+        controller.showShelf(page: .tray)
+        check(controller.beginNativeTool(), "keyboard shelf starts a second native tool")
+        keyWindow = makeFixtureWindow(geometry.dropFrame)
+        controller.endNativeTool()
+        check(!controller.isShelfVisible && restorationRequests == restorations + 1,
+              "native completion cannot displace another key window of the host")
+        keyWindow = nil
+
+        frontmostApplication = priorApp
+        controller.showShelf(page: .tray)
+        check(controller.beginNativeTool(), "keyboard shelf starts a native tool before foreground changes")
+        frontmostApplication = priorApp
+        keyboardAppIsActive = false
+        controller.endNativeTool()
+        check(!controller.isShelfVisible && restorationRequests == restorations + 1,
+              "late native completion does not take focus from an app the user switched to")
+
+        frontmostApplication = priorApp
+        controller.showShelf(page: .tray)
+        let popover = makePopover()
+        check(controller.showPopover(popover), "keyboard shelf opens the ordinary tool before a host window takes focus")
+        keyWindow = makeFixtureWindow(geometry.dropFrame)
+        popover.close()
+        check(!controller.isKeyboardSession && controller.applicationBeforeKeyboardShelf == nil &&
+              restorationRequests == restorations + 1,
+              "closing an ordinary popover relinquishes the keyboard session if another host window owns focus")
+    }
+
+    private static func checkHoverGeometry(_ geometry: NotchDropGeometry) {
+        let island = geometry.hoverFrame
+        let strip = geometry.belowMenuBarHoverFrame
+        let nativeWidth = geometry.topGuideWidth
+        let inset = min(8, floor(nativeWidth / 8))
+        check(island.midX == geometry.dropFrame.midX && strip.midX == island.midX &&
+              island.width == nativeWidth - 2 * inset && island.height == geometry.systemBandHeight + 3 &&
+              strip.size == NSSize(width: 94, height: 12) && island.minY == strip.maxY,
+              "opening regions stay centered and meet at the narrowed boundary")
+        let islandRim = NSPoint(x: island.maxX + 2, y: island.midY)
+        let tabShoulder = NSPoint(x: strip.maxX + 3, y: strip.midY)
+        let tabRow = NSPoint(x: strip.midX, y: strip.minY - 2)
+        check(geometry.allowsHover(at: NSPoint(x: island.midX, y: island.midY), placement: .notch),
+              "the physical or fallback island center remains an opening target")
+        check(!geometry.allowsHover(at: islandRim, placement: .notch)
+              && geometry.allowsHover(at: islandRim, placement: .notch, continuing: true),
+              "the trimmed island shoulder still retains an already-open shelf")
+        for point in [tabShoulder, tabRow] {
+            check(!geometry.allowsHover(at: point, placement: .belowMenuBar)
+                  && geometry.allowsHover(at: point, placement: .belowMenuBar, continuing: true)
+                  && geometry.approachFrame.contains(point),
+                  "trimmed tab-area points keep the old continuation and drag targets")
+        }
+        check(!geometry.allowsHover(at: NSPoint(x: island.midX, y: island.midY), placement: .manual),
+              "manual placement remains inert")
+        print("HOVER display guide=\(nativeWidth) original=\(nativeWidth)×\(geometry.systemBandHeight + 7) opening=\(island.width)×\(island.height) below=110×18→94×12")
+    }
+
+    private static func checkNativeHapticDriver(_ geometry: NotchDropGeometry) async {
+        typealias Pattern = NSHapticFeedbackManager.FeedbackPattern
+        typealias Time = NSHapticFeedbackManager.PerformanceTime
+        typealias NativePerform = @convention(c) (AnyObject, Selector, Pattern.RawValue, Time.RawValue) -> Void
+
+        // Observe and forward the actual AppKit performer message in this QA process.
+        // The controller uses its production default instead of a counted fake.
+        let selector = #selector(NSHapticFeedbackPerformer.perform(_:performanceTime:))
+        let performer = NSHapticFeedbackManager.defaultPerformer
+        guard let performerClass = object_getClass(performer),
+              let method = class_getInstanceMethod(performerClass, selector) else {
+            fatalError("AppKit haptic performer is unavailable for observation.")
+        }
+        let implementation = method_getImplementation(method)
+        let original = unsafeBitCast(implementation, to: NativePerform.self)
+        var patterns: [Pattern] = []
+        var times: [Time] = []
+        var active: [Bool] = []
+        let capture: @convention(block) (AnyObject, Pattern.RawValue, Time.RawValue) -> Void = { target, pattern, time in
+            MainActor.assumeIsolated {
+                if let pattern = Pattern(rawValue: pattern), let time = Time(rawValue: time) {
+                    patterns.append(pattern)
+                    times.append(time)
+                    active.append(keyboardAppIsActive)
+                }
+            }
+            original(target, selector, pattern, time)
+        }
+        let proxy = imp_implementationWithBlock(capture)
+        method_setImplementation(method, proxy)
+
+        let defaults = UserDefaults.standard
+        let haptics = NotchShelfPreferences.openingHapticsKey
+        let previousActive = keyboardAppIsActive
+        defaults.removeObject(forKey: haptics)
+        defer {
+            method_setImplementation(method, implementation)
+            imp_removeBlock(proxy)
+            defaults.removeObject(forKey: haptics)
+            keyboardAppIsActive = previousActive
+            defersActivationForHaptics = false
+            fixtureMouse = .zero
+        }
         let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
                                              shelfState: { NotchShelfState() }, onShelfAction: { _ in })
         controller.refresh()
+        let hover = NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.maxY - 10)
+        let drag = NSPoint(x: geometry.dropFrame.midX, y: geometry.dropFrame.midY)
+        let file = URL(fileURLWithPath: "/tmp/dc-haptic-fixture.txt")
+
+        keyboardAppIsActive = false
+        fixtureMouse = hover
+        controller.recheckForCheck()
+        try? await Task.sleep(for: .milliseconds(95))
+        controller.recheckForCheck()
+        controller.recheckForCheck()
+        check(patterns == [.generic] && active == [false] && controller.isShelfVisible,
+              "inactive hover reaches the real AppKit performer exactly once")
+        controller.dismissForSettings()
+
+        defersActivationForHaptics = true
+        controller.showShelf()
+        check(patterns == [.generic], "manual opening waits for activation before requesting the haptic")
+        keyboardAppIsActive = true
+        controller.focusKeyboardShelfForCheck()
+        controller.focusKeyboardShelfForCheck()
+        controller.showShelf()
+        check(patterns == [.generic, .generic] && active == [false, true],
+              "keyboard opening reaches the AppKit performer once after activation")
+        controller.dismissForSettings()
+        defersActivationForHaptics = false
+        keyboardAppIsActive = false
+
+        controller.beginSyntheticTextDragForCheck(at: drag)
+        controller.resetDragForCheck()
+        check(patterns.count == 2, "text drag produces no haptic")
+        controller.beginSyntheticDrop(file, at: drag)
+        controller.sampleDropForCheck(at: drag)
+        controller.resetDragForCheck()
+        check(patterns == [.generic, .generic, .alignment] && active == [false, true, false],
+              "visible file guide reaches the AppKit alignment performer once")
+
+        ShelfHapticFeedback.opening.play()
+        check(patterns.last == .generic && patterns.count == 4, "settings preview uses the native opening pattern")
+        defaults.set(false, forKey: haptics)
+        ShelfHapticFeedback.opening.play()
+        controller.beginSyntheticDrop(file, at: drag)
+        controller.resetDragForCheck()
+        check(patterns.count == 4 && times == [.now, .now, .now, .now],
+              "disabled feedback is quiet and all enabled requests use immediate timing")
+        print("Native AppKit haptic requests: hover, post-activation manual, drag, preview. Actual trackpad sensation requires a physical check.")
+    }
+
+    private static func checkDefaultHoverEntry(_ geometry: NotchDropGeometry) async {
+        var pulses = 0
+        let haptics = NotchShelfPreferences.openingHapticsKey
+        UserDefaults.standard.set(true, forKey: haptics)
+        defer { UserDefaults.standard.removeObject(forKey: haptics) }
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in }, performHaptic: { _ in pulses += 1 })
+        controller.refresh()
         let island = geometry.hoverFrame
         let requests = activationRequests
-        defer { fixtureMouse = .zero; expandedSystemSurface = false }
+        defer { fixtureMouse = .zero; expandedSystemSurface = false; hudClearance = nil }
 
         func dwell(at point: NSPoint) async {
             fixtureMouse = point
@@ -202,14 +444,82 @@ enum NotchPickerChecks {
 
         await dwell(at: NSPoint(x: island.maxX + 12, y: island.maxY - 10))
         check(!controller.isShelfVisible, "ordinary menu bar hover does not open the shelf")
+        let lane = geometry.belowMenuBarHoverFrame
+        let tabCenter = NSPoint(x: lane.midX, y: lane.midY)
+        await dwell(at: tabCenter)
+        check(!controller.isShelfVisible && pulses == 0, "central tab below the island remains outside default hover entry")
+        let formerIslandEdge = NSPoint(x: island.maxX + 2, y: island.midY)
+        for point in [formerIslandEdge, NSPoint(x: lane.maxX + 3, y: lane.midY),
+                      NSPoint(x: lane.midX, y: lane.minY - 2)] {
+            await dwell(at: point)
+            check(!controller.isShelfVisible && pulses == 0, "dwelling in a trimmed tab-area point does not open the shelf")
+        }
         let center = NSPoint(x: island.midX, y: island.maxY - 10)
+        fixtureMouse = center
+        controller.recheckForCheck()
+        check(!controller.isShelfVisible, "central hover waits for the existing dwell")
         await dwell(at: center)
         check(controller.isShelfVisible && !controller.isKeyboardSession && activationRequests == requests,
               "central island entry opens the default shelf without application activation")
+        check(pulses == 1, "opening from hover sends exactly one haptic")
+        await dwell(at: formerIslandEdge)
+        try? await Task.sleep(for: .milliseconds(335))
+        controller.recheckForCheck()
+        check(controller.isShelfVisible && pulses == 1, "the old island shoulder holds an already-open shelf past the normal leave grace")
+        await dwell(at: center)
+        controller.refresh()
+        check(pulses == 1, "dwelling and refreshing an open shelf never repeat the haptic")
+        hudClearance = 46
+        controller.recheckForCheck()
+        let originalTop = geometry.shelfTop
+        check(controller.isShelfVisible && abs(controller.shelfWindowForCheck.frame.maxY - (originalTop - 46)) <= 1,
+              "a transient HUD moves the existing shelf below the obstruction without reopening")
+        check(pulses == 1 && activationRequests == requests, "moving the shelf does not activate or send a haptic")
+        check(!controller.showPopover(makePopover(), closeToCamera: true), "a near-camera tool cannot cover the visible HUD")
+        let shifted = controller.shelfWindowForCheck.frame
+        fixtureMouse = NSPoint(x: shifted.midX, y: shifted.maxY + 28)
+        await dwell(at: fixtureMouse)
+        check(controller.isShelfVisible, "crossing the island-to-shelf corridor keeps the shifted shelf open")
+        fixtureMouse = center
+        hudClearance = nil
+        try? await Task.sleep(for: .milliseconds(26))
+        controller.recheckForCheck()
+        let returningTop = controller.shelfWindowForCheck.frame.maxY
+        check(returningTop > shifted.maxY && returningTop < originalTop,
+              "the shelf starts returning toward the original anchor without jumping")
+        hudClearance = 60
+        controller.recheckForCheck()
+        check(controller.shelfWindowForCheck.frame.maxY == originalTop - 60,
+              "another HUD interrupts the return and restores clearance immediately")
+        hudClearance = nil
+        fixtureReduceMotion = true
+        controller.recheckForCheck()
+        check(controller.shelfWindowForCheck.frame.maxY == originalTop,
+              "Reduce Motion returns directly to the notch anchor")
+        fixtureReduceMotion = false
+        controller.estimateHUDForCheck(true)
+        check(controller.isShelfVisible && controller.shelfWindowForCheck.frame.maxY == originalTop - 72,
+              "a media indicator with no exported frame reserves bounded clearance")
+        hudClearance = 92
+        controller.recheckForCheck()
+        check(controller.shelfWindowForCheck.frame.maxY == originalTop - 92,
+              "measured clearance can replace the media-key estimate")
+        hudClearance = nil
         expandedSystemSurface = true
         await dwell(at: center)
         check(!controller.isShelfVisible && activationRequests == requests,
               "an expanded system surface wins while the pointer is in the island")
+        fixtureMouse = .zero
+        expandedSystemSurface = false
+        controller.estimateHUDForCheck(false)
+        UserDefaults.standard.set(false, forKey: haptics)
+        UserDefaults.standard.set(ShelfHoverPlacement.belowMenuBar.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
+        defer { UserDefaults.standard.removeObject(forKey: ShelfHoverPlacement.defaultsKey) }
+        controller.refresh()
+        hudClearance = 46
+        await dwell(at: NSPoint(x: island.midX, y: originalTop - 46 - 4))
+        check(controller.isShelfVisible && pulses == 1 && controller.shelfWindowForCheck.frame.maxY == originalTop - 46,
+              "the shifted below-menu trigger opens at the same 8-point clearance without a haptic")
     }
 
     private static func checkReadingPrompter(_ geometry: NotchDropGeometry) {
@@ -316,7 +626,7 @@ enum NotchPickerChecks {
               "explicit menu intent requests host activation and records the prior app")
         controller.settleForCheck()
         let window = controller.shelfWindowForCheck
-        check((window.firstResponder as? NSView)?.accessibilityLabel() == "파일 보관함", "manual shelf focuses the current tab")
+        check((window.firstResponder as? NSView)?.accessibilityLabel() == NotchShelfPage.tray.title, "manual shelf focuses the current tab")
         window.selectNextKeyView(nil)
         check((window.firstResponder as? NSView)?.accessibilityLabel() == "도구", "AppKit's next-key traversal reaches the next control")
 
@@ -349,7 +659,7 @@ enum NotchPickerChecks {
         controller.recheckForCheck()
         try? await Task.sleep(for: .milliseconds(62))
         controller.stepShelfMotionForCheck()
-        let trigger = geometry.belowMenuBarHoverFrame
+        let trigger = geometry.hoverFrame
         fixtureMouse = NSPoint(x: trigger.midX, y: trigger.midY)
         controller.recheckForCheck()
         check(controller.isShelfVisible && !controller.isKeyboardSession, "pointer reentry reverses the Escape close as a passive shelf")
@@ -388,10 +698,11 @@ enum NotchPickerChecks {
     private static func runPickerChecks(_ geometry: NotchDropGeometry) async {
         var sharing = true
         var files: [URL] = []
+        var pulses = 0
         let controller = NotchDropController(onDrop: { _, _ in fatalError("Option drop must store") },
                                              onStore: { files = $0; return nil },
                                              shelfState: { NotchShelfState() }, onShelfAction: { _ in },
-                                             shareInProgress: { sharing })
+                                             shareInProgress: { sharing }, performHaptic: { _ in pulses += 1 })
         controller.refresh()
         let body = geometry.shelfFrame(showsFeedback: false, size: NotchShelfView.bodySize(for: NotchShelfState(), page: .tray))
         let transparentPanel = geometry.shelfFrame(showsFeedback: false, size: NotchShelfView.panelSize)
@@ -443,7 +754,9 @@ enum NotchPickerChecks {
         picker.setFrame(clippedHalf, display: false)
         picker.orderBack(nil)
         let fakeFile = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-notch-option-file.txt")
+        let beforeCoveredGuide = pulses
         controller.beginSyntheticDrop(fakeFile, at: left)
+        check(pulses == beforeCoveredGuide, "a guide suppressed by the AirDrop picker remains silent")
         let destination = controller.destinationForCheck
         let window = controller.dropWindowForCheck
         let leftLocal = window.convertPoint(fromScreen: left)
@@ -476,7 +789,10 @@ enum NotchPickerChecks {
 
         let onlyCamera = NSRect(x: target.midX - 30, y: target.maxY - 22, width: 60, height: 24)
         picker.setFrame(onlyCamera, display: false)
+        let beforeUncoveredGuide = pulses
         controller.beginSyntheticDrop(fakeFile, at: left)
+        controller.sampleDropForCheck(at: left)
+        check(pulses == beforeUncoveredGuide + 1, "one haptic per visible drag guide, including repeat samples")
         destination.setGuideVisible(true, animated: false)
         check(visibleGuide.opacity == 1 && destination.hitTest(leftLocal) === destination &&
               destination.hitTest(cameraLocal) == nil && !controller.canCommitForCheck(at: camera),

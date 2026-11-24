@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string></array>
     <key>CFBundleDisplayName</key><string>Dynamic Continent</string>
     <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
@@ -22,7 +23,7 @@
     </dict></array>
     <key>NSServices</key>
     <array><dict>
-        <key>NSMenuItem</key><dict><key>default</key><string>Dynamic Continent에 파일 추가</string></dict>
+        <key>NSMenuItem</key><dict><key>default</key><string>Add Files to Dynamic Continent</string><key>ko</key><string>Dynamic Continent에 파일 추가</string><key>en</key><string>Add Files to Dynamic Continent</string></dict>
         <key>NSMessage</key><string>addFilesToSession</string>
         <key>NSPortName</key><string>Dynamic Continent</string>
         <key>NSRequiredContext</key><dict/>

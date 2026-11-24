@@ -1,0 +1,54 @@
+{
+  "sourceLanguage": "ko",
+  "strings": {
+    "NSCalendarsFullAccessUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show your calendar events in the shelf."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노치에 오늘 일정과 다음 일정을 표시합니다."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a camera preview while the shelf mirror is open."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노치의 거울을 열어 둔 동안 카메라 미리보기를 표시합니다."
+          }
+        }
+      }
+    },
+    "NSRemindersFullAccessUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show incomplete reminders in the shelf and complete reminders you select."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노치에 미완료 미리 알림을 표시하고, 사용자가 완료 버튼을 누른 항목을 완료합니다."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 
 @MainActor
 final class AntigravityUsageStore: ObservableObject {
@@ -34,6 +34,10 @@ final class AntigravityUsageStore: ObservableObject {
         self.findHelper = findHelper
         isEnabled = defaults.bool(forKey: Self.enabledKey)
         hasHelper = findHelper() != nil
+    }
+
+    static func hasConfiguredSource(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: enabledKey)
     }
 
     func updateHelperAvailability() {
@@ -75,7 +79,6 @@ final class AntigravityUsageStore: ObservableObject {
         }
         lastAttempt = .now
         isRefreshing = true
-        problem = nil
         refreshTask = Task { [weak self] in
             let response = try? await Self.read(using: script)
             guard !Task.isCancelled, let self else { return }
@@ -84,6 +87,8 @@ final class AntigravityUsageStore: ObservableObject {
             switch response?.status {
             case .available:
                 lastQuota = response?.quota
+                problem = nil
+                problem = nil
             case .signedOut:
                 lastQuota = nil
                 problem = .signedOut
@@ -109,128 +114,5 @@ final class AntigravityUsageStore: ObservableObject {
             else { throw UsageUserScript.ReadError.invalidResponse }
         }
         return response
-    }
-}
-
-struct AntigravityUsageSettingsRows: View {
-    @ObservedObject var store: AntigravityUsageStore
-    @State private var showInstallation = false
-
-    private let installationCommand = "./scripts/install-agy-usage-helper.sh"
-
-    var body: some View {
-        LabeledContent("CLI 사용량") {
-            if store.isEnabled {
-                HStack {
-                    Button("연결 해제") { store.disconnect() }
-                    if store.hasHelper {
-                        Button("새로 고침") { store.refresh() }
-                            .disabled(store.isRefreshing)
-                    } else {
-                        installationButton
-                    }
-                }
-            } else if store.hasHelper {
-                Button("연결 및 조회") { store.connect() }
-            } else {
-                installationButton
-            }
-        }
-        .alert("Antigravity 사용량 도우미 설치", isPresented: $showInstallation) {
-            Button("설치 명령 복사") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(installationCommand, forType: .string)
-            }
-            Button("닫기", role: .cancel) {}
-        } message: {
-            let action = store.isEnabled ? "새로 고침" : "연결 및 조회"
-            Text("Dynamic Continent 소스 저장소의 루트에서 다음 명령으로 도우미를 설치하거나 업데이트하세요.\n\n\(installationCommand)\n\nagy에 로그인한 뒤 이 창에서 ‘\(action)’을 누르세요.")
-        }
-        if store.hasHelper {
-            Button("도우미 업데이트 안내…") { showInstallation = true }
-                .buttonStyle(.link)
-        }
-        if store.isEnabled {
-            LabeledContent("조회 연결", value: "활성화됨")
-            AntigravityQuotaRows(store: store)
-        }
-    }
-
-    private var installationButton: some View {
-        Button("도우미 설치 안내…") { showInstallation = true }
-    }
-}
-
-struct AntigravityUsagePane: View {
-    @ObservedObject var store: AntigravityUsageStore
-    @State private var showOpenError = false
-
-    var body: some View {
-        Form {
-            Section("Antigravity 계정 한도") {
-                if store.isEnabled {
-                    AntigravityQuotaRows(store: store)
-                } else {
-                    Text("설정의 통합에서 Antigravity CLI 사용량을 연결할 수 있습니다.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Section {
-                if HostCompanionApplication.antigravity.applicationURL == nil {
-                    Link("공식 다운로드", destination: HostCompanionApplication.antigravity.fallbackURL)
-                } else {
-                    Button("Antigravity 앱 열기") {
-                        HostCompanionApplication.antigravity.open { showOpenError = true }
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 420, height: store.isEnabled ? 440 : 170)
-        .onAppear { store.refreshIfNeeded() }
-        .alert("Antigravity 앱을 열 수 없습니다.", isPresented: $showOpenError) {
-            Button("확인", role: .cancel) {}
-        }
-    }
-}
-
-private struct AntigravityQuotaRows: View {
-    @ObservedObject var store: AntigravityUsageStore
-
-    var body: some View {
-        if let quota = store.lastQuota {
-            ForEach(Array(quota.groups.enumerated()), id: \.offset) { _, group in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(group.name).font(.callout.weight(.medium))
-                    ForEach(Array(group.windows.enumerated()), id: \.offset) { _, window in
-                        LabeledContent(window.name) {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("\(window.remainingFraction.formatted(.percent.precision(.fractionLength(0...1)))) 남음")
-                                    .monospacedDigit()
-                                Text("\(window.resetsAt.formatted(date: .abbreviated, time: .shortened)) 초기화")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .help("Antigravity가 보고한 초기화 시각")
-                            }
-                        }
-                    }
-                }
-            }
-            TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                let previous = quota.isStale(at: timeline.date) || store.problem != nil
-                LabeledContent(previous ? "이전 조회 기록" : "마지막 조회",
-                               value: quota.observedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.callout)
-            }
-        }
-        if store.isRefreshing {
-            ProgressView("Antigravity 사용량 조회 중").controlSize(.small)
-        } else if let problem = store.problem {
-            Label(problem.message, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.secondary)
-        } else if store.lastQuota == nil {
-            Text("아직 조회한 사용량이 없습니다.")
-                .foregroundStyle(.secondary)
-        }
     }
 }

@@ -8,16 +8,20 @@ struct ShelfFileBrowser: View {
     let model: HostSessionModel
     let chooseFiles: () -> Void
     let share: () -> Void
+    let convertImage: (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void
     @State private var previewFile: SessionFile?
     @State private var snapshot: ShelfFileSnapshot?
+    @State private var canConvertImage = false
     @State private var previewTask: Task<Void, Never>?
     @State private var message: String?
     @State private var copyingForFinder = false
 
-    init(model: HostSessionModel, chooseFiles: @escaping () -> Void, share: @escaping () -> Void) {
+    init(model: HostSessionModel, chooseFiles: @escaping () -> Void, share: @escaping () -> Void,
+         convertImage: @escaping (SessionFile, ShelfFileSnapshot, ShelfImageFormat) -> Void) {
         self.model = model
         self.chooseFiles = chooseFiles
         self.share = share
+        self.convertImage = convertImage
     }
 
     var body: some View {
@@ -43,15 +47,15 @@ struct ShelfFileBrowser: View {
         let filesByName = Dictionary(grouping: files, by: \.name)
         return Group {
             HStack {
-                Label("파일 보관함", systemImage: "tray").font(.headline)
+                Label(DCText("파일 보관함"), systemImage: "tray").font(.headline)
                 Spacer()
-                Text("파일 \(files.count)개")
+                Text(DCText("파일 %d개", files.count))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
             if files.isEmpty {
-                Text("보관함이 비어 있습니다")
+                Text(DCText("보관함이 비어 있습니다"))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 48)
             } else {
@@ -75,7 +79,7 @@ struct ShelfFileBrowser: View {
 
             Divider()
             HStack {
-                Button(action: chooseFiles) { Label("파일 담기…", systemImage: "plus") }
+                Button(action: chooseFiles) { Label(DCText("파일 담기…"), systemImage: "plus") }
                     .disabled(model.session == nil)
                 Spacer()
                 Button(action: share) { Label("AirDrop…", systemImage: "square.and.arrow.up") }
@@ -114,24 +118,24 @@ struct ShelfFileBrowser: View {
                 }
                 .accessibilityHidden(true)
             }
-            .help("\(file.name)\n\(file.selectedFolder)\nFinder로 드래그해 복사")
+            .help([file.name, file.selectedFolder, DCText("Finder로 드래그해 복사")].joined(separator: "\n"))
             .layoutPriority(1)
 
-            rowButton("eye", "미리보기", file: file) {
+            rowButton("eye", DCText("미리보기"), file: file) {
                 message = nil
                 previewFile = file
                 previewTask = Task { await loadPreview(file) }
             }
-            rowButton("folder", "Finder에서 보기", file: file) {
+            rowButton("folder", DCText("Finder에서 보기"), file: file) {
                 message = nil
                 do { try model.revealOriginal(file.id) }
                 catch { message = shelfFileMessage(error) }
             }
-            rowButton("document.on.document", "파일 사본 복사", file: file) {
+            rowButton("document.on.document", DCText("파일 사본 복사"), file: file) {
                 copyForFinder(file.id)
             }
             .disabled(copyingForFinder)
-            rowButton("minus.circle", "보관함에서 제거", file: file) {
+            rowButton("minus.circle", DCText("보관함에서 제거"), file: file) {
                 message = nil
                 model.remove([file.id])
             }
@@ -155,20 +159,29 @@ struct ShelfFileBrowser: View {
     private func preview(_ file: SessionFile) -> some View {
         Group {
             HStack {
-                Button(action: closePreview) { Label("파일 목록", systemImage: "chevron.left") }
+                Button(action: closePreview) { Label(DCText("파일 목록"), systemImage: "chevron.left") }
                     .keyboardShortcut(.cancelAction)
                 Text(snapshot?.url.lastPathComponent ?? file.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .font(.headline)
                 Spacer(minLength: 0)
+                if let snapshot, canConvertImage {
+                    Menu {
+                        Button("PNG…") { convertImage(file, snapshot, .png) }
+                        Button(DCText("JPEG (흰색 배경)…")) { convertImage(file, snapshot, .jpeg) }
+                    } label: {
+                        Label(DCText("이미지 변환"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .controlSize(.small)
+                }
             }
             Group {
                 if let snapshot {
                     ShelfQuickLook(snapshot: snapshot)
                         .id(ObjectIdentifier(snapshot))
                 } else {
-                    ProgressView("미리보기 준비 중…")
+                    ProgressView(DCText("미리보기 준비 중…"))
                         .controlSize(.small)
                 }
             }
@@ -182,9 +195,10 @@ struct ShelfFileBrowser: View {
         do {
             let (vault, source) = try model.shelfFileSource(file.id)
             let task = Task.detached(priority: .userInitiated) {
-                try vault.shelfSnapshot(of: source)
+                let snapshot = try vault.shelfSnapshot(of: source)
+                return (snapshot, ShelfImageConversion.canConvert(snapshot))
             }
-            let result = try await withTaskCancellationHandler {
+            let (result, convertible) = try await withTaskCancellationHandler {
                 try await task.value
             } onCancel: {
                 task.cancel()
@@ -192,6 +206,7 @@ struct ShelfFileBrowser: View {
             try Task.checkCancellation()
             guard previewFile?.id == file.id else { return }
             snapshot = result
+            canConvertImage = convertible
         } catch {
             guard !Task.isCancelled, previewFile?.id == file.id else { return }
             message = shelfFileMessage(error)
@@ -204,6 +219,7 @@ struct ShelfFileBrowser: View {
         previewTask = nil
         previewFile = nil
         snapshot = nil
+        canConvertImage = false
     }
 
     private func copyForFinder(_ id: UUID) {
@@ -220,12 +236,12 @@ struct ShelfFileBrowser: View {
                         try vault.shelfClipboardCopy(of: file)
                     }.value
                     guard board.changeCount == changeCount else {
-                        message = "클립보드가 바뀌었습니다. 다시 복사하세요."
+                        message = DCText("클립보드가 바뀌었습니다. 다시 복사하세요.")
                         return
                     }
                     message = ShelfFileClipboard.write(snapshot, to: board)
-                        ? "Finder에서 ⌘V로 사본을 붙여넣으세요."
-                        : "파일 사본을 복사할 수 없습니다."
+                        ? DCText("Finder에서 ⌘V로 사본을 붙여넣으세요.")
+                        : DCText("파일 사본을 복사할 수 없습니다.")
                 } catch {
                     message = shelfFileMessage(error)
                 }
@@ -405,10 +421,10 @@ private final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate {
     }
 }
 
-private func shelfFileMessage(_ error: Error) -> String {
+func shelfFileMessage(_ error: Error) -> String {
     switch error as? FileVaultError {
-    case .stagingFull: "파일 사본을 준비할 임시 공간이 부족합니다."
-    case .stagingUnavailable: "파일 사본을 준비할 수 없습니다."
-    default: (error as? FileVaultError)?.errorDescription ?? "파일을 열 수 없습니다."
+    case .stagingFull: DCText("파일 사본을 준비할 임시 공간이 부족합니다.")
+    case .stagingUnavailable: DCText("파일 사본을 준비할 수 없습니다.")
+    default: DCShelfError(error)
     }
 }

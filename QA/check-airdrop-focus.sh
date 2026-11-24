@@ -45,7 +45,7 @@ for old, new, count in [
 for marker, source in [
     ("        // @PREPARE_FOCUS@", unique_line(prepare, "clearAirDropFocus()")),
     ("        // @PRESENT_FOCUS@", unique_line(present, "activateForAirDrop(batch.attemptID)")),
-    ("        // @FINISH_FOCUS@", region(finish, "        if accepted {", "        if accepted, isDrop {")),
+    ("        // @FINISH_FOCUS@", region(finish, "        if accepted {", "        if accepted, isDrop,")),
     ("    // @FOCUS_METHODS@", methods),
 ]:
     fixture = replace_exactly(fixture, marker, source)

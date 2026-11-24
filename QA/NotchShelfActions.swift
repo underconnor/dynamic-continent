@@ -9,7 +9,8 @@ private enum ShelfActions {
     private static let note = "합성 QA 메모 2026-11-24"
     private static let boardName = NSPasteboard.Name(qaID + ".FixturePasteboard")
     private static let buttons: Set<String> = [
-        "Codex 사용량", "파일 보관함", "설정", "Codex 사용량 새로 고침",
+        "AI 사용량", "AI 사용량 상세 보기", "파일", "도구", "설정", "Codex 사용량 새로 고침",
+        "파일 선택", "모든 도구", "화면 색상 추출 열기", "단위 변환 열기",
         "보관함 열기", "복사한 파일 담기", "빠른 메모 열기", "메모 닫기", "시계 열기", "복사", "Codex 연결"
     ]
 
@@ -38,7 +39,7 @@ private enum ShelfActions {
     }
 
     private static func isMeasurement(_ label: String) -> Bool {
-        label.range(of: #"^(?:5시간|주간) 남은 한도 (?:59|27)%$|^보관 중인 파일 [0-9]+개$"#,
+        label.range(of: #"^.+남은 한도 (?:59|27|79|33)%$|^보관 중인 파일 [0-9]+개$"#,
                     options: .regularExpression) != nil
             || ["59%", "27%", "사용량을 확인하려면 Codex를 연결하세요.", "Codex 사용량을 불러올 수 없습니다.",
                 "Dynamic Continent 설정", "빠른 메모", "보관함", "02-payload.png", "01-anchor.txt",
@@ -64,7 +65,7 @@ private enum ShelfActions {
                 print(label)
             }
             for node in nodes where value(node, kAXRoleAttribute) as? String == "AXProgressIndicator" {
-                if let period = labels(node).first(where: { ["5시간 남은 한도", "주간 남은 한도"].contains($0) }),
+                if let period = labels(node).first(where: { $0.hasSuffix("남은 한도") }),
                    let amount = value(node, kAXValueAttribute) as? NSNumber,
                    [59, 27, 79, 33].contains(amount.intValue) {
                     print("\(period) \(amount.intValue)%")

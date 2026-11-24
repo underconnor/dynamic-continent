@@ -13,5 +13,5 @@ plutil -extract NSCameraUsageDescription raw -expect string Config/Host-Info.pli
 [[ $(plutil -extract com\\.apple\\.security\\.device\\.camera raw -expect bool Config/Host.entitlements) == true ]]
 
 xcrun swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
-    Sources/Host/ShelfMirror.swift QA/MirrorChecks.swift -o "$work_dir/mirror-checks"
+    Sources/Host/DCLocalization.swift Sources/Host/ShelfMirror.swift QA/MirrorChecks.swift -o "$work_dir/mirror-checks"
 "$work_dir/mirror-checks" "$@"

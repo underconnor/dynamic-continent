@@ -12,7 +12,8 @@ codesign --force --sign - --identifier "$identifier" "$stage/agy-usage"
 chmod 700 "$stage/agy-usage"
 target="$script_dir/agy-usage"
 if [[ -e "$target" || -L "$target" ]]; then
-    if [[ -L "$target" ]] || ! codesign -dv "$target" 2>&1 | grep -Fxq "Identifier=$identifier"; then
+    if [[ -L "$target" || ! -f "$target" ]] || ! signature=$(codesign -dv "$target" 2>&1) \
+        || ! grep -Fxq "Identifier=$identifier" <<<"$signature"; then
         echo "An existing user script occupies $target" >&2
         exit 1
     fi

@@ -16,6 +16,11 @@ struct CodexUsageSnapshot: Equatable, Sendable {
     let warning: String?
 
     var isStale: Bool { fiveHour?.isStale == true || weekly?.isStale == true }
+
+    func isStale(at now: Date) -> Bool {
+        isStale || now.timeIntervalSince(observedAt) >= 1_800
+            || [fiveHour, weekly].compactMap { $0?.resetsAt }.contains { $0 <= now }
+    }
 }
 
 struct CodexUsageMeasurement: Equatable, Sendable {

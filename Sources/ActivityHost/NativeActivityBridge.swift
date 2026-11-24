@@ -47,7 +47,8 @@ enum NativeActivityBridge {
                 state: .init(
                     revision: revision,
                     fileCount: fileCount,
-                    phase: .init(phaseName: phase)
+                    phase: .init(phaseName: phase),
+                    languageCode: DCLanguage.current.languageCode
                 )
             )
         }

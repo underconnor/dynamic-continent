@@ -7,8 +7,8 @@ enum AgendaKind: CaseIterable, Hashable {
 
     var title: String {
         switch self {
-        case .calendar: "캘린더"
-        case .reminders: "미리 알림"
+        case .calendar: DCText("캘린더")
+        case .reminders: DCText("미리 알림")
         }
     }
 
@@ -41,12 +41,13 @@ struct ShelfAgendaEvent: Equatable, Identifiable, Sendable {
     }
 
     let identifier: String
-    let title: String
+    let title: String?
     let start: Date
     let end: Date
     let isAllDay: Bool
 
     var id: Occurrence { Occurrence(identifier: identifier, start: start) }
+    var displayTitle: String { title ?? DCText("제목 없는 일정") }
 }
 
 struct ShelfTodayAgenda: Equatable {
@@ -85,6 +86,8 @@ struct ShelfTodayAgenda: Equatable {
 }
 
 struct ShelfAgendaReminder: Equatable, Identifiable, Sendable {
+    fileprivate static let untitled = "제목 없는 미리 알림"
+
     struct Due: Equatable, Sendable {
         let date: Date
         let includesTime: Bool
@@ -104,12 +107,13 @@ struct ShelfAgendaReminder: Equatable, Identifiable, Sendable {
     }
 
     let id: String
-    let title: String
+    let title: String?
     let list: String?
     let due: Due?
     let canComplete: Bool
 
-    var completionLabel: String { "\(title) 완료로 표시" }
+    var displayTitle: String { title ?? DCText(Self.untitled) }
+    var completionLabel: String { DCText("%@ 완료로 표시", displayTitle) }
 }
 
 enum ShelfAgendaPermission {
@@ -156,7 +160,7 @@ private final class EventKitAgendaSource: ShelfAgendaSource {
         return store.events(matching: predicate).compactMap { event in
             guard event.status != .canceled, let start = event.startDate, let end = event.endDate else { return nil }
             return ShelfAgendaEvent(identifier: event.eventIdentifier ?? event.calendarItemIdentifier,
-                                    title: event.title ?? "제목 없는 일정", start: start, end: end,
+                                    title: event.title, start: start, end: end,
                                     isAllDay: event.isAllDay)
         }
     }
@@ -171,7 +175,7 @@ private final class EventKitAgendaSource: ShelfAgendaSource {
                     return
                 }
                 let items = reminders.filter { !$0.isCompleted }.map { reminder in
-                    ShelfAgendaReminder(id: reminder.calendarItemIdentifier, title: reminder.title ?? "제목 없는 미리 알림",
+                    ShelfAgendaReminder(id: reminder.calendarItemIdentifier, title: reminder.title,
                                         list: reminder.calendar?.title,
                                         due: .init(components: reminder.dueDateComponents, calendar: calendar),
                                         canComplete: reminder.calendar?.allowsContentModifications == true)
@@ -332,7 +336,8 @@ final class ShelfAgendaStore: ObservableObject {
                     if $0.due?.date != $1.due?.date {
                         return ($0.due?.date ?? .distantFuture) < ($1.due?.date ?? .distantFuture)
                     }
-                    let titleOrder = $0.title.localizedStandardCompare($1.title)
+                    let titleOrder = ($0.title ?? ShelfAgendaReminder.untitled)
+                        .localizedStandardCompare($1.title ?? ShelfAgendaReminder.untitled)
                     return titleOrder == .orderedSame ? $0.id < $1.id : titleOrder == .orderedAscending
                 })
             }
@@ -414,23 +419,24 @@ struct ShelfAgendaView: View {
                     Button { refreshCount += 1 } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .accessibilityLabel("새로 고침")
-                    .help("새로 고침")
+                    .accessibilityLabel(DCText("새로 고침"))
+                    .help(DCText("새로 고침"))
                 }
             }
             content
             if let failure = store.completionFailure, kind == .reminders,
                case .loaded(let items) = store.reminders, let item = items.first(where: { $0.id == failure }) {
-                Label("\(item.title) 완료를 저장하지 못했습니다. 다시 시도해 주세요.", systemImage: "exclamationmark.circle")
+                Label(DCText("%@ 완료를 저장하지 못했습니다. 다시 시도해 주세요.", item.displayTitle),
+                      systemImage: "exclamationmark.circle")
                     .font(.caption)
             }
             Divider()
             if openFailed {
-                Text("\(kind.title) 앱을 열 수 없습니다.")
+                Text(DCText("%@ 앱을 열 수 없습니다.", kind.title))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Button("\(kind.title) 앱 열기") { openApp() }
+            Button(DCText("%@ 앱 열기", kind.title)) { openApp() }
         }
         .padding(16)
         .frame(width: 330, alignment: .leading)
@@ -457,11 +463,11 @@ struct ShelfAgendaView: View {
     private var content: some View {
         switch store.access(for: kind) {
         case .off, .needsPermission:
-            message("Dynamic Continent 설정의 통합에서 \(kind.title) 접근을 허용하면 여기에 표시됩니다.")
+            message(DCText("Dynamic Continent 설정 › 연결에서 %@ 접근을 허용하면 여기에 표시됩니다.", kind.title))
         case .denied:
-            message("시스템 설정의 개인정보 보호 및 보안에서 \(kind.title) 접근을 허용해 주세요.")
+            message(DCText("시스템 설정의 개인정보 보호 및 보안에서 %@ 접근을 허용해 주세요.", kind.title))
         case .restricted:
-            message("이 Mac에서는 \(kind.title) 접근이 제한되어 있습니다.")
+            message(DCText("이 Mac에서는 %@ 접근이 제한되어 있습니다.", kind.title))
         case .connected:
             switch kind {
             case .calendar: calendarContent
@@ -474,23 +480,23 @@ struct ShelfAgendaView: View {
     private var calendarContent: some View {
         switch store.calendarAgenda {
         case .idle: loading
-        case .failed: message("캘린더를 불러오지 못했습니다. 새로 고침해 주세요.")
+        case .failed: message(DCText("캘린더를 불러오지 못했습니다. 새로 고침해 주세요."))
         case .loaded(let agenda):
-            heading("오늘")
+            heading(DCText("오늘"))
             if agenda.today.isEmpty {
-                message("오늘 일정이 없습니다.")
+                message(DCText("오늘 일정이 없습니다."))
             } else if agenda.today.count <= 3 {
                 todayRows(agenda)
             } else {
                 ScrollView { todayRows(agenda) }
                     .frame(idealHeight: 140, maxHeight: 140)
-                    .accessibilityLabel("오늘 일정")
+                    .accessibilityLabel(DCText("오늘 일정"))
             }
-            heading("다음 일정")
+            heading(DCText("다음 일정"))
             if let next = agenda.next {
                 eventRow(next, showDate: true)
             } else {
-                message("앞으로 \(ShelfTodayAgenda.upcomingDays)일 동안 예정된 일정이 없습니다.")
+                message(DCText("앞으로 %lld일 동안 예정된 일정이 없습니다.", Int64(ShelfTodayAgenda.upcomingDays)))
             }
         }
     }
@@ -508,16 +514,16 @@ struct ShelfAgendaView: View {
     private var remindersContent: some View {
         switch store.reminders {
         case .idle: loading
-        case .failed: message("미리 알림을 불러오지 못했습니다. 새로 고침해 주세요.")
+        case .failed: message(DCText("미리 알림을 불러오지 못했습니다. 새로 고침해 주세요."))
         case .loaded(let items):
             if items.isEmpty {
-                message("완료할 미리 알림이 없습니다.")
+                message(DCText("완료할 미리 알림이 없습니다."))
             } else if items.count <= 3 {
                 reminderRows(items)
             } else {
                 ScrollView { reminderRows(items) }
                     .frame(idealHeight: 200, maxHeight: 200)
-                    .accessibilityLabel("미완료 미리 알림")
+                    .accessibilityLabel(DCText("미완료 미리 알림"))
             }
         }
     }
@@ -530,7 +536,7 @@ struct ShelfAgendaView: View {
     }
 
     private var loading: some View {
-        ProgressView("\(kind.title) 불러오는 중")
+        ProgressView(DCText("%@ 불러오는 중", kind.title))
             .controlSize(.small)
     }
 
@@ -549,7 +555,7 @@ struct ShelfAgendaView: View {
 
     private func eventRow(_ event: ShelfAgendaEvent, showDate: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(event.title).lineLimit(2)
+            Text(event.displayTitle).lineLimit(2)
             Text(eventTime(event, showDate: showDate))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -558,12 +564,13 @@ struct ShelfAgendaView: View {
     }
 
     private func eventTime(_ event: ShelfAgendaEvent, showDate: Bool) -> String {
-        let day = showDate ? event.start.formatted(date: .abbreviated, time: .omitted) + " · " : ""
-        if event.isAllDay { return day + "종일" }
-        let time = event.start.formatted(date: .omitted, time: .shortened)
+        let locale = DCLanguage.current.locale
+        let day = showDate ? event.start.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale)) + " · " : ""
+        if event.isAllDay { return day + DCText("종일") }
+        let time = event.start.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
         guard event.start < event.end else { return day + time }
         let sameDay = Calendar.autoupdatingCurrent.isDate(event.start, inSameDayAs: event.end)
-        let end = event.end.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
+        let end = event.end.formatted(Date.FormatStyle(date: sameDay ? .omitted : .abbreviated, time: .shortened, locale: locale))
         return day + time + " – " + end
     }
 
@@ -578,19 +585,21 @@ struct ShelfAgendaView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .help("완료로 표시")
+                .help(DCText("완료로 표시"))
                 .accessibilityLabel(reminder.completionLabel)
             } else {
                 Image(systemName: "lock")
                     .foregroundStyle(.secondary)
                     .frame(width: 24, height: 22)
-                    .accessibilityLabel("읽기 전용")
+                    .accessibilityLabel(DCText("읽기 전용"))
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(reminder.title).lineLimit(2)
+                Text(reminder.displayTitle).lineLimit(2)
                 if let list = reminder.list { Text(list).font(.caption).foregroundStyle(.secondary) }
                 if let due = reminder.due {
-                    Text("기한 \(due.date.formatted(date: .abbreviated, time: due.includesTime ? .shortened : .omitted))")
+                    let dueDate = due.date.formatted(Date.FormatStyle(date: .abbreviated, time: due.includesTime ? .shortened : .omitted,
+                                                                     locale: DCLanguage.current.locale))
+                    Text(DCText("기한 %@", dueDate))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -620,20 +629,20 @@ struct ShelfAgendaSettingsView: View {
     @ObservedObject var store: ShelfAgendaStore
 
     var body: some View {
-        Section("노치 도구 접근") {
+        Section(DCText("일정 및 미리 알림")) {
             ForEach(AgendaKind.allCases, id: \.self) { kind in
                 LabeledContent {
                     HStack {
                         if store.requesting == kind {
-                            ProgressView("권한 확인 중").controlSize(.small)
+                            ProgressView(DCText("권한 확인 중")).controlSize(.small)
                         } else if [.off, .needsPermission].contains(store.access(for: kind)) {
-                            Button("접근 허용…") { Task { await store.enableFromSettings(kind) } }
-                                .accessibilityLabel("\(kind.title) 접근 허용")
+                            Button(DCText("접근 허용…")) { Task { await store.enableFromSettings(kind) } }
+                                .accessibilityLabel(DCText("%@ 접근 허용", kind.title))
                                 .disabled(store.requesting != nil)
                         }
                         if store.isEnabled(kind) && store.requesting != kind {
-                            Button("끄기") { store.disableFromSettings(kind) }
-                                .accessibilityLabel("노치에서 \(kind.title) 끄기")
+                            Button(DCText("끄기")) { store.disableFromSettings(kind) }
+                                .accessibilityLabel(DCText("노치에서 %@ 끄기", kind.title))
                         }
                     }
                 } label: {
@@ -652,16 +661,16 @@ struct ShelfAgendaSettingsView: View {
     }
 
     private func description(for kind: AgendaKind) -> String {
-        if store.requestFailure == kind { return "권한을 확인하지 못했습니다. 다시 시도해 주세요." }
+        if store.requestFailure == kind { return DCText("권한을 확인하지 못했습니다. 다시 시도해 주세요.") }
         switch store.access(for: kind) {
         case .off, .needsPermission:
             switch kind {
-            case .calendar: return "오늘 일정과 다음 일정을 표시합니다."
-            case .reminders: return "미완료 항목을 표시하며 직접 완료할 수 있습니다."
+            case .calendar: return DCText("오늘 일정과 다음 일정을 표시합니다.")
+            case .reminders: return DCText("미완료 항목을 표시하며 직접 완료할 수 있습니다.")
             }
-        case .connected: return "노치에서 사용 중"
-        case .denied: return "시스템 설정 › 개인정보 보호 및 보안에서 허용해 주세요."
-        case .restricted: return "이 Mac에서 접근이 제한되어 있습니다."
+        case .connected: return DCText("노치에서 사용 중")
+        case .denied: return DCText("시스템 설정 › 개인정보 보호 및 보안에서 허용해 주세요.")
+        case .restricted: return DCText("이 Mac에서 접근이 제한되어 있습니다.")
         }
     }
 }

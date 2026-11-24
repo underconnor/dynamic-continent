@@ -16,7 +16,7 @@ cat > "$app/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 binary="$app/MacOS/WritingToolChecks"
-xcrun swiftc -swift-version 6 "$repo/Sources/Host/ShelfWritingTools.swift" "$repo/QA/WritingToolChecks.swift" -o "$binary"
+xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$repo/Sources/Host/ShelfWritingTools.swift" "$repo/Sources/Host/ShelfQuickNote.swift" "$repo/QA/WritingToolChecks.swift" -o "$binary"
 suite="$(uuidgen)"
 "$binary" write "$suite"
 "$binary" verify "$suite"

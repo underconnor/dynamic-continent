@@ -9,11 +9,11 @@ enum NativeSessionActionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidRequest: "공유 세션 요청을 읽을 수 없습니다."
-        case .hostUnavailable: "공유 세션을 아직 열 수 없습니다. 잠시 후 다시 시도해 주세요."
-        case .staleRequest: "공유 세션이 변경되었습니다. 현재 목록을 확인해 주세요."
-        case .shareUnavailable: "지금은 이 세션에서 AirDrop을 시작할 수 없습니다."
-        case .operationFailed: "공유 세션을 저장할 수 없습니다."
+        case .invalidRequest: NSLocalizedString("공유 세션 요청을 읽을 수 없습니다.", comment: "")
+        case .hostUnavailable: NSLocalizedString("공유 세션을 아직 열 수 없습니다. 잠시 후 다시 시도해 주세요.", comment: "")
+        case .staleRequest: NSLocalizedString("공유 세션이 변경되었습니다. 현재 목록을 확인해 주세요.", comment: "")
+        case .shareUnavailable: NSLocalizedString("지금은 이 세션에서 AirDrop을 시작할 수 없습니다.", comment: "")
+        case .operationFailed: NSLocalizedString("공유 세션을 저장할 수 없습니다.", comment: "")
         }
     }
 }
