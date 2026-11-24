@@ -36,6 +36,8 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 
 달력의 ‘오늘’과 월 이동 버튼은 Apple 캘린더의 탐색 방식을 따랐다. 한국어 다크와 영어 라이트 화면에서 두 자리 날짜, 주말, 오늘과 선택일, 다음 일정 표시를 확인했다. 미리 알림은 저장이 성공한 행만 완료로 표시하며, 다른 앱에서 완료를 취소하면 다음 조회에서 해당 행이 다시 활성화된다. 이 검사는 합성 일정과 미리 알림으로 진행했다. [Apple 캘린더 사용 설명서](https://support.apple.com/en-asia/guide/calendar/icl1010/mac)
 
+빌드 6의 격리 앱에서 네 개짜리 도구 판의 둘째 타일을 마지막 칸으로 드래그했다. 앱을 다시 연 뒤 바뀐 순서를 확인했고, 마지막 타일을 첫 칸으로 옮긴 순서도 재실행 후 유지됐다. 다섯 줄 체크리스트는 스크롤을 건드리기 전 캡처에서도 마지막 행까지 보였다. [드래그와 저장 검사](../build/v032-live/candidate-69a6562987a8/hid-order-four-tiles/drag-result.txt) · [첫 표시 캡처](../build/v032-live/candidate-69a6562987a8/checklist/first-open.png)
+
 ## 0.3.1 동작 검증
 
 macOS 27.2.1에 0.3.1(4)을 설치해 실행 파일의 서명과 해시를 대조했다. 중앙을 두 번 클릭한 뒤에도 고정 값은 0이었다. 핀 버튼을 눌렀을 때만 1이 되었고 포인터를 옮겨도 유지됐다. 캘린더에서 뒤로 가면 고정한 홈으로 돌아왔다. 음량을 바꾸면 선반이 닫혔고 포인터를 그대로 둔 동안에는 다시 열리지 않았다. [클릭·핀·뒤로 실기](../build/v031-live/installed/click-and-calendar.txt) · [음량 및 재진입](../build/v031-live/installed/volume-interaction.txt)
