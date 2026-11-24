@@ -80,19 +80,26 @@ struct ShelfCalendarMonth {
     let weeks: [[Date?]]
 
     init?(containing date: Date, calendar: Calendar) {
-        guard let interval = calendar.dateInterval(of: .month, for: date) else { return nil }
+        guard let interval = calendar.dateInterval(of: .month, for: date),
+              let firstWeek = calendar.dateInterval(of: .weekOfYear, for: interval.start) else { return nil }
         self.interval = interval
+        let cellCount = 6 * 7
         var cells: [Date?] = []
-        var day = interval.start
-        while day < interval.end {
+        var day = firstWeek.start
+        while cells.count < cellCount {
             let column = (calendar.component(.weekday, from: day) - calendar.firstWeekday + 7) % 7
-            while cells.count % 7 != column { cells.append(nil) }
+            // A time zone can skip a civil day entirely.
+            while cells.count < cellCount, cells.count % 7 != column { cells.append(nil) }
+            guard cells.count < cellCount else { break }
             cells.append(day)
             guard let end = calendar.dateInterval(of: .day, for: day)?.end, end > day else { return nil }
             day = end
         }
-        while !cells.count.isMultiple(of: 7) { cells.append(nil) }
-        weeks = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+        weeks = stride(from: 0, to: cellCount, by: 7).map { Array(cells[$0..<$0 + 7]) }
+    }
+
+    func contains(_ day: Date) -> Bool {
+        interval.start <= day && day < interval.end
     }
 }
 
@@ -489,6 +496,7 @@ struct ShelfAgendaView: View {
     @State private var openFailed = false
     @State private var selectedDate: ShelfCalendarDay?
     @State private var visibleMonth: ShelfCalendarDay?
+    @State private var pendingDayFocus: ShelfCalendarDay?
     @State private var completedReminders: [ShelfAgendaReminder.ID: ShelfAgendaReminder] = [:]
     @FocusState private var focusedDay: ShelfCalendarDay?
     @FocusState private var focusedReminderControl: ReminderControl?
@@ -584,7 +592,7 @@ struct ShelfAgendaView: View {
                             .frame(width: 223)
                         Divider()
                         selectedDayView(day, today: today, calendar: calendar)
-                            .padding(.top, 5)
+                            .padding(.top, 3)
                     }
                 } else {
                     monthView(month, today: today, selected: day, calendar: calendar)
@@ -617,10 +625,8 @@ struct ShelfAgendaView: View {
                     .lineLimit(2)
             }
             Divider()
-            if openFailed {
-                Text(DCText("%@ 앱을 열 수 없습니다.", kind.title))
-                    .font(.caption)
-                    .foregroundStyle(secondaryText)
+            if openFailed && (!embedded || kind == .reminders) {
+                openFailureMessage
             }
             if embedded {
                 embeddedActions
@@ -629,6 +635,8 @@ struct ShelfAgendaView: View {
             }
         }
         .padding(embedded ? 0 : 16)
+        .padding(.horizontal, embedded ? 6 : 0)
+        .padding(.top, embedded ? 4 : 0)
         .frame(width: embedded ? nil : 330, alignment: .leading)
         .frame(maxWidth: embedded ? .infinity : nil, maxHeight: embedded ? .infinity : nil, alignment: .topLeading)
         .task(id: Refresh(kind: kind, access: store.access(for: kind), count: refreshCount, selectedDay: selectedDay)) {
@@ -691,9 +699,16 @@ struct ShelfAgendaView: View {
                     .accessibilityLabel(formattedDate(day.start, calendar: calendar, date: .complete))
                     .accessibilityAddTraits(.isHeader)
             }
+            if embedded && openFailed { openFailureMessage }
             calendarContent(day: day, today: today, calendar: calendar)
         }
         .frame(maxWidth: .infinity, maxHeight: embedded ? .infinity : nil, alignment: .topLeading)
+    }
+
+    private var openFailureMessage: some View {
+        Text(DCText("%@ 앱을 열 수 없습니다.", kind.title))
+            .font(.caption)
+            .foregroundStyle(secondaryText)
     }
 
     @ViewBuilder
@@ -722,14 +737,20 @@ struct ShelfAgendaView: View {
             if store.access(for: kind) == .connected {
                 refreshButton
             } else if [.off, .needsPermission].contains(store.access(for: kind)), let openConnections {
-                agendaButton(action: openConnections) { Text(DCText("연결 설정 열기")) }
-                    .foregroundStyle(colorScheme == .light ? Color.primary : .accentColor)
+                agendaButton(action: openConnections) {
+                    Text(DCText("연결 설정 열기"))
+                        .foregroundStyle(colorScheme == .light ? Color.primary : .accentColor)
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                }
             }
             Spacer(minLength: 0)
             agendaButton(action: openApp) {
                 Label(DCText("%@ 앱 열기", kind.title), systemImage: "arrow.up.right")
                     .foregroundStyle(secondaryText)
                     .lineLimit(1)
+                    .frame(minHeight: 24)
+                    .contentShape(Rectangle())
             }
         }
         .font(.callout)
@@ -761,9 +782,8 @@ struct ShelfAgendaView: View {
         let monthLabel = month.interval.start.formatted(
             Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).year().month(.wide)
         )
-        let selectionIsInMonth = selected.start >= month.interval.start && selected.start < month.interval.end
-        let keyboardDay = selectionIsInMonth ? selected.start : month.interval.start
-        return VStack(spacing: embedded ? 5 : 7) {
+        let keyboardDay = month.contains(selected.start) ? selected.start : month.interval.start
+        return VStack(spacing: 7) {
             HStack(spacing: 3) {
                 Text(monthLabel)
                     .font(.title3.weight(.semibold))
@@ -792,7 +812,7 @@ struct ShelfAgendaView: View {
                 monthButton("다음 달", symbol: "chevron.forward", offset: 1, from: month.interval.start, calendar: calendar)
             }
             .buttonStyle(.borderless)
-            Grid(horizontalSpacing: 3, verticalSpacing: embedded ? 2 : 3) {
+            Grid(horizontalSpacing: 3, verticalSpacing: embedded ? 2.5 : 3) {
                 GridRow {
                     ForEach(0..<7) { column in
                         let date = month.weeks.lazy.compactMap { $0[column] }.first
@@ -808,7 +828,8 @@ struct ShelfAgendaView: View {
                     GridRow {
                         ForEach(0..<7) { column in
                             if let date = month.weeks[row][column] {
-                                dateButton(date, isToday: today.start == date, isSelected: selected.start == date,
+                                dateButton(date, isInMonth: month.contains(date),
+                                           isToday: today.start == date, isSelected: selected.start == date,
                                            isKeyboardEntry: date == keyboardDay, calendar: calendar)
                             } else {
                                 Color.clear.frame(height: dayCellHeight).accessibilityHidden(true)
@@ -838,23 +859,36 @@ struct ShelfAgendaView: View {
         .help(DCText(label))
     }
 
-    private func dateButton(_ date: Date, isToday: Bool, isSelected: Bool, isKeyboardEntry: Bool,
+    private func dateButton(_ date: Date, isInMonth: Bool, isToday: Bool, isSelected: Bool, isKeyboardEntry: Bool,
                             calendar: Calendar) -> some View {
         let day = ShelfCalendarDay(date, calendar: calendar)
-        let isWeekend = calendar.isDateInWeekend(date)
+        let textColor: Color
+        if isToday {
+            textColor = .white
+        } else if isSelected {
+            textColor = .primary
+        } else if !isInMonth {
+            let opacity = colorScheme == .dark ? 0.56 : 0.71
+            textColor = Color.primary.opacity(colorSchemeContrast == .increased ? 0.84 : opacity)
+        } else {
+            textColor = calendar.isDateInWeekend(date) ? secondaryText : .primary
+        }
         return agendaButton(isKeyboardEntry: isKeyboardEntry) {
             selectedDate = day
+            if !isInMonth { visibleMonth = day }
         } label: {
             Text(calendar.component(.day, from: date).formatted(.number.locale(DCLanguage.current.locale)))
                 .font(.callout.weight(isSelected || isToday ? .semibold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(isToday ? Color.white : isWeekend && !isSelected ? secondaryText : .primary)
+                .foregroundStyle(textColor)
                 .frame(width: 20, height: 20)
                 .background(isToday ? Self.todayRed : .clear, in: Circle())
                 .frame(width: dayCellHeight, height: dayCellHeight)
                 .overlay {
                     if isSelected {
-                        Circle().strokeBorder(.primary.opacity(0.65), lineWidth: 1)
+                        let contrast = colorSchemeContrast == .increased
+                        Circle().strokeBorder(Color.primary.opacity(contrast || colorScheme == .light ? 0.9 : 0.65),
+                                              lineWidth: contrast ? 2 : 1.25)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -865,6 +899,14 @@ struct ShelfAgendaView: View {
         .accessibilityValue(isToday ? DCText("오늘") : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .focused($focusedDay, equals: day)
+        .onChange(of: isKeyboardEntry && pendingDayFocus == day, initial: true) { _, shouldFocus in
+            guard shouldFocus else { return }
+            Task { @MainActor in
+                guard pendingDayFocus == day else { return }
+                focusedDay = day
+                pendingDayFocus = nil
+            }
+        }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             guard embedded, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
             let offset: Int
@@ -879,9 +921,11 @@ struct ShelfAgendaView: View {
             let targetDay = ShelfCalendarDay(target, calendar: calendar)
             selectedDate = targetDay
             visibleMonth = targetDay
-            focusedDay = targetDay
+            // Let the destination cell become the tab stop before asking SwiftUI to focus it.
+            pendingDayFocus = targetDay
             return .handled
         }
+        .id(day)
     }
 
     @ViewBuilder

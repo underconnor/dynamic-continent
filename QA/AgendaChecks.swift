@@ -28,7 +28,7 @@ struct AgendaChecks {
             do {
                 if let folder { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
                 if !embeddedOnly { try await checkViews(evidence: folder) }
-                await checkEmbeddedKeyboard()
+                try await checkEmbeddedKeyboard(evidence: folder)
                 try await checkEmbeddedViews(evidence: folder)
             } catch {
                 fatalError("Agenda view checks failed: \(error)")
@@ -43,7 +43,7 @@ struct AgendaChecks {
         override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
 
-    private static func checkEmbeddedKeyboard() async {
+    private static func checkEmbeddedKeyboard(evidence: URL?) async throws {
         var backCount = 0
         var connectionsCount = 0
         var bridgedBacktabs = 0
@@ -88,6 +88,16 @@ struct AgendaChecks {
             window.sendEvent(event)
         }
 
+        func clickBlankSpace() {
+            let location = NSPoint(x: 1, y: 1)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                               clickCount: 1, pressure: 0)!
+                window.sendEvent(event)
+            }
+        }
+
         func focus(_ label: String, in host: NSView) -> Bool {
             guard let control = button(named: label, in: host) else { return false }
             return (control as AnyObject).isAccessibilityFocused?() == true
@@ -108,13 +118,30 @@ struct AgendaChecks {
         window.makeKey()
         defer { window.orderOut(nil) }
         shelf.focusFirstControl()
+        shell.setDestinationSize(CGSize(width: 520, height: 298))
+        clickBlankSpace()
         let calendar = show(.calendar)
         shell.focusDetail(prefersInput: false)
+        guard let back = window.firstResponder as? NotchInlineBackControl else {
+            preconditionFailure("Pointer navigation should retain the native Back traversal entry")
+        }
+        precondition(back.focusRingType == .none && !back.showsKeyboardFocus)
         for step in 1...12 {
             let width = 350 + CGFloat(step) / 12 * 170
             let height = 224 + CGFloat(step) / 12 * 74
             window.setFrame(NSRect(x: 50_260 - width / 2, y: 298 - height, width: width, height: height), display: true)
             root.layoutSubtreeIfNeeded()
+            precondition(calendar.bounds.size == CGSize(width: 496, height: 244))
+            let outline = NotchDropGeometry.shelfOutline(in: shell.bounds)
+            let controls = shell.subviews.filter { $0 === back || $0 is NSImageView || $0 is NSTextField }
+            for control in controls {
+                let frame = control.frame
+                for x in [frame.minX, frame.maxX] {
+                    for y in [frame.minY, frame.maxY] {
+                        precondition(outline.contains(NSPoint(x: x, y: y)), "Each header control fits inside the panel")
+                    }
+                }
+            }
             try? await Task.sleep(for: .milliseconds(16))
         }
         let connect = DCText("연결 설정 열기")
@@ -122,16 +149,24 @@ struct AgendaChecks {
         let previous = DCText("이전 달")
         let next = DCText("다음 달")
         await waitUntil { button(named: connect, in: calendar) != nil }
-        let back = window.firstResponder
-        precondition((back as? NSButton)?.accessibilityLabel() == DCText("뒤로"))
+        precondition(window.firstResponder === back && back.accessibilityLabel() == DCText("뒤로"))
+        try capture(shell, name: "island-calendar-pointer-focus", in: evidence)
         send("\r", 36)
         send("\u{3}", 76)
-        precondition(backCount == 2, "Return and keypad Enter on the focused AppKit Back must activate it")
+        send(" ", 49)
+        precondition(backCount == 3, "Return, keypad Enter, and Space on the focused AppKit Back must activate it")
 
         await tab(to: today, in: calendar)
         send("\u{19}", 48, modifiers: .shift)
         await waitUntil { window.firstResponder === back }
-        precondition(bridgedBacktabs == 1)
+        precondition(bridgedBacktabs == 1 && back.showsKeyboardFocus)
+        try capture(shell, name: "island-calendar-keyboard-focus", in: evidence)
+        window.resignKey()
+        precondition(!back.showsKeyboardFocus)
+        window.becomeKey()
+        precondition(back.showsKeyboardFocus)
+        clickBlankSpace()
+        precondition(window.firstResponder === back && !back.showsKeyboardFocus)
         await tab(to: today, in: calendar)
         send("\t", 48, modifiers: .shift)
         await waitUntil { window.firstResponder === back }
@@ -151,6 +186,11 @@ struct AgendaChecks {
         await waitUntil {
             focus(dayLabel(tomorrow), in: calendar) && button(named: dayLabel(tomorrow), in: calendar).map(isSelected) == true
         }
+        send("\u{f701}", 125)
+        let nextWeek = date(2026, 12, 2)
+        await waitUntil { names(in: calendar).contains(monthLabel(nextWeek)) }
+        await waitUntil { button(named: dayLabel(nextWeek), in: calendar).map(isSelected) == true }
+        await waitUntil { focus(dayLabel(nextWeek), in: calendar) }
         await tab(to: connect, in: calendar)
         let openCalendar = DCText("%@ 앱 열기", AgendaKind.calendar.title)
         await tab(to: openCalendar, in: calendar)
@@ -160,7 +200,7 @@ struct AgendaChecks {
         await tab(to: connect, in: calendar, backwards: true)
         send(" ", 49)
         precondition(connectionsCount == 1 && fixture.requests.isEmpty && bridgedBacktabs == 2)
-        print("Calendar keyboard: Shift-Tab from Today and Tab from Open Calendar both reach native Back. Native Back Return/keypad Enter, Tab to month controls and one day, Arrow selection, and Space on Connections. Full Keyboard Access: \(NSApp.isFullKeyboardAccessEnabled).")
+        print("Calendar focus: pointer and key-window changes update the Back outline, and header controls fit throughout opening. Tab traverses the month and footer, Return/keypad Enter/Space activates Back, arrows select dates, and Space opens Connections. Full Keyboard Access: \(NSApp.isFullKeyboardAccessEnabled).")
 
         let reminders = show(.reminders)
         await waitUntil { button(named: connect, in: reminders) != nil }
@@ -209,7 +249,6 @@ struct AgendaChecks {
             let connect = DCText("연결 설정 열기")
             let today = DCText("오늘로 이동")
             let next = DCText("다음 달")
-            let previousMonth = DCText("이전 달")
             let refresh = DCText("새로 고침")
             await waitUntil { button(named: connect, in: view) != nil && view.bounds.size == CGSize(width: width, height: 244) }
             precondition(!names(in: view).contains(AgendaKind.calendar.title), "Shelf chrome already provides the calendar title")
@@ -244,6 +283,7 @@ struct AgendaChecks {
             precondition(names(in: view).contains { $0.contains(allDayTitle) && $0.contains(DCText("종일")) })
             let todayDate = button(named: dayLabel(now), in: view)!
             precondition(isSelected(todayDate) && names(for: todayDate).contains(DCText("오늘")))
+            let novemberRows = monthRowCenters(containing: now, calendar: fixtureCalendar, in: view)
             try capture(calendarWindow.contentView!, name: "island-calendar-today-\(code)", in: evidence)
             press(dayLabel(tomorrow), in: view)
             await waitUntil {
@@ -255,16 +295,29 @@ struct AgendaChecks {
             try capture(calendarWindow.contentView!, name: "island-calendar-today-unselected-\(code)", in: evidence)
             press(today, in: view)
             await waitUntil { button(named: dayLabel(now), in: view).map(isSelected) == true }
-            press(next, in: view)
-            await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: view) != nil }
+            let december = date(2026, 12, 1)
+            press(dayLabel(december), in: view)
+            await waitUntil {
+                names(in: view).contains(monthLabel(december)) &&
+                    button(named: dayLabel(december), in: view).map(isSelected) == true
+            }
             press(next, in: view)
             let lastDay = date(2027, 1, 31)
             let eventTitle = dark ? "기말 프로젝트 제출" : "Submit the final project"
             fixture.events = [event(eventTitle, start: lastDay + 45_000, end: lastDay + 46_800)]
-            await waitUntil { button(named: dayLabel(lastDay), in: view) != nil }
+            await waitUntil { names(in: view).contains(monthLabel(lastDay)) }
             press(dayLabel(lastDay), in: view)
             await waitUntil { names(in: view).contains(where: { $0.contains(eventTitle) }) }
-            precondition(isSelected(button(named: dayLabel(lastDay), in: view)!))
+            let lastDayButton = button(named: dayLabel(lastDay), in: view)!
+            precondition(isSelected(lastDayButton))
+            let openCalendar = button(named: DCText("%@ 앱 열기", AgendaKind.calendar.title), in: view)!
+            if let dayFrame = (lastDayButton as AnyObject).accessibilityFrame?(),
+               let footerFrame = (openCalendar as AnyObject).accessibilityFrame?() {
+                precondition(dayFrame.minY - footerFrame.maxY >= 14, "The last week clears the footer buttons")
+            } else {
+                preconditionFailure("Calendar must expose frames for the last day and footer action")
+            }
+            precondition(monthRowCenters(containing: lastDay, calendar: fixtureCalendar, in: view) == novemberRows)
             precondition(fixture.eventQueries.last == fixtureCalendar.dateInterval(of: .day, for: lastDay))
             try capture(view, name: "embedded-calendar-six-weeks-\(code)", in: evidence)
             try capture(calendarWindow.contentView!, name: "island-calendar-six-weeks-\(code)", in: evidence)
@@ -276,8 +329,12 @@ struct AgendaChecks {
             press(refresh, in: view)
             await waitUntil { names(in: view).contains(where: { $0.contains("\(additionalTitle) 1") }) }
             try capture(calendarWindow.contentView!, name: "island-calendar-scroll-\(code)", in: evidence)
-            press(previousMonth, in: view)
-            await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: view) != nil }
+            let decemberLastDay = date(2026, 12, 31)
+            press(dayLabel(decemberLastDay), in: view)
+            await waitUntil {
+                names(in: view).contains(monthLabel(decemberLastDay)) &&
+                    button(named: dayLabel(decemberLastDay), in: view).map(isSelected) == true
+            }
             press(today, in: view)
             await waitUntil { button(named: dayLabel(now), in: view) != nil && names(in: view).contains(DCText("오늘 일정이 없습니다.")) }
             fixture.fetchThrows = true
@@ -289,6 +346,15 @@ struct AgendaChecks {
             await waitUntil { names(in: view).contains(DCText("시스템 설정의 개인정보 보호 및 보안에서 %@ 접근을 허용해 주세요.", AgendaKind.calendar.title)) }
             precondition(fixture.requests == [.calendar])
             calendarWindow.orderOut(nil)
+
+            let february = date(2026, 2, 1)
+            let shortMonthStore = ShelfAgendaStore(source: Fixture(), now: { february }, calendar: { fixtureCalendar })
+            let (shortMonthWindow, shortMonthView) = embed(shortMonthStore, .calendar, width: width, dark: dark) {}
+            defer { shortMonthWindow.orderOut(nil) }
+            await waitUntil { button(named: dayLabel(date(2026, 3, 14)), in: shortMonthView) != nil }
+            precondition(monthRowCenters(containing: february, calendar: fixtureCalendar, in: shortMonthView) == novemberRows)
+            try capture(shortMonthWindow.contentView!, name: "island-calendar-four-weeks-\(code)", in: evidence)
+            shortMonthWindow.orderOut(nil)
 
             let (reminderWindow, reminderView) = embed(store, .reminders, width: 412, dark: dark) { openConnectionsCount += 1 }
             defer { reminderWindow.orderOut(nil) }
@@ -388,6 +454,23 @@ struct AgendaChecks {
             try capture(narrowView, name: "embedded-calendar-narrow-\(code)", in: evidence)
         }
         print("Embedded KO/EN: two-column and vertical calendars, six weeks, Today and independent selection, all-day and next events, connection/refresh failure, retained completion, and externally reopened reminders.")
+    }
+
+    private static func monthRowCenters(containing date: Date, calendar: Calendar, in view: NSView) -> [CGFloat] {
+        let month = ShelfCalendarMonth(containing: date, calendar: calendar)!
+        precondition(month.weeks.count == 6)
+        return month.weeks.map { week in
+            precondition(week.count == 7)
+            let centers = week.compactMap { $0 }.map { day in
+                guard let control = button(named: dayLabel(day), in: view),
+                      let frame = (control as AnyObject).accessibilityFrame?() else {
+                    preconditionFailure("Each day in the visible grid exposes a frame")
+                }
+                return frame.midY
+            }
+            precondition(centers.count == 7 && centers.allSatisfy { $0 == centers[0] })
+            return centers[0]
+        }
     }
 
     private static func embed(_ store: ShelfAgendaStore, _ kind: AgendaKind, width: CGFloat, dark: Bool,
@@ -502,13 +585,15 @@ struct AgendaChecks {
         var mondayFirst = calendar
         mondayFirst.firstWeekday = 2
         let december = ShelfCalendarMonth(containing: date(2026, 12, 31), calendar: mondayFirst)!
-        precondition(december.weeks.flatMap { $0 }.compactMap { $0 }.count == 31)
-        precondition(december.weeks.first?[0] == nil && december.weeks.first?[1] == date(2026, 12, 1))
+        let decemberDays = december.weeks.flatMap { $0 }.compactMap { $0 }
+        precondition(decemberDays.count == 42 && decemberDays.filter(december.contains).count == 31)
+        precondition(december.weeks.first?[0] == date(2026, 11, 30) && december.weeks.first?[1] == date(2026, 12, 1))
+        precondition(decemberDays.last == date(2027, 1, 10))
         let januaryDate = mondayFirst.date(byAdding: .month, value: 1, to: december.interval.start)!
         let january = ShelfCalendarMonth(containing: januaryDate, calendar: mondayFirst)!
         precondition(january.interval.start == date(2027, 1, 1) && january.weeks.first?[4] == date(2027, 1, 1))
         let february = ShelfCalendarMonth(containing: date(2028, 2, 29), calendar: mondayFirst)!
-        precondition(february.weeks.flatMap { $0 }.compactMap { $0 }.last == date(2028, 2, 29))
+        precondition(february.weeks.flatMap { $0 }.compactMap { $0 }.last(where: february.contains) == date(2028, 2, 29))
 
         var newYork = mondayFirst
         newYork.timeZone = TimeZone(identifier: "America/New_York")!
@@ -517,9 +602,17 @@ struct AgendaChecks {
         let day = newYork.dateInterval(of: .day, for: localDate)!
         precondition(day.duration == 23 * 3_600 && newYork.component(.day, from: day.start) == 8)
         let march = ShelfCalendarMonth(containing: localDate, calendar: newYork)!
-        precondition(march.weeks.flatMap { $0 }.compactMap { $0 }.count == 31)
+        precondition(march.weeks.flatMap { $0 }.compactMap { $0 }.filter(march.contains).count == 31)
         precondition(march.weeks.allSatisfy { $0.count == 7 })
-        print("Month grid: Monday-first alignment, December/January rollover, leap day and DST calendar day.")
+
+        var apia = calendar
+        apia.firstWeekday = 1
+        apia.timeZone = TimeZone(identifier: "Pacific/Apia")!
+        let apiaDate = apia.date(from: DateComponents(year: 2011, month: 12, day: 1))!
+        let skippedDay = ShelfCalendarMonth(containing: apiaDate, calendar: apia)!
+        precondition(skippedDay.weeks[4][5] == nil)
+        precondition(skippedDay.weeks[4][6].map { apia.component(.day, from: $0) } == 31)
+        print("Month grid: six rows, Monday-first alignment, adjacent months, year rollover, leap day, DST and a skipped civil day.")
     }
 
     private static func checkSelectedDates() async {
@@ -642,11 +735,11 @@ struct AgendaChecks {
             await waitUntil { names(in: disabledView).contains(where: { $0.contains("설정 › 연결") }) }
             precondition(button(named: "캘린더 앱 열기", in: disabledView) != nil)
             press("다음 달", in: disabledView)
-            await waitUntil { button(named: dayLabel(date(2026, 12, 1)), in: disabledView) != nil }
+            await waitUntil { names(in: disabledView).contains(monthLabel(date(2026, 12, 1))) }
             press(dayLabel(date(2026, 12, 1)), in: disabledView)
             await waitUntil { names(in: disabledView).filter { $0 == dayLabel(date(2026, 12, 1)) }.count >= 2 }
             press("이전 달", in: disabledView)
-            await waitUntil { button(named: dayLabel(now), in: disabledView) != nil }
+            await waitUntil { names(in: disabledView).contains(monthLabel(now)) }
             press("오늘로 이동", in: disabledView)
             await waitUntil { names(in: disabledView).filter { $0 == dayLabel(now) }.count >= 2 }
             precondition(fixture.requests.isEmpty && fixture.eventQueries.isEmpty)
@@ -716,13 +809,13 @@ struct AgendaChecks {
         let view = popover.contentViewController!.view
         await waitUntil { names(in: view).contains("오늘 일정이 없습니다.") }
         press("다음 달", in: view)
-        await waitUntil { button(named: dayLabel(december), in: view) != nil }
+        await waitUntil { names(in: view).contains(monthLabel(december)) }
         precondition(fixture.eventQueries.count == 1)
         fixture.holdNextEventFetch = true
         press(dayLabel(december), in: view)
         await waitUntil { fixture.pendingEventFetch != nil }
         press("다음 달", in: view)
-        await waitUntil { button(named: dayLabel(january), in: view) != nil }
+        await waitUntil { names(in: view).contains(monthLabel(january)) }
         press(dayLabel(january), in: view)
         await waitUntil { names(in: view).contains(where: { $0.contains("1월 합성 일정") }) }
         precondition(isSelected(button(named: dayLabel(january), in: view)!))
@@ -772,7 +865,7 @@ struct AgendaChecks {
         precondition(names(in: view).contains("November 2026"))
         press("Next month", in: view)
         let december = date(2026, 12, 1)
-        await waitUntil { button(named: dayLabel(december), in: view) != nil }
+        await waitUntil { names(in: view).contains(monthLabel(december)) }
         press(dayLabel(december), in: view)
         await waitUntil { names(in: view).filter { $0 == dayLabel(december) }.count >= 2 }
         precondition(button(named: "Open Calendar", in: view) != nil)
@@ -957,6 +1050,11 @@ struct AgendaChecks {
     private static func dayLabel(_ day: Date) -> String {
         day.formatted(Date.FormatStyle(date: .complete, time: .omitted, locale: DCLanguage.current.locale,
                                       calendar: calendar, timeZone: calendar.timeZone))
+    }
+
+    private static func monthLabel(_ day: Date) -> String {
+        day.formatted(Date.FormatStyle(locale: DCLanguage.current.locale, calendar: calendar, timeZone: calendar.timeZone)
+            .year().month(.wide))
     }
 
     private static func event(_ title: String, start: Date, end: Date, allDay: Bool = false) -> ShelfAgendaEvent {

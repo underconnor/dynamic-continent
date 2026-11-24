@@ -70,6 +70,7 @@ private enum NotchAccessibilityChecks {
         if scenario == .allTools {
             state.tools = completeToolList
             state.showsPackingList = true
+            state.showsMap = true
             state.lastSampledColor = sampleColor
         }
         state.widgetContent[.agenda] = calendarFixture(.event(title: "Sample event", timing: "2:00 PM"))
@@ -533,6 +534,14 @@ private enum NotchAccessibilityChecks {
         precondition(shelf.bodySize == NSSize(width: 380, height: 160))
         try capture(canvas, named: "notch-tools-board-korean", in: output)
 
+        state.tools += [.map]
+        precondition(!state.availableTools.contains(.map) && !state.visibleTools.contains(.map))
+        state.showsMap = true
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        button("지도 열기", in: shelf).performClick(nil)
+        precondition(actions.last == .openShelfMap)
+        state.showsMap = false
+
         state.tools = NotchShelfPreferences.tools(in: defaults)
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         button("도구 편집", in: shelf).performClick(nil)
@@ -632,6 +641,7 @@ private enum NotchAccessibilityChecks {
         defaults.set(NotchShelfPreferences.encodeTools(completeToolList + [.calendar]), forKey: NotchShelfPreferences.toolsKey)
         state.tools = NotchShelfPreferences.tools(in: defaults)
         state.showsPackingList = true
+        state.showsMap = true
         state.lastSampledColor = sampleColor
         precondition(state.tools == completeToolList && state.visibleTools == completeToolList)
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)

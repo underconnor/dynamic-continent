@@ -21,6 +21,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = HostSessionModel()
     private let usage = CodexUsageStore()
     private let agenda = ShelfAgendaStore()
+    private let weather = ShelfWeatherStore()
     private let claude = ClaudeUsageStore()
     private let antigravity = AntigravityUsageStore()
     private let settingsSelection = HostSettingsSelection()
@@ -72,8 +73,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notch.start()
         observeTrayChanges()
         model.onDropFeedback = { [weak self] message in self?.notch.showFeedback(message) }
-        usageObservation = Publishers.Merge4(usage.objectWillChange, claude.objectWillChange, antigravity.objectWillChange,
-                                           agenda.objectWillChange)
+        usageObservation = Publishers.MergeMany([usage.objectWillChange, claude.objectWillChange,
+                                                 antigravity.objectWillChange, agenda.objectWillChange,
+                                                 weather.objectWillChange])
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 guard let self, notch.isShelfVisible else { return }
@@ -346,7 +348,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state.antigravity = .status(antigravity.problem?.message ?? Self.connectionStatus(connected: antigravity.isEnabled, refreshing: antigravity.isRefreshing))
         }
         state.widgets = dashboardWidgets
-        state.showsPackingList = ShelfPackingListExperiment.isEnabled()
+        state.showsPackingList = ShelfPackingListPreference.isEnabled()
+        state.showsMap = ShelfMapExperiment.isEnabled(in: defaults)
         state.hasEnabledAIWidgetSource = (state.showsCodexUsage && usage.isConnected)
             || (state.showsClaude && claude.isEnabled) || (state.showsAntigravity && antigravity.isEnabled)
         state.widgetContent = dashboardContent(for: state)
@@ -403,6 +406,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             content[.reminders] = .init(title: title, subtitle: subtitle)
+        }
+        if state.widgets.contains(.weather) {
+            content[.weather] = weather.dashboardContent(at: now)
         }
         let files = model.session?.files ?? []
         let fileCount = files.count == 1 ? DCText("보관 파일 1개") : DCText("보관 파일 %d개", files.count)
@@ -480,15 +486,18 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(NotchShelfPreferences.encodeTools(tools), forKey: NotchShelfPreferences.toolsKey)
             notch.refresh()
         case .openPackingList:
-            guard ShelfPackingListExperiment.isEnabled() else { return }
+            guard ShelfPackingListPreference.isEnabled() else { return }
             let count = model.session?.files.count ?? 0
             showTool(.packingList, height: 168 + CGFloat(min(count, 5)) * 30) { _ in
                 ShelfPackingListView(model: self.model, embedded: true)
             }
+        case .openShelfMap:
+            showShelfMap()
         case .openSettings: showSettings()
         case .chooseFiles: chooseFiles()
         case .openUsageDetails: showUsageDetails()
-        case .convertUnits: showTool(.unitConverter, height: 176, focusesInput: true) { _ in ShelfUnitConverter() }
+        case .convertUnits:
+            showTool(.unitConverter, width: 350, height: 124, focusesInput: true) { _ in ShelfUnitConverter() }
         case .sampleColor:
             let shelf = notch
             guard shelf.beginNativeTool() else { return }
@@ -510,6 +519,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ShelfChecklist(resize: session.resize(toContentHeight:))
             }
         case .openCalendar: showAgenda(.calendar)
+        case .openWeather: showWeather()
         case .openReminders: showAgenda(.reminders)
         case .openShortcuts: openCompanion("com.apple.shortcuts", name: DCText("단축어"))
         case .openMusic: openCompanion("com.apple.Music", name: DCText("음악"))
@@ -573,6 +583,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dashboard = notch.isDashboardVisible
         let widgets = dashboard ? dashboardWidgets : []
         if dashboard {
+            if widgets.contains(.weather) { weather.refreshIfNeeded() }
             // An open detail popover owns its date selection and its EventKit queries.
             if !notch.isInlineDetailVisible {
                 dashboardRefresh?.cancel()
@@ -591,6 +602,20 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if HostSettingsView.showsCodex(sourceConfigured: usage.isConnected) { usage.refreshIfNeeded() }
         if HostSettingsView.showsClaude() && claude.isEnabled { claude.refreshIfNeeded() }
         if HostSettingsView.showsAntigravity() && antigravity.isEnabled { antigravity.refreshIfNeeded() }
+    }
+
+    private func showWeather() {
+        guard weather.location != nil else { showWeatherSettings(); return }
+        showTool(title: DCText("날씨"), symbol: NotchShelfWidget.weather.symbol, size: NSSize(width: 380, height: 220),
+                 keepsSourceHeight: false) { _ in
+            ShelfWeatherDetail(weather: self.weather, chooseCity: { [weak self] in self?.showWeatherSettings() })
+        }
+    }
+
+    private func showWeatherSettings() {
+        notch.dismissForSettings()
+        settingsSelection.pane = .dashboard
+        showSettings()
     }
 
     @objc private func openClock() {
@@ -672,16 +697,26 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func showTool<Content: View>(_ tool: NotchShelfTool, width: CGFloat = 436, height: CGFloat,
-                                         focusesInput: Bool = false, pushes: Bool = false,
-                                         @ViewBuilder content: (ShelfToolSession) -> Content) {
-        showTool(title: tool.title, symbol: tool.symbol, size: NSSize(width: width, height: height),
-                 focusesInput: focusesInput, pushes: pushes, content: content)
+    @discardableResult
+    private func showShelfMap() -> Bool {
+        guard ShelfMapExperiment.isEnabled() else { return false }
+        return showTool(.map, width: 514, height: 398, focusesInput: true) { _ in
+            ShelfMap()
+        }
     }
 
-    private func showTool<Content: View>(title: String, symbol: String, size: NSSize,
+    @discardableResult
+    private func showTool<Content: View>(_ tool: NotchShelfTool, width: CGFloat = 436, height: CGFloat,
                                          focusesInput: Bool = false, pushes: Bool = false,
-                                         @ViewBuilder content: (ShelfToolSession) -> Content) {
+                                         @ViewBuilder content: (ShelfToolSession) -> Content) -> Bool {
+        showTool(title: tool.title, symbol: tool.symbol, size: NSSize(width: width, height: height),
+                 focusesInput: focusesInput, pushes: pushes, keepsSourceHeight: tool != .unitConverter, content: content)
+    }
+
+    @discardableResult
+    private func showTool<Content: View>(title: String, symbol: String, size: NSSize,
+                                         focusesInput: Bool = false, pushes: Bool = false, keepsSourceHeight: Bool = true,
+                                         @ViewBuilder content: (ShelfToolSession) -> Content) -> Bool {
         let active = NSWorkspace.shared.frontmostApplication
         let previous = active?.processIdentifier == NSRunningApplication.current.processIdentifier
             ? notch.applicationBeforeKeyboardShelf : active
@@ -689,7 +724,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !notch.isShelfVisible { notch.showShelf() }
         let session = ShelfToolSession(shelf: notch, previousApplication: previous, panelWidth: size.width)
         let host = NSHostingView(rootView: content(session).environment(\.locale, DCLanguage.current.locale))
-        session.present(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput, pushes: pushes)
+        return session.present(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput, pushes: pushes,
+                               keepsSourceHeight: keepsSourceHeight)
     }
 
     private func openShelfFromSettings() {
@@ -699,13 +735,17 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showSettings() {
         if settingsWindow == nil {
-            let view = HostSettingsView(model: model, usage: usage, agenda: agenda, claude: claude, antigravity: antigravity, selection: settingsSelection,
+            let view = HostSettingsView(model: model, usage: usage, agenda: agenda, weather: weather, claude: claude, antigravity: antigravity, selection: settingsSelection,
                                         refreshDrop: { [weak self] in
                                             guard let self else { return }
                                             notch.refresh()
                                             if notch.isDashboardVisible { refreshDisplayedWidgets() }
                                         },
-                                        openShelf: { [weak self] in self?.openShelfFromSettings() })
+                                        openShelf: { [weak self] in self?.openShelfFromSettings() },
+                                        openShelfMap: { [weak self] in
+                                            guard let self, showShelfMap() else { return }
+                                            settingsWindow?.orderOut(nil)
+                                        })
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)
             window.title = DCText("Dynamic Continent 설정")

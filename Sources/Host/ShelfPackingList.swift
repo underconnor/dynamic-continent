@@ -2,7 +2,7 @@ import AppKit
 import IslandCore
 import SwiftUI
 
-enum ShelfPackingListExperiment {
+enum ShelfPackingListPreference {
     static let preferenceKey = "shelfPackingListEnabled"
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {

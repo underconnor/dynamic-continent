@@ -123,6 +123,7 @@ private enum ShelfFileBrowserChecks {
         }
         let store = try SessionStore(directory: storage)
         let model = HostSessionModel(store: store)
+        await checkTopAlignment(of: model)
         let presentation = FixturePresentation()
         let host = NSHostingView(rootView: FixtureRoot(model: model, presentation: presentation))
         let width: CGFloat = 344
@@ -144,7 +145,7 @@ private enum ShelfFileBrowserChecks {
 
         await expectSize(fileCount: 0, presentation: presentation)
         precondition(nodes(labeled: title, in: host).count == 1 && nodes(labeled: "Island Back", in: host).count == 1)
-        precondition(!enabled(selectedButton, in: host) && !enabled(allButton, in: host))
+        precondition(nodes(labeled: selectedButton, in: host).isEmpty && nodes(labeled: allButton, in: host).isEmpty)
         precondition(ShelfFileBrowser.embeddedSize(fileCount: 0) == CGSize(width: 400, height: 108))
         try model.add(Array(sources.prefix(3)))
         await expectSize(fileCount: 3, presentation: presentation)
@@ -152,7 +153,7 @@ private enum ShelfFileBrowserChecks {
         guard let list = views(in: host).compactMap({ $0 as? NSScrollView }).first else {
             fatalError("Embedded list has no native scroll view")
         }
-        precondition(abs(list.frame.width - (width - 28)) <= 1)
+        precondition(abs(list.frame.width - (width - 40)) <= 1)
         precondition(abs(list.frame.height - 98) <= 1)
         precondition(nodes(labeled: title, in: host).count == 1)
         print("PASS \(language.languageCode): 108pt empty, 212pt with 3 files, and width supplied by the same host.")
@@ -271,6 +272,31 @@ private enum ShelfFileBrowserChecks {
             let appliedHeight = presentation.window?.contentView?.bounds.height
             return presentation.sizes.last == size && appliedHeight == size.height
         }
+        // AppKit commits the embedded scroll view's hit regions after the frame resize.
+        // Mouse input normally arrives on a later event turn, after that update.
+        presentation.window?.displayIfNeeded()
+        try? await Task.sleep(for: .milliseconds(45))
+    }
+
+    private static func checkTopAlignment(of model: HostSessionModel) async {
+        let browser = ShelfFileBrowser(model: model, chooseFiles: {}, share: { _ in },
+                                       convertImage: { _, _, _ in }, embedded: true)
+        let host = NSHostingView(rootView: browser.environment(\.accessibilityEnabled, true))
+        let window = OffscreenFileBrowserWindow(contentRect: CGRect(x: 50_000, y: 0, width: 376, height: 100),
+                                                styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        for height: CGFloat in [100, 220] {
+            window.setContentSize(CGSize(width: 376, height: height))
+            await eventually("file actions start at the top of both short and tall detail viewports") {
+                host.layoutSubtreeIfNeeded()
+                let add: AnyObject? = nodes(labeled: DCText("파일 담기…"), in: host, role: .button).first
+                guard let rect = add?.accessibilityFrame?(), !rect.isEmpty else { return false }
+                return (26...38).contains(window.frame.maxY - rect.maxY)
+            }
+        }
+        print("PASS empty tray starts at the top at both heights")
     }
 
     private static func expectPreview(in host: NSView, staging: URL) async {

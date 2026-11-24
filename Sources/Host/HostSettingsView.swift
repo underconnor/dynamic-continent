@@ -62,11 +62,13 @@ struct HostSettingsView: View {
     let model: HostSessionModel
     @ObservedObject var usage: CodexUsageStore
     let agenda: ShelfAgendaStore
+    let weather: ShelfWeatherStore
     let claude: ClaudeUsageStore
     let antigravity: AntigravityUsageStore
     @ObservedObject var selection: HostSettingsSelection
     let refreshDrop: () -> Void
     let openShelf: () -> Void
+    let openShelfMap: () -> Void
 
     @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
     @AppStorage(Self.menuBarIconVisibilityKey) private var showsMenuBarIcon = false
@@ -81,7 +83,8 @@ struct HostSettingsView: View {
     @AppStorage(NotchShelfPreferences.favoritesKey) private var legacyTools: String?
     @AppStorage(NotchShelfPreferences.lastColorKey) private var lastSampledColor: String?
     @AppStorage(NotchShelfPreferences.widgetsKey) private var widgetPreference: String?
-    @AppStorage(ShelfPackingListExperiment.preferenceKey) private var packingListEnabled = false
+    @AppStorage(ShelfPackingListPreference.preferenceKey) private var packingListEnabled = false
+    @AppStorage(ShelfMapExperiment.preferenceKey) private var mapEnabled = false
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
     @AppStorage(Self.claudeVisibilityKey) private var claudeVisibilityOverride: Bool?
     @AppStorage(Self.antigravityVisibilityKey) private var antigravityVisibilityOverride: Bool?
@@ -150,6 +153,7 @@ struct HostSettingsView: View {
             if !packingListEnabled { showsPackingListSheet = false }
             refreshDrop()
         }
+        .onChange(of: mapEnabled) { refreshDrop() }
         .sheet(isPresented: $showsPackingListSheet) {
             VStack(spacing: 0) {
                 ShelfPackingListView(model: model)
@@ -188,7 +192,9 @@ struct HostSettingsView: View {
                 switch selection.pane {
                 case .general: generalSettings
                 case .appearance: appearanceSettings
-                case .dashboard: dashboardSettings
+                case .dashboard:
+                    if dashboardWidgets.contains(.weather) { ShelfWeatherSettings(weather: weather) }
+                    dashboardSettings
                 case .tools: toolsSettings
                 case .connections: connectionSettings
                 case .files: fileSettings
@@ -349,7 +355,8 @@ struct HostSettingsView: View {
                     }
                     .buttonStyle(.borderless)
                 } label: {
-                    arrangementLabel(widget.title, symbol: widget.symbol, showsInactive: widget == .packingList && !packingListEnabled)
+                    arrangementLabel(widget.title, symbol: widget.symbol,
+                                     inactiveReason: widget == .packingList && !packingListEnabled ? DCText("파일 설정에서 꺼짐") : nil)
                 }
             }
             if !addableWidgets.isEmpty {
@@ -396,12 +403,12 @@ struct HostSettingsView: View {
         widgetPreference = NotchShelfPreferences.encodeWidgets(widgets)
     }
 
-    private func arrangementLabel(_ title: String, symbol: String, showsInactive: Bool) -> some View {
+    private func arrangementLabel(_ title: String, symbol: String, inactiveReason: String?) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                if showsInactive {
-                    Text(DCText("실험실에서 꺼짐"))
+                if let inactiveReason {
+                    Text(inactiveReason)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -413,13 +420,13 @@ struct HostSettingsView: View {
 
     private var labsSettings: some View {
         Section {
-            Toggle(DCText("체크리스트 사용"), isOn: $packingListEnabled)
-            Button(DCText("체크리스트 열기")) { showsPackingListSheet = true }
-                .disabled(!packingListEnabled)
+            Toggle(DCText("지도 사용"), isOn: $mapEnabled)
+            Button(DCText("아일랜드에서 지도 열기"), action: openShelfMap)
+                .disabled(!mapEnabled)
         } header: {
-            Label(DCText("보관함 체크리스트"), systemImage: "list.bullet.clipboard")
+            Label(DCText("지도"), systemImage: "map")
         } footer: {
-            Text(DCText("요청할 때 보관함의 파일 이름, 종류와 크기를 확인합니다. Markdown 체크리스트로 복사하거나 선반의 홈 탭에 고정할 수 있습니다."))
+            Text(DCText("아일랜드에서 장소와 주소를 검색합니다. 켜면 도구 탭에 지도를 추가할 수 있습니다."))
         }
     }
 
@@ -430,6 +437,7 @@ struct HostSettingsView: View {
     private var addableTools: [NotchShelfTool] {
         var availability = NotchShelfState()
         availability.showsPackingList = packingListEnabled
+        availability.showsMap = mapEnabled
         availability.lastSampledColor = lastSampledColor
         return availability.availableTools.filter { !boardTools.contains($0) }
     }
@@ -460,7 +468,7 @@ struct HostSettingsView: View {
                         Label(tool.title, systemImage: tool.symbol)
                         Text(DCText("최근 색상 없음")).foregroundStyle(.secondary)
                     } else {
-                        arrangementLabel(tool.title, symbol: tool.symbol, showsInactive: tool == .packingList && !packingListEnabled)
+                        arrangementLabel(tool.title, symbol: tool.symbol, inactiveReason: inactiveToolReason(tool))
                     }
                 }
             }
@@ -484,6 +492,14 @@ struct HostSettingsView: View {
             Text(DCText("도구 편집판"))
         } footer: {
             Text(DCText("선반의 도구 탭에 이 순서로 표시합니다."))
+        }
+    }
+
+    private func inactiveToolReason(_ tool: NotchShelfTool) -> String? {
+        switch tool {
+        case .packingList where !packingListEnabled: DCText("파일 설정에서 꺼짐")
+        case .map where !mapEnabled: DCText("실험실에서 꺼짐")
+        default: nil
         }
     }
 
@@ -523,6 +539,15 @@ struct HostSettingsView: View {
                 Text(DCText("AirDrop 및 보관함"))
             } footer: {
                 Text(DCText("Finder 파일을 노치의 AirDrop 표시 위에 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다."))
+            }
+            Section {
+                Toggle(DCText("체크리스트 사용"), isOn: $packingListEnabled)
+                Button(DCText("체크리스트 열기")) { showsPackingListSheet = true }
+                    .disabled(!packingListEnabled)
+            } header: {
+                Label(DCText("보관함 체크리스트"), systemImage: "list.bullet.clipboard")
+            } footer: {
+                Text(DCText("요청할 때 보관함의 파일 이름, 종류와 크기를 확인합니다. Markdown 체크리스트로 복사하거나 선반의 홈 탭에 고정할 수 있습니다."))
             }
             Section {
                 Toggle(DCText("보관함 상태를 Live Activity로 표시"), isOn: $nativeEnabled)

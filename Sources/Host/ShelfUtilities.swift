@@ -32,6 +32,16 @@ enum ShelfUnitFamily: String, CaseIterable, Identifiable {
         let output = Measurement(value: number, unit: units[from]).converted(to: units[to]).value
         return output.isFinite ? output : nil
     }
+
+    static func format(_ value: Double, locale: Locale, significantDigits: Int) -> String {
+        let magnitude = abs(value)
+        let format = FloatingPointFormatStyle<Double>.number.locale(locale)
+        if magnitude >= 1e7 || (magnitude != 0 && magnitude < 0.001) {
+            return value.formatted(format.precision(.significantDigits(1...significantDigits)).notation(.scientific))
+        }
+        let integerDigits = magnitude >= 1 ? Int(floor(log10(magnitude))) + 1 : 1
+        return value.formatted(format.precision(.significantDigits(1...max(integerDigits, significantDigits))))
+    }
 }
 
 struct ShelfUnitConverter: View {
@@ -39,54 +49,72 @@ struct ShelfUnitConverter: View {
     @State private var source = 0
     @State private var target = 1
     @State private var input = "1"
-    @State private var copiedResult = false
+    @State private var copiedChangeCount: Int?
     @Environment(\.locale) private var locale
 
-    private var result: String? {
-        family.convert(input, from: source, to: target, locale: locale).map {
-            $0.formatted(.number.locale(locale).precision(.significantDigits(1...9)))
-        }
+    private var result: Double? {
+        family.convert(input, from: source, to: target, locale: locale)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let displayValue = result.map { ShelfUnitFamily.format($0, locale: locale, significantDigits: 5) }
+        let copyValue = result.map { ShelfUnitFamily.format($0, locale: locale, significantDigits: 9) }
+        VStack(alignment: .leading, spacing: 8) {
             Picker(DCText("측정 종류"), selection: $family) {
                 ForEach(ShelfUnitFamily.allCases) { Text(DCText($0.rawValue)).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden()
-            HStack {
+            HStack(spacing: 6) {
                 TextField(DCText("값"), text: $input)
+                    .font(.system(.body).monospacedDigit())
                     .accessibilityLabel(DCText("변환할 값"))
                 unitPicker(DCText("원래 단위"), selection: $source)
-            }
-            Divider()
-            HStack {
-                Text(result ?? "—").font(.title2).monospacedDigit().textSelection(.enabled)
-                    .accessibilityLabel(result.map { DCText("변환 결과 %@", $0) } ?? DCText("숫자를 입력하세요"))
-                Spacer()
+                Image(systemName: "arrow.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(displayValue ?? "—")
+                    .font(.system(.body, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .help(copyValue ?? DCText("숫자를 입력하세요"))
+                    .textSelection(.enabled)
+                    .accessibilityLabel(displayValue.map { DCText("변환 결과 %@", $0 + " " + family.units[target].symbol) }
+                                        ?? DCText("숫자를 입력하세요"))
                 unitPicker(DCText("결과 단위"), selection: $target)
                 Button {
-                    guard let result else { return }
+                    guard let copyValue else { return }
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
-                    let value = result + " " + family.units[target].symbol
+                    let value = copyValue + " " + family.units[target].symbol
                     if pasteboard.setString(value, forType: .string) {
-                        copiedResult = true
+                        copiedChangeCount = pasteboard.changeCount
                         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                             userInfo: [.announcement: DCText("%@ 복사됨", value), .priority: NSAccessibilityPriorityLevel.medium.rawValue])
                     }
                 } label: {
-                    Image(systemName: copiedResult ? "checkmark" : "document.on.document")
+                    Image(systemName: copiedChangeCount != nil ? "checkmark" : "document.on.document")
+                        .frame(width: 24, height: 24)
                 }
+                .buttonStyle(.borderless)
                 .disabled(result == nil)
-                .help(DCText(copiedResult ? "복사됨" : "결과 복사"))
-                .accessibilityLabel(DCText(copiedResult ? "복사됨" : "결과 복사"))
+                .help(DCText(copiedChangeCount != nil ? "복사됨" : "결과 복사"))
+                .accessibilityLabel(DCText(copiedChangeCount != nil ? "복사됨" : "결과 복사"))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: family) { source = 0; target = 1; copiedResult = false }
-        .onChange(of: result) { copiedResult = false }
-        .onChange(of: target) { copiedResult = false }
+        .controlSize(.small)
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: family) { source = 0; target = 1; copiedChangeCount = nil }
+        .onChange(of: result) { copiedChangeCount = nil }
+        .onChange(of: target) { copiedChangeCount = nil }
+        .task(id: copiedChangeCount) {
+            guard copiedChangeCount != nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copiedChangeCount = nil }
+        }
     }
 
     private func unitPicker(_ title: String, selection: Binding<Int>) -> some View {

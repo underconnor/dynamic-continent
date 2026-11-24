@@ -252,9 +252,10 @@ struct NotchDropGeometry {
 
 @MainActor
 final class NotchPanel: NSPanel {
-    private let acceptsKeyboard: Bool
+    let acceptsKeyboard: Bool
     private let onBacktab: (() -> Bool)?
     private let onEscape: (() -> Bool)?
+    private(set) var keyboardFocusVisible = false
 
     init(content: NSView, level: NSWindow.Level, acceptsKeyboard: Bool = false,
          onBacktab: (() -> Bool)? = nil,
@@ -280,7 +281,35 @@ final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { acceptsKeyboard }
     override var canBecomeMain: Bool { false }
 
+    func setKeyboardFocusVisible(_ visible: Bool) {
+        guard keyboardFocusVisible != visible else { return }
+        keyboardFocusVisible = visible
+        invalidateFocusIndicator()
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        invalidateFocusIndicator()
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        invalidateFocusIndicator()
+    }
+
+    private func invalidateFocusIndicator() {
+        (firstResponder as? ShelfControl)?.needsDisplay = true
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown:
+            setKeyboardFocusVisible(true)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            setKeyboardFocusVisible(false)
+        default:
+            break
+        }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if event.type == .keyDown, event.keyCode == 48, modifiers == .shift, onBacktab?() == true { return }
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}",
@@ -309,10 +338,17 @@ final class NotchShelfPanelRoot: NSView {
 }
 
 @MainActor
-private final class NotchInlineBackControl: ShelfControl {
+final class NotchInlineBackControl: ShelfControl {
+    init() {
+        super.init(icon: "chevron.left", label: DCText("뒤로"))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
     override func keyDown(with event: NSEvent) {
         let character = event.charactersIgnoringModifiers
-        if (character == "\r" || character == "\u{3}"),
+        if (character == "\r" || character == "\u{3}" || character == " "),
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
             if !event.isARepeat { performClick(nil) }
             return
@@ -327,7 +363,7 @@ final class NotchInlineDetailView: NSView {
     private let mask = CAShapeLayer()
     private let outline = CAShapeLayer()
     private let divider = NSView()
-    private let back = NotchInlineBackControl(icon: "chevron.left", label: DCText("뒤로"))
+    private let back = NotchInlineBackControl()
     private let icon = NSImageView()
     private let heading = NSTextField(labelWithString: "")
     private let content = NSView()
@@ -472,11 +508,12 @@ final class NotchInlineDetailView: NSView {
     override func layout() {
         super.layout()
         material.frame = bounds
-        let titleX: CGFloat = 53
-        back.frame = NSRect(x: 11, y: bounds.maxY - 37, width: 32, height: 32)
-        icon.frame = NSRect(x: titleX, y: bounds.maxY - 29, width: 16, height: 16)
-        heading.frame = NSRect(x: titleX + 22, y: bounds.maxY - 31, width: max(0, bounds.width - titleX - 34), height: 19)
-        divider.frame = NSRect(x: 12, y: bounds.maxY - 36, width: max(0, bounds.width - 24), height: 1)
+        let headerInset: CGFloat = 18
+        back.frame = NSRect(x: headerInset, y: bounds.maxY - 39, width: 32, height: 32)
+        icon.frame = NSRect(x: back.frame.maxX + 9, y: bounds.maxY - 31, width: 16, height: 16)
+        let titleX = icon.frame.maxX + 6
+        heading.frame = NSRect(x: titleX, y: bounds.maxY - 33, width: max(0, bounds.width - titleX - headerInset), height: 19)
+        divider.frame = NSRect(x: headerInset, y: bounds.maxY - 41, width: max(0, bounds.width - 2 * headerInset), height: 1)
         // Lay the destination out once at its reading width. Animating the mask
         // reveals it without switching Calendar between stacked and split layouts.
         let size = destinationSize ?? bounds.size

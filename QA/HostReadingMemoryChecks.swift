@@ -59,7 +59,7 @@ final class FixtureNotch {
 
     func isCurrentInlineDetail(_ view: FixtureHostedView) -> Bool { current === view }
     func showInlineDetail(_ view: FixtureHostedView, title: String, symbol: String, size: NSSize,
-                          focusesInput: Bool, onDismiss: () -> Void, pushes: Bool) -> Bool {
+                          focusesInput: Bool, onDismiss: () -> Void, pushes: Bool, keepsSourceHeight: Bool) -> Bool {
         current = view
         self.size = size
         return true

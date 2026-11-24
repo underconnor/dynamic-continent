@@ -60,9 +60,9 @@ private enum ShelfPackingListChecks {
         let defaults = UserDefaults.standard
         defaults.removePersistentDomain(forName: domain)
         defer { defaults.removePersistentDomain(forName: domain) }
-        precondition(!ShelfPackingListExperiment.isEnabled(in: defaults))
-        defaults.set(true, forKey: ShelfPackingListExperiment.preferenceKey)
-        precondition(ShelfPackingListExperiment.isEnabled(in: defaults))
+        precondition(!ShelfPackingListPreference.isEnabled(in: defaults))
+        defaults.set(true, forKey: ShelfPackingListPreference.preferenceKey)
+        precondition(ShelfPackingListPreference.isEnabled(in: defaults))
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

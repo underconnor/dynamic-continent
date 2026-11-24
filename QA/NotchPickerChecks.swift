@@ -104,6 +104,7 @@ enum NotchPickerChecks {
         await checkIndependentHoverPolling(geometry)
         await checkIslandClick(geometry)
         await checkInlineDetails(geometry)
+        checkShelfFocusModality()
         checkDetailSizeFloor(geometry)
         await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
@@ -976,7 +977,70 @@ enum NotchPickerChecks {
         check(window.frame.size == NSSize(width: max(short.width, origin.width), height: max(short.height, origin.height)),
               "emptying or refreshing the list preserves the origin floor without retaining its former maximum height")
         controller.hideInlineDetail()
+        let converter = NSView()
+        check(controller.showInlineDetail(converter, title: "Unit Converter", symbol: "ruler",
+                                          size: NSSize(width: 350, height: 124), keepsSourceHeight: false),
+              "compact converter opens from the taller dashboard")
+        check(window.frame.height == 124 && window.frame.width >= origin.width && window.frame.maxY == geometry.shelfTop,
+              "compact converter uses its own height while retaining the island width and top")
+        controller.hideInlineDetail()
         controller.dismissForSettings()
+    }
+
+    private static func checkShelfFocusModality() {
+        let prior = reducesMotion
+        reducesMotion = true
+        defer { reducesMotion = prior }
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                            shelfState: { NotchShelfState() }, onShelfAction: { _ in })
+        controller.refresh()
+        controller.showShelf(page: .dashboard)
+        controller.settleForCheck()
+        defer { controller.dismissForSettings() }
+        let window = controller.shelfWindowForCheck
+        precondition(NSScreen.screens.allSatisfy { !$0.frame.intersects(window.frame) })
+
+        func click(_ control: ShelfControl) {
+            // Use the regular action while dispatching pointer intent without a WindowServer tracking loop.
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: 1, y: 1), modifierFlags: [],
+                                               timestamp: 0, windowNumber: window.windowNumber,
+                                               context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
+                window.sendEvent(event)
+            }
+            control.performClick(nil)
+        }
+
+        let root = window.contentView!
+        let tools = button(in: root, labeled: NotchShelfPage.tools.title) as! ShelfControl
+        let pin = button(in: root, labeled: DCText("선반 고정")) as! ShelfControl
+        let note = button(in: root, labeled: DCText("%@ 열기", NotchShelfTool.quickNote.title)) as! ShelfControl
+        click(tools)
+        controller.settleForCheck()
+        check(!note.isHiddenOrHasHiddenAncestor && [tools, pin, note].allSatisfy {
+            $0.canBecomeKeyView && $0.focusRingType == .none && !$0.showsKeyboardFocus
+        }, "opening Tools with the pointer leaves the tab, pin and tile keyboard-accessible without native rings")
+
+        check(window.makeFirstResponder(note), "a keyboard user can focus a Tools tile")
+        let detail = NSView()
+        check(controller.showInlineDetail(detail, title: "Example", symbol: "note", size: NSSize(width: 500, height: 290)),
+              "a detail may originate from a focused Tools tile")
+        let back = button(in: root, labeled: DCText("뒤로")) as! ShelfControl
+        window.sendEvent(key("\t", code: 48, to: window))
+        check(back.showsKeyboardFocus, "Back is indicated when entered with the keyboard")
+        click(back)
+        check(!controller.isInlineDetailVisible && window.firstResponder === note && !note.showsKeyboardFocus,
+              "pointer Back restores the originating tile with its keyboard outline hidden")
+
+        let next = note.nextValidKeyView as? ShelfControl
+        window.sendEvent(key("\t", code: 48, to: window))
+        check(next != nil && window.firstResponder === next && next?.showsKeyboardFocus == true && !note.showsKeyboardFocus,
+              "Tab after pointer Back advances in the restored key loop and shows only the new control's outline")
+
+        let preview = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+        let previewControl = ShelfControl(title: "Preview")
+        preview.contentView?.addSubview(previewControl)
+        check(previewControl.focusRingType == .default, "ShelfControl uses native focus in an ordinary preview window")
     }
 
     private static func button(in view: NSView, labeled label: String) -> NSButton? {

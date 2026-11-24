@@ -12,6 +12,7 @@ enum NotchShelfAction: Equatable {
     case openChecklist
     case openMirror
     case openCalendar
+    case openWeather
     case openReminders
     case openShortcuts
     case openClock
@@ -24,6 +25,7 @@ enum NotchShelfAction: Equatable {
     case openAntigravity
     case openUsageDetails
     case openPackingList
+    case openShelfMap
     case setWidgets([NotchShelfWidget])
     case setTools([NotchShelfTool])
 }
@@ -115,7 +117,7 @@ enum NotchShelfAccent: String, CaseIterable, Identifiable {
 
 enum NotchShelfTool: String, CaseIterable, Identifiable {
     case quickNote, prompter, checklist, mirror, calendar, reminders, shortcuts, clock, music, colorPicker, copyLastColor
-    case unitConverter, packingList
+    case unitConverter, packingList, map
 
     static let defaultTools: [Self] = [.quickNote, .prompter, .checklist]
 
@@ -136,6 +138,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .copyLastColor: DCText("색상 복사")
         case .unitConverter: DCText("단위 변환")
         case .packingList: DCText("보관함 체크리스트")
+        case .map: DCText("지도")
         }
     }
 
@@ -154,6 +157,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .copyLastColor: "document.on.document"
         case .unitConverter: "ruler"
         case .packingList: "list.bullet.clipboard"
+        case .map: "map"
         }
     }
 
@@ -172,6 +176,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .copyLastColor: .copyLastColor
         case .unitConverter: .convertUnits
         case .packingList: .openPackingList
+        case .map: .openShelfMap
         }
     }
 }
@@ -262,6 +267,7 @@ struct NotchShelfState: Equatable {
     var accent: NotchShelfAccent = .system
     var tools = NotchShelfTool.defaultTools
     var showsPackingList = false
+    var showsMap = false
     var hasEnabledAIWidgetSource = false
     var widgets = NotchShelfWidget.defaultWidgets
     var widgetContent: [NotchShelfWidget: NotchShelfWidgetContent] = [:]
@@ -276,6 +282,7 @@ struct NotchShelfState: Equatable {
         NotchShelfTool.allCases.filter { tool in
             switch tool {
             case .packingList: showsPackingList
+            case .map: showsMap
             case .copyLastColor: lastSampledColor != nil
             default: true
             }
@@ -506,6 +513,7 @@ final class NotchShelfView: NSView {
         dashboardContent.isHidden = page != .dashboard
         if pageChanged && page != .dashboard { dashboardContent.endEditing() }
         codexContent.isHidden = page != .codex
+        updateDashboardPresentation()
         trayContent.isHidden = page != .tray
         toolsContent.isHidden = page != .tools
         if pageChanged && page != .tools { toolsContent.endEditing() }
@@ -542,6 +550,7 @@ final class NotchShelfView: NSView {
 
     func setExpanded(_ expanded: Bool, animated: Bool, completion: (() -> Void)? = nil) {
         self.expanded = expanded
+        updateDashboardPresentation()
         if !expanded {
             dashboardContent.endEditing()
             toolsContent.endEditing()
@@ -554,6 +563,20 @@ final class NotchShelfView: NSView {
     func focusFirstControl() {
         updateKeyLoop()
         window?.makeFirstResponder(pageControl(page))
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        updateDashboardPresentation()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        updateDashboardPresentation()
+    }
+
+    private func updateDashboardPresentation() {
+        dashboardContent.setPresented(expanded && page == .dashboard && !isHiddenOrHasHiddenAncestor)
     }
 
     func setInlineReturnContentOpacity(_ opacity: CGFloat?) {
@@ -747,6 +770,9 @@ final class NotchShelfView: NSView {
             case .reminders: onAction(.openReminders)
             case .aiUsage: onPage(.codex)
             case .packingList: onAction(.openPackingList)
+            case .weather: onAction(.openWeather)
+            case .date: onAction(.openCalendar)
+            case .clock: onAction(.openClock)
             }
         }
     }
@@ -1256,6 +1282,38 @@ class ShelfControl: NSButton {
     override var isEnabled: Bool { didSet { drawChrome() } }
     override var acceptsFirstResponder: Bool { isEnabled }
     override var canBecomeKeyView: Bool { isEnabled && window != nil && !isHiddenOrHasHiddenAncestor }
+
+    var showsKeyboardFocus: Bool {
+        // Responder restoration and mouse clicks still anchor the panel's key traversal.
+        guard let panel = window as? NotchPanel, panel.acceptsKeyboard, isEnabled else { return false }
+        return panel.isKeyWindow && panel.firstResponder === self && panel.keyboardFocusVisible
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusRingType = (window as? NotchPanel)?.acceptsKeyboard == true ? .none : .default
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard showsKeyboardFocus else { return }
+        let inset: CGFloat = bounds.height >= 32 ? 4 : 2
+        let radius: CGFloat = style == .hero ? 10 : 7
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: radius, yRadius: radius)
+        outline.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1.5
+        NSColor.keyboardFocusIndicatorColor.withAlphaComponent(1).setStroke()
+        outline.stroke()
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

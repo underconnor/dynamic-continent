@@ -16,6 +16,14 @@ enum ShelfUtilityChecks {
         expect(ShelfUnitFamily.temperature.convert("32", from: 1, to: 0), 0)
         expect(ShelfUnitFamily.temperature.convert("0", from: 0, to: 2), 273.15)
         expect(ShelfUnitFamily.mass.convert("1", from: 1, to: 2), 453.59237, tolerance: 0.001)
+        precondition(ShelfUnitFamily.format(1 / 2.54, locale: en, significantDigits: 5) == "0.3937")
+        precondition(ShelfUnitFamily.format(1 / 2.54, locale: en, significantDigits: 9) == "0.393700787")
+        let feet = ShelfUnitFamily.length.convert("100", from: 4, to: 3, locale: en)!
+        precondition(ShelfUnitFamily.format(feet, locale: en, significantDigits: 5) == "328,084")
+        for value: Double in [1e150, -1e-120] {
+            let representation = ShelfUnitFamily.format(value, locale: en, significantDigits: 5)
+            precondition(representation.count < 12 && representation.contains("E"))
+        }
         for invalid in ["not a number", "", "nan", "inf", "3cm", "1e9999"] {
             precondition(ShelfUnitFamily.length.convert(invalid, from: 0, to: 1) == nil)
         }

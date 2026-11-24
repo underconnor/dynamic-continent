@@ -1,7 +1,7 @@
 import AppKit
 
 enum NotchShelfWidget: String, CaseIterable, Identifiable {
-    case agenda, tray, quickNote, reminders, aiUsage, packingList
+    case agenda, tray, quickNote, reminders, aiUsage, packingList, weather, date, clock
 
     static let defaultWidgets: [Self] = [.agenda, .tray, .quickNote, .reminders]
     static let maximumWidgets = allCases.count
@@ -16,6 +16,9 @@ enum NotchShelfWidget: String, CaseIterable, Identifiable {
         case .reminders: DCText("미리 알림")
         case .aiUsage: DCText("AI 사용량")
         case .packingList: DCText("보관함 체크리스트")
+        case .weather: DCText("날씨")
+        case .date: DCText("날짜")
+        case .clock: DCText("시계")
         }
     }
 
@@ -27,6 +30,9 @@ enum NotchShelfWidget: String, CaseIterable, Identifiable {
         case .reminders: "list.bullet.circle"
         case .aiUsage: "gauge.with.dots.needle.67percent"
         case .packingList: "list.bullet.clipboard"
+        case .weather: "cloud.sun"
+        case .date: "calendar.circle"
+        case .clock: "clock"
         }
     }
 }
@@ -46,6 +52,24 @@ struct NotchShelfWidgetContent: Equatable {
     let title: String
     var subtitle: String? = nil
     var calendarDate: CalendarDate? = nil
+    var caption: String? = nil
+    var symbol: String? = nil
+
+    static func date(now: Date, locale: Locale = DCLanguage.current.locale,
+                     calendar: Calendar = .autoupdatingCurrent) -> Self {
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        return .init(title: now.formatted(style.month(.abbreviated).day()),
+                     subtitle: now.formatted(style.weekday(.wide)))
+    }
+
+    static func clock(now: Date, locale: Locale = DCLanguage.current.locale,
+                      calendar: Calendar = .autoupdatingCurrent,
+                      hourCycle: Locale.HourCycle = Locale.autoupdatingCurrent.hourCycle) -> Self {
+        var components = Locale.Components(locale: locale)
+        components.hourCycle = hourCycle
+        let style = Date.FormatStyle(locale: Locale(components: components), calendar: calendar, timeZone: calendar.timeZone)
+        return .init(title: now.formatted(style.hour().minute()), subtitle: calendar.timeZone.abbreviation(for: now))
+    }
 
     static func calendar(now: Date, summary: CalendarSummary, locale: Locale = DCLanguage.current.locale,
                          calendar: Calendar = .autoupdatingCurrent) -> Self {
@@ -84,6 +108,8 @@ final class NotchShelfDashboard: NSView {
     private var editing = false
     private var menuTracking = false
     private var dragTracking = false
+    private var presented = false
+    private var timeTick: Timer?
     private var highlightedWidget: NotchShelfWidget? {
         didSet {
             if let oldValue { tiles[oldValue]?.dropTarget = false }
@@ -125,6 +151,9 @@ final class NotchShelfDashboard: NSView {
             addSubview(tile)
         }
         [empty, dragHint, add, edit].forEach { addSubview($0) }
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
+            NotificationCenter.default.addObserver(self, selector: #selector(systemTimeChanged), name: name, object: nil)
+        }
     }
 
     @available(*, unavailable)
@@ -155,7 +184,55 @@ final class NotchShelfDashboard: NSView {
         if subviews != arranged { subviews = arranged }
         empty.isHidden = !visible.isEmpty
         updateToolbar()
+        updateTimeTick()
         needsLayout = true
+    }
+
+    func setPresented(_ presented: Bool) {
+        guard self.presented != presented else { return }
+        self.presented = presented
+        if presented { refreshTimeWidgets() }
+        updateTimeTick()
+    }
+
+    @objc nonisolated private func systemTimeChanged() {
+        Task { @MainActor [weak self] in self?.resetTimeTick() }
+    }
+
+    private func resetTimeTick() {
+        guard presented else { return }
+        timeTick?.invalidate()
+        timeTick = nil
+        refreshTimeWidgets()
+        updateTimeTick()
+    }
+
+    private func refreshTimeWidgets() {
+        let now = Date.now
+        if state.visibleWidgets.contains(.date) { tiles[.date]?.setContent(.date(now: now)) }
+        if state.visibleWidgets.contains(.clock) { tiles[.clock]?.setContent(.clock(now: now)) }
+    }
+
+    private func updateTimeTick() {
+        guard presented, state.visibleWidgets.contains(where: { $0 == .date || $0 == .clock }) else {
+            timeTick?.invalidate()
+            timeTick = nil
+            return
+        }
+        guard timeTick == nil else { return }
+        let now = Date.now
+        let nextMinute = Calendar.autoupdatingCurrent.dateInterval(of: .minute, for: now)?.end ?? now.addingTimeInterval(60)
+        let tick = Timer(fire: nextMinute, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.timeTick = nil
+                self.refreshTimeWidgets()
+                self.updateTimeTick()
+            }
+        }
+        tick.tolerance = 0.2
+        RunLoop.main.add(tick, forMode: .common)
+        timeTick = tick
     }
 
     func endEditing() {
@@ -204,6 +281,12 @@ final class NotchShelfDashboard: NSView {
             .init(title: DCText("남은 한도 보기"))
         case .packingList:
             .init(title: DCText("체크리스트 열기"))
+        case .weather:
+            .init(title: DCText("도시 선택"))
+        case .date:
+            .date(now: .now)
+        case .clock:
+            .clock(now: .now)
         }
     }
 
@@ -327,6 +410,10 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     private let editMark = NSImageView()
     private var widgetAccent = NSColor.controlAccentColor
     private var calendarInk = NSColor.systemRed
+    private var content: NotchShelfWidgetContent?
+    private var showsLargeValue: Bool {
+        widget == .date || widget == .clock || (widget == .weather && content?.symbol != nil)
+    }
     var editing = false {
         didSet {
             setAccessibilityRole(editing ? .menuButton : .button)
@@ -377,14 +464,20 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     required init?(coder: NSCoder) { fatalError() }
 
     func setContent(_ content: NotchShelfWidgetContent) {
+        guard self.content != content else { return }
+        self.content = content
         let date = widget == .agenda ? content.calendarDate : nil
         symbol.isHidden = date != nil
-        caption.stringValue = date?.weekday ?? widget.title
+        symbol.image = NSImage(systemSymbolName: content.symbol ?? widget.symbol, accessibilityDescription: nil)
+        caption.stringValue = date?.weekday ?? content.caption ?? widget.title
         caption.textColor = date == nil ? .secondaryLabelColor : calendarInk
         calendarDay?.stringValue = date?.day ?? ""
         calendarDay?.isHidden = date == nil
         calendarDivider?.isHidden = date == nil
         value.stringValue = content.title
+        let labelSize: CGFloat = widget == .quickNote || widget == .agenda ? 13 : 14
+        value.font = showsLargeValue ? .monospacedDigitSystemFont(ofSize: 21, weight: .semibold)
+            : .systemFont(ofSize: labelSize, weight: .semibold)
         subtitle.stringValue = content.subtitle ?? ""
         subtitle.isHidden = content.subtitle?.isEmpty != false
         let multiline = date != nil || (widget == .quickNote && subtitle.isHidden)
@@ -393,7 +486,7 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         value.cell?.usesSingleLineMode = !multiline
         value.lineBreakMode = multiline ? .byWordWrapping : .byTruncatingTail
         value.cell?.truncatesLastVisibleLine = date != nil
-        let text = [date?.fullDate, content.title, content.subtitle].compactMap { $0 }
+        let text = [date?.fullDate, content.caption, content.title, content.subtitle].compactMap { $0 }
             .filter { !$0.isEmpty }.joined(separator: " · ")
         setAccessibilityValue(text)
         toolTip = widget.title + " · " + text
@@ -426,8 +519,13 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         place(symbol, x: 11, top: top, width: 14, height: 14)
         place(caption, x: 31, top: top - 1, width: bounds.width - (editing ? 56 : 41), height: 16)
         place(editMark, x: bounds.width - 25, top: top, width: 14, height: 14)
-        place(value, x: 10, top: top + 18, width: bounds.width - 20, height: multilineNote ? 35 : 19)
-        place(subtitle, x: 10, top: top + 37, width: bounds.width - 20, height: 15)
+        if showsLargeValue {
+            place(value, x: 10, top: top + 14, width: bounds.width - 20, height: 25)
+            place(subtitle, x: 10, top: top + 38, width: bounds.width - 20, height: 14)
+        } else {
+            place(value, x: 10, top: top + 18, width: bounds.width - 20, height: multilineNote ? 35 : 19)
+            place(subtitle, x: 10, top: top + 37, width: bounds.width - 20, height: 15)
+        }
     }
 
     private func layoutCalendar(day: NSTextField, divider: NSView) {

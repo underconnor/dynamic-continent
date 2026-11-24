@@ -389,13 +389,15 @@ final class NotchDropController {
     // Size includes the 42-point navigation area and 12-point side and bottom insets.
     @discardableResult
     func showInlineDetail(_ view: NSView, title: String, symbol: String, size requestedSize: NSSize,
-                          focusesInput: Bool = false, onDismiss: (() -> Void)? = nil, pushes: Bool = false) -> Bool {
+                          focusesInput: Bool = false, onDismiss: (() -> Void)? = nil, pushes: Bool = false,
+                          keepsSourceHeight: Bool = true) -> Bool {
         guard isShelfVisible, available, !isNativeToolActive, !dropPanel.isVisible, let geometry else { return false }
         if isCurrentInlineDetail(view) { return true }
         guard !inlineDetails.contains(where: { $0.view === view }), view.superview == nil else { return false }
         // The idle panel reserves invisible space below the shelf. Only the visible
         // page, or its parent detail for a push, contributes a minimum reading size.
-        let minimum = inlineDetails.last?.size ?? normalShelfFrame(geometry).size
+        var minimum = inlineDetails.last?.size ?? normalShelfFrame(geometry).size
+        if !keepsSourceHeight { minimum.height = 0 }
         guard let size = roundedInlineDetailSize(requestedSize, minimum: minimum, geometry: geometry) else { return false }
         let frame = geometry.shelfFrame(showsFeedback: false, size: size)
         guard !shelfMustYield(geometry, proposedFrame: frame, recheck: true) else { return false }
@@ -508,6 +510,10 @@ final class NotchDropController {
         shelfView.isHidden = !showsOrigin
         shelfView.setAccessibilityHidden(true)
         setInlineBackOpacity(nil)
+        if showsOrigin {
+            inlineView.setSurfaceVisible(false)
+            inlineView.alphaValue = 0
+        }
         inlineView.applyTheme(shelfState().theme)
         inlineView.isHidden = false
         shelfContainer.activeDetailSurface = inlineView
@@ -515,6 +521,7 @@ final class NotchDropController {
         mountingInlineDetail = detail.view
         inlineView.setDestinationSize(frame.size)
         inlineView.display(detail.view, title: detail.title, symbol: detail.symbol)
+        if !showsOrigin { inlineView.setDetailOpacity(0) }
         setShelfPanelFrame(startingFrame)
         shelfPanel.recalculateKeyViewLoop()
         if mountingInlineDetail === detail.view { mountingInlineDetail = nil }
@@ -1213,6 +1220,7 @@ final class NotchDropController {
             setShelfInteractionEnabled(true)
         }
         keyboardSession = false
+        shelfPanel.setKeyboardFocusVisible(false)
         awaitingKeyboardHaptic = false
         applicationBeforeKeyboardShelf = nil
         hoverStarted = nil
@@ -1266,9 +1274,9 @@ final class NotchDropController {
         case .openSettings, .openClock, .openShortcuts, .openMusic:
             ignoreTriggerUntilExit = true
             hideShelf()
-        case .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openReminders,
+        case .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openWeather, .openReminders,
              .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .convertUnits,
-             .openPackingList, .setWidgets, .setTools:
+             .openPackingList, .openShelfMap, .setWidgets, .setTools:
             break
         }
         onShelfAction(action)

@@ -25,14 +25,15 @@ final class ShelfToolSession {
 
     @discardableResult
     func present(_ view: NSView, title: String, symbol: String, size: NSSize,
-                 focusesInput: Bool = false, pushes: Bool = false) -> Bool {
+                 focusesInput: Bool = false, pushes: Bool = false, keepsSourceHeight: Bool = true) -> Bool {
         guard acceptsInitialSize, let shelf else { return false }
         let destination = initialSize ?? size
         initialSize = nil
         acceptsInitialSize = false
         self.view = view
         let shown = shelf.showInlineDetail(view, title: title, symbol: symbol, size: destination,
-                                           focusesInput: focusesInput, onDismiss: end, pushes: pushes)
+                                           focusesInput: focusesInput, onDismiss: end, pushes: pushes,
+                                           keepsSourceHeight: keepsSourceHeight)
         if !shown { end() }
         return shown
     }

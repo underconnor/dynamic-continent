@@ -53,12 +53,14 @@ struct ShelfFileBrowser: View {
             if isPresented {
                 if embedded {
                     content
+                        .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
                             guard height > 0 else { return }
                             onEmbeddedSizeChange(EmbeddedLayout.fullSize(bodyHeight: height))
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .background { dismissalObserver }
                 } else {
                     content
@@ -124,7 +126,8 @@ struct ShelfFileBrowser: View {
             if files.isEmpty {
                 Text(DCText("보관함이 비어 있습니다"))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: embedded ? EmbeddedLayout.emptyHeight : 48)
+                    .frame(maxWidth: .infinity, minHeight: embedded ? EmbeddedLayout.emptyHeight : 48,
+                           alignment: embedded ? .leading : .center)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -151,10 +154,12 @@ struct ShelfFileBrowser: View {
                 Button(action: chooseFiles) { Label(DCText("파일 담기…"), systemImage: "plus") }
                     .disabled(model.session == nil)
                 Spacer(minLength: 0)
-                Button(korean ? "전체 AirDrop…" : "AirDrop All…") { share(nil) }
-                    .disabled(!model.canShare)
-                Button(korean ? "선택 AirDrop…" : "AirDrop Selected…") { shareSelectedFiles() }
-                    .disabled(!model.canShare || selectedFileIDs.isEmpty)
+                if !embedded || !files.isEmpty {
+                    Button(korean ? "전체 AirDrop…" : "AirDrop All…") { share(nil) }
+                        .disabled(!model.canShare)
+                    Button(korean ? "선택 AirDrop…" : "AirDrop Selected…") { shareSelectedFiles() }
+                        .disabled(!model.canShare || selectedFileIDs.isEmpty)
+                }
             }
             .controlSize(embedded ? .small : controlSize)
             .frame(height: embedded ? EmbeddedLayout.controlHeight : nil)
@@ -175,6 +180,15 @@ struct ShelfFileBrowser: View {
             }
             .toggleStyle(.checkbox)
             .labelsHidden()
+            .overlay {
+                if embedded && !selectedFileIDs.contains(file.id) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(.secondary.opacity(0.75), lineWidth: 1)
+                        .frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
             HStack(spacing: 7) {
                 Image(systemName: "line.3.horizontal")
                     .foregroundStyle(.tertiary)
