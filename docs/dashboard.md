@@ -25,4 +25,5 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 - macOS 27.2.1에서 서명한 호스트와 설치된 앱의 실행 파일이 일치한다. 실제 설치 경로에서 핀을 누르고 포인터를 옮겨 고정 상태를 확인했다. 다시 클릭하면 닫혔다. 볼륨을 한 단계 조절하자 고정이 풀리고 선반이 닫혔다. 원래 음량·음소거·설정 창 위치를 복원했다. [설치본 실기](../build/v03-live/installed/postlaunch)
 - Chrome 탭과 아일랜드 경계를 실기에서 검사했다. 코어 테스트 33개와 파일 선택 공유, 드롭, 월 이동, 위젯 배치 복원, 사용량 폴백·로그아웃, 한·영 접근성 검사가 통과했다. [실기 기록](../build/v03-live/README.md)
 - Claude Opus 5.5 xhigh에서 합성 화면과 코드를 검토했다. 편집 타일 메뉴, 도구의 즐겨찾기 표식, 실험실의 원본 교체 안내를 수정했다. 후속 독립 검토에서 숨긴 AI 서비스가 상세 보기에 나타나는 경로를 찾아 서비스 선택·조회·새로 고침까지 바로잡았다. [디자인 검토](../build/v03-settings/v03-cli-review.txt) · [서비스 표시 범위 재검사](../build/v03-qa/usage-visibility.log)
+- 설치한 앱의 Codex 설정에서 수동으로 새로 고친 뒤, 도우미의 주간 잔여율·설정의 숫자·선반의 접근성 값이 일치했다. 첫 실행 직후 macOS의 앱 준비가 지연됐으며, 준비 완료 후 같은 설치본에서 확인했다. [설정](../build/v03-live/installed/postlaunch/codex-settings-latest.txt) · [선반](../build/v03-live/installed/postlaunch/codex-shelf-after-refresh.txt)
 - 밝기 HUD 경로는 합성 입력으로 검사했다. 이 Mac에서 밝기 원래 값을 읽어 복원할 공개 디스플레이 서비스가 노출되지 않아 실제 밝기 키는 별도로 검증하지 못했다. Antigravity 터미널의 독립 리뷰는 서비스 비활성 응답(HTTP 403)으로 완료되지 않았다.
