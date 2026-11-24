@@ -116,6 +116,7 @@ final class NotchDropController {
     private var deferredFeedback: (message: String, page: NotchShelfPage?)?
     private var inlineDetails: [InlineDetail] = []
     private var inlineReturn: InlineReturn?
+    private weak var mountingInlineDetail: NSView?
     private var inlineMotion: InlineMotion?
     private var inlineDisplayLink: CADisplayLink?
     private var inlineMotionCompletion: Task<Void, Never>?
@@ -469,6 +470,7 @@ final class NotchDropController {
         previousPageRegion = (shelfPanel.frame, ProcessInfo.processInfo.systemUptime + 0.45)
         inlineDetails[index].size = size
         inlineView.setDestinationSize(size)
+        if mountingInlineDetail === view { return }
         let previous = inlineMotion
         moveInlinePanel(to: frame, revealStarted: previous?.revealStarted, progressed: previous?.progressed,
                         finished: previous?.finished ?? {})
@@ -510,11 +512,15 @@ final class NotchDropController {
         inlineView.isHidden = false
         shelfContainer.activeDetailSurface = inlineView
         setShelfInteractionEnabled(true)
+        mountingInlineDetail = detail.view
         inlineView.setDestinationSize(frame.size)
         inlineView.display(detail.view, title: detail.title, symbol: detail.symbol)
         setShelfPanelFrame(startingFrame)
         shelfPanel.recalculateKeyViewLoop()
-        moveInlinePanel(to: frame, velocity: velocity, progressed: { [weak self] progress in
+        if mountingInlineDetail === detail.view { mountingInlineDetail = nil }
+        guard let mounted = inlineDetails.last, mounted.view === detail.view, isShelfVisible else { return }
+        let destination = geometry.shelfFrame(showsFeedback: false, size: mounted.size)
+        moveInlinePanel(to: destination, velocity: velocity, progressed: { [weak self] progress in
             guard let self else { return }
             if showsOrigin {
                 shelfView.setInlineReturnContentOpacity(max(0, 1 - progress * 2.5))

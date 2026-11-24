@@ -58,6 +58,28 @@ panels = replace(panels, "center = (left.maxX + right.minX) / 2", "center = (lef
 panels = replace(panels, "if let left = screen.auxiliaryTopLeftArea,", "if !NotchPickerChecks.fixtureNotchless, let left = screen.auxiliaryTopLeftArea,")
 panels = replace(panels, "let safeTop = screen.safeAreaInsets.top",
                  "let safeTop = NotchPickerChecks.fixtureNotchless ? 0 : screen.safeAreaInsets.top")
+panels = replace(panels, "    override var canBecomeKey: Bool { acceptsKeyboard }", """    private var sizingFixtureVisible = false
+    override var isVisible: Bool {
+        NotchPickerChecks.initialSizesOnly ? sizingFixtureVisible : super.isVisible
+    }
+    override func orderFrontRegardless() {
+        if NotchPickerChecks.initialSizesOnly { sizingFixtureVisible = true }
+        else { super.orderFrontRegardless() }
+    }
+    override func orderOut(_ sender: Any?) {
+        if NotchPickerChecks.initialSizesOnly { sizingFixtureVisible = false }
+        else { super.orderOut(sender) }
+    }
+    override func makeKey() {
+        if !NotchPickerChecks.initialSizesOnly { super.makeKey() }
+    }
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if !NotchPickerChecks.initialSizesOnly { super.makeKeyAndOrderFront(sender) }
+    }
+    @discardableResult override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        !NotchPickerChecks.initialSizesOnly && super.makeFirstResponder(responder)
+    }
+    override var canBecomeKey: Bool { !NotchPickerChecks.initialSizesOnly && acceptsKeyboard }""")
 (work / "NotchDropPanels.swift").write_text(panels)
 
 controller = (host / "NotchDropController.swift").read_text()
@@ -103,6 +125,7 @@ extension NotchDropController {
     var boardForCheck: NSPasteboard { dragPasteboard }
     var shelfWindowForCheck: NSWindow { shelfPanel }
     var inlineMotionInProgressForCheck: Bool { inlineMotion != nil }
+    var inlineTargetForCheck: NSRect { inlineMotion?.to ?? shelfPanel.frame }
     var detailOpacityForCheck: CGFloat { inlineView.alphaValue * (inlineView.detail?.superview?.alphaValue ?? 0) }
     var normalShelfOpacityForCheck: CGFloat { shelfView.isHidden ? 0 : shelfView.contentOpacityForCheck }
     var normalSurfaceForCheck: CALayer { shelfView.layer! }
@@ -114,7 +137,7 @@ extension NotchDropController {
         stepInlineMotion()
         NotchPickerChecks.inlineClockOverride = nil
     }
-    func openPassiveShelfForCheck() { presentShelf() }
+    func openPassiveShelfForCheck(page: NotchShelfPage? = nil) { presentShelf(page: page) }
     func focusKeyboardShelfForCheck() { focusKeyboardShelf() }
     func performShelfActionForCheck(_ action: NotchShelfAction) { performShelfAction(action) }
     func changeSpaceForCheck() { resetPosition(keepingReader: true) }
@@ -162,5 +185,7 @@ PY
 binary="$app/MacOS/NotchPickerChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$work/AIProviderMark.swift" \
     "$work/NotchShelfView.swift" "$work/NotchShelfDashboard.swift" "$work/NotchShelfTools.swift" "$work/NotchDropPanels.swift" \
-    "$work/NotchDropController.swift" "$repo/QA/NotchPickerChecks.swift" -o "$binary"
-"$binary"
+    "$work/NotchDropController.swift" "$repo/Sources/Host/ShelfToolSession.swift" \
+    "$repo/Sources/Host/ShelfAgenda.swift" "$repo/Sources/Host/ShelfWritingTools.swift" \
+    "$repo/QA/NotchPickerChecks.swift" -o "$binary"
+"$binary" "$@"

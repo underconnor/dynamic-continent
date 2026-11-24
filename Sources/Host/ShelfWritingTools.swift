@@ -14,12 +14,25 @@ struct ShelfChecklist: View {
         let position: Int
     }
 
-    @AppStorage("shelfChecklist") private var saved = Data()
+    private static let storageKey = "shelfChecklist"
+    @AppStorage(Self.storageKey) private var saved = Data()
     @State private var draft = ""
     @State private var removed: [RemovedItem] = []
     @FocusState private var entering: Bool
 
-    private var items: [Item] { (try? JSONDecoder().decode([Item].self, from: saved)) ?? [] }
+    private var items: [Item] { Self.decodeItems(saved) }
+
+    static func initialContentHeight(in defaults: UserDefaults = .standard) -> CGFloat {
+        contentHeight(for: decodeItems(defaults.data(forKey: storageKey) ?? Data()).count)
+    }
+
+    private static func decodeItems(_ data: Data) -> [Item] {
+        (try? JSONDecoder().decode([Item].self, from: data)) ?? []
+    }
+
+    private static func contentHeight(for count: Int) -> CGFloat {
+        36 + CGFloat(max(1, min(5, count))) * 32
+    }
 
     private var displayedItems: [Item] {
         var displayed = items
@@ -47,7 +60,7 @@ struct ShelfChecklist: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: checklist.count, initial: true) { _, count in
-            resize(36 + CGFloat(max(1, min(5, count))) * 32)
+            resize(Self.contentHeight(for: count))
         }
         .onAppear { entering = true }
         .onDisappear { removed.removeAll() }

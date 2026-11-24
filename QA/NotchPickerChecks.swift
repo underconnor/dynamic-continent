@@ -1,10 +1,32 @@
 import AppKit
 import ObjectiveC
 import QuartzCore
+import SwiftUI
+
+@MainActor
+private final class MountResizeView: NSView {
+    var onAttach: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { onAttach?() }
+    }
+}
+
+private struct SeededReminders: ShelfAgendaSource {
+    let items: [ShelfAgendaReminder]
+
+    func permission(for kind: AgendaKind) -> ShelfAgendaPermission { .granted }
+    func requestFullAccess(for kind: AgendaKind) async throws -> Bool { true }
+    func events(in interval: DateInterval) async throws -> [ShelfAgendaEvent] { [] }
+    func incompleteReminders(calendar: Calendar) async throws -> [ShelfAgendaReminder] { items }
+    func completeReminder(_ id: String) throws { preconditionFailure("Sizing must not edit reminders") }
+}
 
 @main
 @MainActor
 enum NotchPickerChecks {
+    static let initialSizesOnly = CommandLine.arguments.contains("--initial-sizes")
     static var expandedSystemSurface = false
     static var systemIndicatorVisible = false
     static var fixtureNativeIslandControl = false
@@ -57,6 +79,10 @@ enum NotchPickerChecks {
 
     private static func run() async {
         let geometry = NotchDropGeometry.current()!
+        if initialSizesOnly {
+            await checkColdInlineSizes(geometry)
+            return
+        }
         let size = NSSize(width: 492, height: 412)
         let frame = geometry.shelfFrame(showsFeedback: false, size: size)
         check(frame.maxY == geometry.shelfTop && frame.midX == geometry.dropFrame.midX,
@@ -85,6 +111,85 @@ enum NotchPickerChecks {
         checkFirstDropTheme(geometry)
         checkReadingPrompter(geometry)
         await runPickerChecks(geometry)
+    }
+
+    private static func checkColdInlineSizes(_ geometry: NotchDropGeometry) async {
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in }, performHaptic: { _ in })
+        controller.refresh()
+        controller.openPassiveShelfForCheck(page: .tools)
+        controller.settleForCheck()
+        let window = controller.shelfWindowForCheck
+        check(!window.isKeyWindow && NSScreen.screens.allSatisfy { !$0.frame.intersects(window.frame) },
+              "initial sizing checks use an unkeyed panel outside every screen")
+
+        let resizing = MountResizeView()
+        var didResizeOnAttach = false
+        resizing.onAttach = { [weak resizing] in
+            guard let resizing else { return }
+            didResizeOnAttach = true
+            controller.resizeInlineDetail(resizing, to: NSSize(width: 436, height: 275))
+        }
+        check(controller.showInlineDetail(resizing, title: "Resize during mount", symbol: "square", size: NSSize(width: 436, height: 160)),
+              "the mount-time resizing fixture opens")
+        check(didResizeOnAttach && controller.inlineTargetForCheck.size == NSSize(width: 436, height: 275) &&
+              resizing.frame.height == 221, "a synchronous mount resize wins for the first target and viewport")
+        controller.sampleInlineMotionForCheck(after: 0.26)
+        check(window.frame.height == 275 && resizing.frame.height == 221, "the mount callback also wins at steady state")
+        controller.hideInlineDetail()
+        controller.sampleInlineMotionForCheck(after: 0.26)
+
+        func verify<Body: View>(_ body: Body, session: ShelfToolSession, title: String, height: CGFloat,
+                                expected: CGFloat) async {
+            let host = NSHostingView(rootView: body)
+            let wanted = NSSize(width: 436, height: expected)
+            check(session.present(host, title: title, symbol: "checklist", size: NSSize(width: 436, height: height)),
+                  "\(title) opens once without keyboard input")
+            check(controller.inlineTargetForCheck.size == wanted && host.frame.height == expected - 54,
+                  "\(title) has the full \(Int(expected)) pt target and \(Int(expected - 54)) pt viewport on mount")
+            controller.sampleInlineMotionForCheck(after: 0.08)
+            check(controller.inlineTargetForCheck.size == wanted && host.frame.height == expected - 54 &&
+                  window.frame.maxY == geometry.shelfTop, "\(title) keeps its reading viewport during expansion")
+            controller.sampleInlineMotionForCheck(after: 0.26)
+            try? await Task.sleep(for: .milliseconds(70))
+            check(window.frame.size == wanted && host.frame.height == expected - 54 && controller.isCurrentInlineDetail(host),
+                  "\(title) settles to the full viewport without editing a row")
+            controller.hideInlineDetail()
+            controller.sampleInlineMotionForCheck(after: 0.26)
+        }
+
+        let suite = "kr.flyjung.DynamicContinent.QA.Checklist.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite); controller.dismissForSettings() }
+        let rows: [[String: Any]] = (1...5).map { ["id": UUID().uuidString, "title": "Fixture checklist \($0)", "done": false] }
+        defaults.set(try! JSONSerialization.data(withJSONObject: rows), forKey: "shelfChecklist")
+        let checklist = ShelfToolSession(shelf: controller, previousApplication: nil, panelWidth: 436)
+        var reportedChecklistHeight: CGFloat?
+        await verify(ShelfChecklist(resize: { height in
+            reportedChecklistHeight = height
+            checklist.resize(toContentHeight: height)
+        }).defaultAppStorage(defaults),
+                     session: checklist, title: "Five checklist rows", height: 54 + ShelfChecklist.initialContentHeight(in: defaults),
+                     expected: 250)
+        check(reportedChecklistHeight == 196, "the mounted checklist measures the five real hosted rows")
+
+        controller.openPassiveShelfForCheck(page: .dashboard)
+        controller.settleForCheck()
+        let source = SeededReminders(items: (1...4).map {
+            ShelfAgendaReminder(id: String($0), title: "Fixture reminder \($0)", list: nil, due: nil, canComplete: true)
+        })
+        let agenda = ShelfAgendaStore(source: source)
+        await agenda.enableFromSettings(.reminders)
+        await agenda.refresh(.reminders)
+        let reminders = ShelfToolSession(shelf: controller, previousApplication: nil, panelWidth: 436)
+        var reportedRemindersHeight: CGFloat?
+        await verify(ShelfAgendaView(store: agenda, kind: .reminders, embedded: true, onContentHeightChange: { height in
+            reportedRemindersHeight = height
+            reminders.resize(toContentHeight: height)
+        }),
+                     session: reminders, title: "Four reminder rows",
+                     height: 54 + ShelfAgendaView.embeddedContentHeight(for: .reminders, store: agenda), expected: 275)
+        check(reportedRemindersHeight == 221, "the mounted reminders view measures the four real hosted rows")
     }
 
     private static func checkFirstDropTheme(_ geometry: NotchDropGeometry) {

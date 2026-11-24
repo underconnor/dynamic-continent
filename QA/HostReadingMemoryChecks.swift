@@ -58,6 +58,12 @@ final class FixtureNotch {
     var size = NSSize.zero
 
     func isCurrentInlineDetail(_ view: FixtureHostedView) -> Bool { current === view }
+    func showInlineDetail(_ view: FixtureHostedView, title: String, symbol: String, size: NSSize,
+                          focusesInput: Bool, onDismiss: () -> Void, pushes: Bool) -> Bool {
+        current = view
+        self.size = size
+        return true
+    }
     func setInlineReading(_ flag: Bool, for view: FixtureHostedView) { reading = flag }
     func setInlineInteractionHeld(_ flag: Bool, for view: FixtureHostedView) { held = flag }
     func resizeInlineDetail(_ view: FixtureHostedView, to size: NSSize) { self.size = size }
@@ -73,8 +79,13 @@ enum HostReadingMemoryChecks {
         let terminated = FixtureApplication("Closed", pid: 773)
         terminated.isTerminated = true
         let session = ShelfToolSession(shelf: shelf, previousApplication: finder, panelWidth: 436)
-        session.view = view
-        shelf.current = view
+        session.resize(toContentHeight: 156)
+        session.resize(toContentHeight: 180)
+        session.resize(toPanelSize: .zero)
+        check(shelf.size == .zero && !session.isCurrent, "pre-mount resize stays local to its session")
+        check(session.present(view, title: "Editor", symbol: "text.alignleft", size: NSSize(width: 436, height: 120)) &&
+              shelf.size == NSSize(width: 436, height: 234) && session.isCurrent,
+              "the latest valid pre-mount resize supplies the first presentation target")
 
         session.setReading(true)
         check(shelf.reading && FixtureWorkspace.frontmost === finder, "Read returns to the app used before entering the island")

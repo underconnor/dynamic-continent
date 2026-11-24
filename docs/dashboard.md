@@ -32,7 +32,7 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 
 이 Mac에서 시스템이 보고한 물리 노치는 59×40pt였다. 기존 버전은 가운데 45pt에서 호버를 시작했다. 양쪽 가장자리로 들어와 멈추는 경우, 음량 표시 중에 포인터가 나갔다가 다시 들어오는 경우, 노치 바로 아래에서 탭을 조작하는 경우를 각각 검사했다. [노치 경계](../build/v032-qa/physical-hover-layout.log)
 
-0.3.1에서 홈의 표시 높이는 232pt였고 미리 알림을 열면 166pt가 됐다. 0.3.2에서는 같은 경로의 전환 84개 표본에서 최저 높이가 232pt였다. 캘린더는 같은 창에서 너비 520pt, 높이 298pt로 열렸다. [화면 높이 측정](../build/v032-live/candidate-dd6fe2b7d3b0/scoped/reminders-visible-motion.json)
+0.3.1에서 홈의 표시 높이는 232pt였고 미리 알림을 열면 166pt가 됐다. 0.3.2에서는 같은 경로의 전환 84개 표본에서 최저 높이가 232pt였다. 캘린더는 같은 창에서 너비 520pt, 높이 298pt로 열렸다. 빌드 6에서는 목록을 열기 전에 저장된 행 수를 반영한다. 첫 표시와 전환 종료 때 다섯 줄 체크리스트는 250pt, 네 줄 미리 알림은 275pt였다. [화면 높이 측정](../build/v032-live/candidate-dd6fe2b7d3b0/scoped/reminders-visible-motion.json) · [첫 표시 크기 검사](../build/v032-qa/initial-sizes/picker.log)
 
 달력의 ‘오늘’과 월 이동 버튼은 Apple 캘린더의 탐색 방식을 따랐다. 한국어 다크와 영어 라이트 화면에서 두 자리 날짜, 주말, 오늘과 선택일, 다음 일정 표시를 확인했다. 미리 알림은 저장이 성공한 행만 완료로 표시하며, 다른 앱에서 완료를 취소하면 다음 조회에서 해당 행이 다시 활성화된다. 이 검사는 합성 일정과 미리 알림으로 진행했다. [Apple 캘린더 사용 설명서](https://support.apple.com/en-asia/guide/calendar/icl1010/mac)
 

@@ -506,7 +506,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openQuickNote: showQuickNote()
         case .openPrompter: showPrompter()
         case .openChecklist:
-            showTool(.checklist, height: 122, focusesInput: true) { session in ShelfChecklist(resize: session.resize(toContentHeight:)) }
+            showTool(.checklist, height: 54 + ShelfChecklist.initialContentHeight(), focusesInput: true) { session in
+                ShelfChecklist(resize: session.resize(toContentHeight:))
+            }
         case .openCalendar: showAgenda(.calendar)
         case .openReminders: showAgenda(.reminders)
         case .openShortcuts: openCompanion("com.apple.shortcuts", name: DCText("단축어"))
@@ -659,7 +661,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showAgenda(_ kind: AgendaKind) {
         let tool: NotchShelfTool = kind == .calendar ? .calendar : .reminders
-        showTool(tool, width: kind == .calendar ? 520 : 436, height: 54 + ShelfAgendaView.embeddedContentHeight(for: kind)) { session in
+        let height = 54 + ShelfAgendaView.embeddedContentHeight(for: kind, store: agenda)
+        showTool(tool, width: kind == .calendar ? 520 : 436, height: height) { session in
             ShelfAgendaView(store: self.agenda, kind: kind, embedded: true, openConnections: { [weak self] in
                 guard let self else { return }
                 notch.dismissForSettings()
@@ -686,9 +689,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !notch.isShelfVisible { notch.showShelf() }
         let session = ShelfToolSession(shelf: notch, previousApplication: previous, panelWidth: size.width)
         let host = NSHostingView(rootView: content(session).environment(\.locale, DCLanguage.current.locale))
-        session.view = host
-        notch.showInlineDetail(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput,
-                               onDismiss: session.end, pushes: pushes)
+        session.present(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput, pushes: pushes)
     }
 
     private func openShelfFromSettings() {

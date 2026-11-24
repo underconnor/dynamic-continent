@@ -500,8 +500,14 @@ struct ShelfAgendaView: View {
         case item(ShelfAgendaReminder.ID), refresh
     }
 
-    static func embeddedContentHeight(for kind: AgendaKind) -> CGFloat {
-        kind == .calendar ? 244 : 112
+    static func embeddedContentHeight(for kind: AgendaKind, store: ShelfAgendaStore? = nil) -> CGFloat {
+        if kind == .calendar { return 244 }
+        guard let store, store.access(for: .reminders) == .connected, case .loaded(let items) = store.reminders else { return 112 }
+        return remindersContentHeight(count: items.count, showError: store.completionFailure != nil)
+    }
+
+    private static func remindersContentHeight(count: Int, showError: Bool) -> CGFloat {
+        count == 0 ? 112 : 89 + 33 * CGFloat(min(count, 4)) + (showError ? 30 : 0)
     }
 
     private struct Refresh: Equatable {
@@ -529,11 +535,9 @@ struct ShelfAgendaView: View {
 
     private func embeddedHeight(wide: Bool) -> CGFloat {
         if kind == .calendar { return wide ? Self.embeddedContentHeight(for: kind) : 348 }
-        let compact = Self.embeddedContentHeight(for: kind)
-        let items = displayedReminders
-        guard store.access(for: kind) == .connected, !items.isEmpty else { return compact }
+        guard store.access(for: kind) == .connected else { return Self.embeddedContentHeight(for: kind) }
         let showError = store.completionFailure != nil || remindersReadFailed
-        return 89 + 33 * CGFloat(min(items.count, 4)) + (showError ? 30 : 0)
+        return Self.remindersContentHeight(count: displayedReminders.count, showError: showError)
     }
 
     private var displayedReminders: [ShelfAgendaReminder] {

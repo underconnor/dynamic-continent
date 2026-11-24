@@ -4,11 +4,13 @@ import Combine
 /// Keeps the reading app for one detail. A callback from a dismissed view cannot change focus.
 @MainActor
 final class ShelfToolSession {
-    weak var view: NSView?
+    private weak var view: NSView?
     private weak var shelf: NotchDropController?
     private var previousApplication: NSRunningApplication?
     private let panelWidth: CGFloat
     private var applicationObservation: AnyCancellable?
+    private var acceptsInitialSize = true
+    private var initialSize: NSSize?
 
     init(shelf: NotchDropController, previousApplication: NSRunningApplication?, panelWidth: CGFloat) {
         self.panelWidth = panelWidth
@@ -19,6 +21,20 @@ final class ShelfToolSession {
     var isCurrent: Bool {
         guard let view, let shelf else { return false }
         return shelf.isCurrentInlineDetail(view)
+    }
+
+    @discardableResult
+    func present(_ view: NSView, title: String, symbol: String, size: NSSize,
+                 focusesInput: Bool = false, pushes: Bool = false) -> Bool {
+        guard acceptsInitialSize, let shelf else { return false }
+        let destination = initialSize ?? size
+        initialSize = nil
+        acceptsInitialSize = false
+        self.view = view
+        let shown = shelf.showInlineDetail(view, title: title, symbol: symbol, size: destination,
+                                           focusesInput: focusesInput, onDismiss: end, pushes: pushes)
+        if !shown { end() }
+        return shown
     }
 
     func setReading(_ reading: Bool) {
@@ -46,6 +62,10 @@ final class ShelfToolSession {
     }
 
     func resize(toPanelSize size: NSSize) {
+        if acceptsInitialSize {
+            if size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 { initialSize = size }
+            return
+        }
         guard isCurrent, let view else { return }
         shelf?.resizeInlineDetail(view, to: size)
     }
@@ -56,6 +76,8 @@ final class ShelfToolSession {
     }
 
     func end() {
+        acceptsInitialSize = false
+        initialSize = nil
         applicationObservation = nil
         previousApplication = nil
         view = nil
