@@ -36,7 +36,7 @@ xcrun swiftc -swift-version 6 -emit-module -emit-library -static -module-name Is
 xcrun swiftc -swift-version 6 -I "$work" -L "$work" -lIslandCore \
     "$repo/Sources/Host/DCLocalization.swift" "$repo/Sources/Host/DCShelfError.swift" \
     "$repo/Sources/Host/AIProviderMark.swift" "$repo/Sources/Host/NotchShelfView.swift" \
-    "$repo/Sources/Host/NotchShelfDashboard.swift" "$repo/Sources/Host/NotchShelfTools.swift" \
+    "$repo/Sources/Host/NotchShelfDashboard.swift" "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/ShelfCatalog.swift" \
     "$repo/Sources/Host/NotchDropPanels.swift" "$repo/Sources/Host/SystemAirDrop.swift" \
     "$repo/Sources/ActivityHost/NativeActivityBridge.swift" "$work/HostSessionModel.swift" \
     "$repo/Sources/Host/ShelfImageConversion.swift" "$repo/QA/ImageConversionChecks.swift" \

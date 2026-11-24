@@ -314,7 +314,37 @@ final class NotchPanel: NSPanel {
         if event.type == .keyDown, event.keyCode == 48, modifiers == .shift, onBacktab?() == true { return }
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}",
            modifiers.isEmpty, onEscape?() == true { return }
+        if event.type == .keyDown, performTextEditingCommand(event, modifiers: modifiers) { return }
         super.sendEvent(event)
+    }
+
+    private func performTextEditingCommand(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        // Nonactivating panels can receive key events without application menu dispatch.
+        guard modifiers == .command || modifiers == [.command, .shift],
+              isKeyWindow, let editor = firstResponder as? NSTextView, editor.window === self,
+              editor.isEditable, !editor.isHiddenOrHasHiddenAncestor,
+              let key = event.characters?.lowercased() else { return false }
+        if key == "z", let undo = editor.undoManager {
+            if modifiers == .command, undo.canUndo {
+                undo.undo()
+                return true
+            }
+            if modifiers == [.command, .shift], undo.canRedo {
+                undo.redo()
+                return true
+            }
+            return false
+        }
+        guard modifiers == .command else { return false }
+        let action: Selector
+        switch key {
+        case "a": action = #selector(NSText.selectAll(_:))
+        case "c": action = #selector(NSText.copy(_:))
+        case "v": action = #selector(NSText.paste(_:))
+        case "x": action = #selector(NSText.cut(_:))
+        default: return false
+        }
+        return NSApp.sendAction(action, to: editor, from: self)
     }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {

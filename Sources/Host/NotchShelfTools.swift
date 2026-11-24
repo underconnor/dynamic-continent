@@ -2,7 +2,6 @@ import AppKit
 
 @MainActor
 final class NotchShelfTools: NSView {
-    fileprivate static let columns = 3
     private static let gridGap: CGFloat = 7
     private static let toolbarHeight: CGFloat = 24
 
@@ -13,9 +12,10 @@ final class NotchShelfTools: NSView {
     private let edit = ShelfControl(title: DCText("도구 편집"), style: .link)
     private let add = ShelfControl(title: DCText("도구 추가"), icon: "plus")
     private let empty = NSTextField(labelWithString: DCText("표시할 도구가 없습니다."))
-    private let dragHint = NSTextField(labelWithString: DCText("타일을 끌어 이동"))
+    private let dragHint = NSTextField(labelWithString: DCText("드래그 · 방향키"))
     private var state = NotchShelfState()
     private var editing = false
+    private var footerMessage: String?
     private var menuTracking = false
     private var dragTracking = false
     private var dropTarget: NotchShelfTool? {
@@ -26,6 +26,7 @@ final class NotchShelfTools: NSView {
     }
 
     var onAction: ((NotchShelfAction) -> Void)?
+    var onAdd: (() -> Void)?
     var onControlsChanged: (() -> Void)?
     var keyControls: [ShelfControl] { controls(for: state.visibleTools) + [add, edit] }
     var isTracking: Bool { menuTracking || dragTracking }
@@ -39,8 +40,11 @@ final class NotchShelfTools: NSView {
         configureLabel(empty, size: 13, color: .secondaryLabelColor)
         configureLabel(dragHint, size: 11, color: .secondaryLabelColor)
         empty.alignment = .center
-        add.setAccessibilityRole(.menuButton)
-        add.handler = { [weak self] in self?.showAddMenu() }
+        add.handler = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(add)
+            onAdd?()
+        }
         edit.handler = { [weak self] in
             guard let self else { return }
             setEditing(!editing)
@@ -69,31 +73,41 @@ final class NotchShelfTools: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     static var maximumHeight: CGFloat {
-        gridHeight(toolCount: NotchShelfTool.allCases.count, density: .comfortable) + toolbarHeight
+        gridHeight(toolCount: NotchShelfTool.allCases.count, columns: 3, density: .comfortable) + toolbarHeight
     }
 
     static func height(for state: NotchShelfState) -> CGFloat {
-        gridHeight(toolCount: state.visibleTools.count, density: state.density) + toolbarHeight
+        gridHeight(toolCount: state.visibleTools.count, columns: state.toolColumns.rawValue,
+                   density: state.density) + toolbarHeight
     }
 
     private static func tileHeight(for density: NotchShelfDensity) -> CGFloat { density == .compact ? 64 : 68 }
 
-    private static func gridHeight(toolCount: Int, density: NotchShelfDensity) -> CGFloat {
+    private static func gridHeight(toolCount: Int, columns: Int, density: NotchShelfDensity) -> CGFloat {
         guard toolCount > 0 else { return 33 }
-        let rows = (toolCount + columns - 1) / columns
-        return CGFloat(rows) * tileHeight(for: density) + CGFloat(rows - 1) * gridGap
+        return ShelfBoardGrid.height(count: toolCount, columns: columns, tileHeight: tileHeight(for: density), gap: gridGap)
     }
 
     func update(state: NotchShelfState) {
         self.state = state
         let shown = state.visibleTools
-        for (tool, tile) in tiles { tile.isHidden = !shown.contains(tool) }
+        for (tool, tile) in tiles {
+            tile.isHidden = !shown.contains(tool)
+            tile.rowStride = state.toolColumns.rawValue
+        }
         tiles[.copyLastColor]?.updateColor(state.lastSampledColor)
         let arranged: [NSView] = controls(for: shown + NotchShelfTool.allCases.filter { !shown.contains($0) })
             + [empty, dragHint, add, edit]
         if subviews != arranged { subviews = arranged }
         empty.isHidden = !shown.isEmpty
         updateRemoveButtons()
+        updateToolbar()
+        needsLayout = true
+    }
+
+    func setFooterMessage(_ message: String?) {
+        guard footerMessage != message else { return }
+        footerMessage = message
         updateToolbar()
         needsLayout = true
     }
@@ -112,30 +126,23 @@ final class NotchShelfTools: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width
-        let gap = Self.gridGap
-        let widthPerColumn = (width - CGFloat(Self.columns - 1) * gap) / CGFloat(Self.columns)
         let tileHeight = Self.tileHeight(for: state.density)
+        let grid = ShelfBoardGrid(bounds: bounds, columns: state.toolColumns.rawValue,
+                                  tileHeight: tileHeight, gap: Self.gridGap)
         let tools = state.visibleTools
         for (index, tool) in tools.enumerated() {
             guard let tile = tiles[tool] else { continue }
-            let x = CGFloat(index % Self.columns) * (widthPerColumn + gap)
-            let top = CGFloat(index / Self.columns) * (tileHeight + gap)
-            place(tile, x: x, top: top, width: widthPerColumn, height: tileHeight)
-            if let remove = removeButtons[tool] {
-                place(remove, x: x + widthPerColumn - 28, top: top + 3, width: 24, height: 24)
-            }
+            tile.frame = grid.frame(at: index)
+            removeButtons[tool]?.frame = NSRect(x: tile.frame.maxX - 28, y: tile.frame.maxY - 27,
+                                               width: 24, height: 24)
         }
         place(empty, x: 6, top: 7, width: width - 12, height: 19)
-        let top = Self.gridHeight(toolCount: tools.count, density: state.density) + 3
-        let addX: CGFloat = tools.isEmpty && !editing ? (width - 100) / 2 : 0
+        let top = Self.gridHeight(toolCount: tools.count, columns: state.toolColumns.rawValue, density: state.density) + 3
+        let addX: CGFloat = tools.isEmpty && !editing && footerMessage == nil ? (width - 100) / 2 : 0
         place(add, x: addX, top: top, width: 100, height: 21)
         let hintX: CGFloat = add.isHidden ? 3 : 103
-        place(dragHint, x: hintX, top: top + 3, width: width - 112 - hintX, height: 16)
+        place(dragHint, x: hintX, top: top + 3, width: max(0, width - (edit.isHidden ? 0 : 112) - hintX), height: 16)
         place(edit, x: width - 110, top: top, width: 110, height: 21)
-    }
-
-    private var addableTools: [NotchShelfTool] {
-        state.availableTools.filter { !state.tools.contains($0) }
     }
 
     private func controls(for tools: [NotchShelfTool]) -> [ShelfControl] {
@@ -148,9 +155,12 @@ final class NotchShelfTools: NSView {
     }
 
     private func updateToolbar() {
-        add.isHidden = addableTools.isEmpty || (!editing && !state.visibleTools.isEmpty)
+        add.isHidden = !editing && !state.visibleTools.isEmpty
         edit.isHidden = !editing && state.visibleTools.isEmpty
-        dragHint.isHidden = !editing || state.visibleTools.count < 2
+        dragHint.stringValue = footerMessage ?? DCText("드래그 · 방향키")
+        dragHint.toolTip = footerMessage ?? DCText("타일을 끌거나 방향키로 이동합니다.")
+        dragHint.lineBreakMode = .byTruncatingTail
+        dragHint.isHidden = footerMessage == nil && (!editing || state.visibleTools.count < 2)
         edit.setLinkTitle(editing ? DCText("완료") : DCText("도구 편집"),
                           label: editing ? DCText("도구 편집 완료") : DCText("도구 편집"))
     }
@@ -168,18 +178,6 @@ final class NotchShelfTools: NSView {
         updateToolbar()
         onControlsChanged?()
         needsLayout = true
-    }
-
-    private func showAddMenu() {
-        let menu = NSMenu(title: DCText("도구 추가"))
-        for tool in addableTools {
-            let item = NSMenuItem(title: tool.title, action: #selector(addTool(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
-            item.target = self
-            item.representedObject = tool.rawValue
-            menu.addItem(item)
-        }
-        show(menu, for: add)
     }
 
     private func showEditMenu(_ tile: ShelfToolTile) {
@@ -208,12 +206,6 @@ final class NotchShelfTools: NSView {
         defer { menuTracking = false }
         let y = control.isFlipped ? control.bounds.maxY : control.bounds.minY
         menu.popUp(positioning: nil, at: NSPoint(x: 4, y: y), in: control)
-    }
-
-    @objc private func addTool(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let tool = NotchShelfTool(rawValue: raw),
-              addableTools.contains(tool) else { return }
-        onAction?(.setTools(NotchShelfPreferences.validTools(state.tools + [tool])))
     }
 
     @objc private func editTool(_ sender: NSMenuItem) {
@@ -253,16 +245,10 @@ final class NotchShelfTools: NSView {
     private func reorder(_ source: NotchShelfTool, at point: NSPoint, finished: Bool) {
         let location = convert(point, from: nil)
         let order = state.visibleTools
-        let halfGap = Self.gridGap / 2
-        guard editing, order.contains(source), bounds.contains(location) else { dropTarget = nil; return }
-        let tile = order.first { tiles[$0]?.frame.insetBy(dx: -halfGap, dy: -halfGap).contains(location) == true }
-        // The unoccupied slots after the final tile represent the end of the board.
-        let last = order.last.flatMap { tool -> NotchShelfTool? in
-            guard let frame = tiles[tool]?.frame, location.x >= frame.maxX,
-                  location.y >= frame.minY && location.y <= frame.maxY else { return nil }
-            return tool
-        }
-        let target = tile ?? last
+        guard editing, order.contains(source) else { dropTarget = nil; return }
+        let grid = ShelfBoardGrid(bounds: bounds, columns: state.toolColumns.rawValue,
+                                  tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
+        let target = grid.targetIndex(at: location, count: order.count).map { order[$0] }
         if finished {
             if let target { move(source, to: target) }
         } else {
@@ -297,7 +283,7 @@ private final class ShelfToolTile: ShelfBoardTile {
 
     init(tool: NotchShelfTool) {
         self.tool = tool
-        name = NSTextField(labelWithString: tool == .colorPicker ? DCText("색상 추출") : tool.title)
+        name = NSTextField(labelWithString: tool.title)
         super.init(label: DCText("%@ 열기", tool.title), style: .hero)
         iconPlate.wantsLayer = true
         iconPlate.layer?.cornerCurve = .continuous
@@ -342,17 +328,6 @@ private final class ShelfToolTile: ShelfBoardTile {
         iconPlate.layer?.backgroundColor = accent.withAlphaComponent(dark ? 0.16 : 0.12).cgColor
         icon.contentTintColor = accent
         updateBorder()
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if let moveSelection {
-            switch event.specialKey {
-            case .upArrow: moveSelection(-NotchShelfTools.columns); return
-            case .downArrow: moveSelection(NotchShelfTools.columns); return
-            default: break
-            }
-        }
-        super.keyDown(with: event)
     }
 
     override func layout() {

@@ -51,7 +51,7 @@ struct ShelfWeatherReading: Codable, Sendable {
 }
 
 enum ShelfWeatherAPI {
-    static let license = URL(string: "https://open-meteo.com/en/license")!
+    static let license = URL(string: "https://open-meteo.com/en/terms")!
     static let geoNames = URL(string: "https://www.geonames.org/")!
 
     private static let session: URLSession = {

@@ -18,7 +18,7 @@ cp "$repo/Resources/Localization/"*-en.json "$fixture/Resources/Localization/"
 binary="$fixture/MacOS/AgendaChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" \
     "$repo/Sources/Host/NotchShelfView.swift" "$repo/Sources/Host/NotchShelfDashboard.swift" \
-    "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
+    "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/ShelfCatalog.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
     "$repo/Sources/Host/AIProviderMark.swift" \
     "$repo/Sources/Host/ShelfAgenda.swift" "$repo/QA/AgendaChecks.swift" -o "$binary"
 "$binary" "$output" "$@"

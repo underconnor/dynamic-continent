@@ -30,7 +30,7 @@ cat > "$app/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 binary="$app/MacOS/NotchAccessibilityChecks"
-xcrun swiftc -swift-version 6 "$repo/Sources/Host/NotchShelfView.swift" "$repo/Sources/Host/NotchShelfDashboard.swift" "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
+xcrun swiftc -swift-version 6 "$repo/Sources/Host/NotchShelfView.swift" "$repo/Sources/Host/NotchShelfDashboard.swift" "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/ShelfCatalog.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
     "$repo/Sources/Host/DCLocalization.swift" "$repo/Sources/Host/AIProviderMark.swift" "$repo/QA/NotchAccessibilityChecks.swift" -o "$binary"
 "$binary" "$1"
 for pane in tools dashboard allTools; do

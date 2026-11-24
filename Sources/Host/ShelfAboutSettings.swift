@@ -1,0 +1,47 @@
+import SwiftUI
+
+struct ShelfAboutSettings: View {
+    var body: some View {
+        Section {
+            LabeledContent {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("Dynamic Continent").font(.headline)
+                    Text(version).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            } label: {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable().frame(width: 52, height: 52)
+                    .accessibilityHidden(true)
+            }
+            LabeledContent(DCText("개발자"), value: DCText("정지원"))
+            LabeledContent(DCText("웹사이트")) {
+                Link("flyjung.kr", destination: URL(string: "https://flyjung.kr")!)
+            }
+        }
+        Section(DCText("데이터 출처 및 라이선스")) {
+            LabeledContent(DCText("날씨 데이터")) {
+                Link("Open-Meteo", destination: ShelfWeatherAPI.license)
+            }
+            LabeledContent(DCText("도시 데이터")) {
+                Link("GeoNames", destination: URL(string: "https://www.geonames.org/export/")!)
+            }
+            LabeledContent(DCText("날씨·도시 데이터 라이선스")) {
+                Link("CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+            }
+            LabeledContent(DCText("지도 데이터")) {
+                Link("Apple Maps", destination: URL(string: "https://www.apple.com/legal/internet-services/maps/terms-en.html")!)
+            }
+        }
+        Section(DCText("서비스 로고")) {
+            LabeledContent("Codex", value: "OpenAI")
+            LabeledContent("Claude", value: "Anthropic")
+        }
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let release = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return DCText("버전 %@ (빌드 %@)", release, build)
+    }
+}

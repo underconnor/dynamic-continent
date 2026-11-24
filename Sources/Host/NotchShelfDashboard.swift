@@ -100,10 +100,13 @@ final class NotchShelfDashboard: NSView {
     private static let gridGap: CGFloat = 8
     private static let toolbarHeight: CGFloat = 24
     private let tiles = Dictionary(uniqueKeysWithValues: NotchShelfWidget.allCases.map { ($0, ShelfWidgetTile(widget: $0)) })
+    private let removeButtons = Dictionary(uniqueKeysWithValues: NotchShelfWidget.allCases.map { widget in
+        (widget, ShelfControl(icon: "minus.circle", label: DCText("%@ 위젯 제거", widget.title)))
+    })
     private let edit = ShelfControl(title: DCText("위젯 편집"), style: .link, trailingSymbol: "slider.horizontal.3")
     private let add = ShelfControl(title: DCText("위젯 추가"), icon: "plus")
     private let empty = NSTextField(labelWithString: DCText("표시할 위젯이 없습니다."))
-    private let dragHint = NSTextField(labelWithString: DCText("끌어서 위젯 순서 변경"))
+    private let dragHint = NSTextField(labelWithString: DCText("드래그 · 방향키"))
     private var state = NotchShelfState()
     private var editing = false
     private var menuTracking = false
@@ -119,6 +122,7 @@ final class NotchShelfDashboard: NSView {
 
     var onOpen: ((NotchShelfWidget) -> Void)?
     var onChange: (([NotchShelfWidget]) -> Void)?
+    var onAdd: (() -> Void)?
     var onControlsChanged: (() -> Void)?
     var isTracking: Bool { menuTracking || dragTracking }
 
@@ -130,9 +134,13 @@ final class NotchShelfDashboard: NSView {
         setAccessibilityLabel(DCText("대시보드 위젯"))
         configureLabel(empty, size: 13, color: .secondaryLabelColor)
         configureLabel(dragHint, size: 11, color: .secondaryLabelColor)
+        dragHint.toolTip = DCText("타일을 끌거나 방향키로 이동합니다.")
         empty.alignment = .center
-        add.setAccessibilityRole(.menuButton)
-        add.handler = { [weak self] in self?.showAddMenu() }
+        add.handler = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(add)
+            onAdd?()
+        }
         edit.handler = { [weak self] in
             guard let self else { return }
             setEditing(!editing)
@@ -150,6 +158,10 @@ final class NotchShelfDashboard: NSView {
             }
             addSubview(tile)
         }
+        for (widget, remove) in removeButtons {
+            remove.handler = { [weak self] in self?.removeWidget(widget) }
+            addSubview(remove)
+        }
         [empty, dragHint, add, edit].forEach { addSubview($0) }
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
             NotificationCenter.default.addObserver(self, selector: #selector(systemTimeChanged), name: name, object: nil)
@@ -163,14 +175,23 @@ final class NotchShelfDashboard: NSView {
         gridHeight(for: state) + toolbarHeight
     }
 
+    static var maximumHeight: CGFloat {
+        ShelfBoardGrid.height(count: NotchShelfWidget.allCases.count, columns: 2,
+                              tileHeight: tileHeight(for: .comfortable), gap: gridGap) + toolbarHeight
+    }
+
     private static func gridHeight(for state: NotchShelfState) -> CGFloat {
-        let rows = max(1, (state.visibleWidgets.count + 1) / 2)
-        return CGFloat(rows) * tileHeight(for: state.density) + CGFloat(rows - 1) * gridGap
+        ShelfBoardGrid.height(count: state.visibleWidgets.count, columns: state.homeColumns.rawValue,
+                              tileHeight: tileHeight(for: state.density), gap: gridGap)
     }
 
     private static func tileHeight(for density: NotchShelfDensity) -> CGFloat { density == .compact ? 62 : 66 }
 
-    var keyControls: [ShelfControl] { state.visibleWidgets.compactMap { tiles[$0] } + [add, edit] }
+    var keyControls: [ShelfControl] { controls(for: state.visibleWidgets) + [add, edit] }
+
+    private func controls(for widgets: [NotchShelfWidget]) -> [ShelfControl] {
+        widgets.flatMap { [tiles[$0], removeButtons[$0]].compactMap { $0 } }
+    }
 
     func update(state: NotchShelfState) {
         self.state = state
@@ -178,9 +199,10 @@ final class NotchShelfDashboard: NSView {
         let ordered = visible + NotchShelfWidget.allCases.filter { !visible.contains($0) }
         for (widget, tile) in tiles {
             tile.isHidden = !visible.contains(widget)
+            tile.rowStride = state.homeColumns.rawValue
             tile.setContent(state.widgetContent[widget] ?? placeholder(for: widget))
         }
-        let arranged = ordered.compactMap { tiles[$0] } + [empty, dragHint, add, edit]
+        let arranged: [NSView] = controls(for: ordered) + [empty, dragHint, add, edit]
         if subviews != arranged { subviews = arranged }
         empty.isHidden = !visible.isEmpty
         updateToolbar()
@@ -243,6 +265,7 @@ final class NotchShelfDashboard: NSView {
         edit.applyPalette(accent: accent, dark: dark)
         add.applyPalette(accent: accent, dark: dark)
         for tile in tiles.values { tile.applyWidgetPalette(accent: accent, dark: dark) }
+        for button in removeButtons.values { button.applyPalette(accent: accent, dark: dark) }
     }
 
     private func setEditing(_ editing: Bool) {
@@ -260,11 +283,11 @@ final class NotchShelfDashboard: NSView {
     }
 
     private func updateToolbar() {
-        let available = state.availableWidgets.filter { !state.widgets.contains($0) }
-        add.isHidden = !editing || available.isEmpty
+        add.isHidden = !editing && !state.visibleWidgets.isEmpty
         dragHint.isHidden = !editing || state.visibleWidgets.count < 2
         edit.setLinkTitle(editing ? DCText("완료") : DCText("위젯 편집"),
                           label: editing ? DCText("위젯 편집 완료") : DCText("위젯 편집"))
+        for (widget, button) in removeButtons { button.isHidden = !editing || !state.visibleWidgets.contains(widget) }
     }
 
     private func placeholder(for widget: NotchShelfWidget) -> NotchShelfWidgetContent {
@@ -293,13 +316,14 @@ final class NotchShelfDashboard: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width
-        let gap = Self.gridGap
-        let tileWidth = max(0, (width - gap) / 2)
         let tileHeight = Self.tileHeight(for: state.density)
+        let grid = ShelfBoardGrid(bounds: bounds, columns: state.homeColumns.rawValue,
+                                  tileHeight: tileHeight, gap: Self.gridGap)
         for (index, widget) in state.visibleWidgets.enumerated() {
             guard let tile = tiles[widget] else { continue }
-            place(tile, x: CGFloat(index % 2) * (tileWidth + gap), top: CGFloat(index / 2) * (tileHeight + gap),
-                  width: tileWidth, height: tileHeight)
+            tile.frame = grid.frame(at: index)
+            removeButtons[widget]?.frame = NSRect(x: tile.frame.maxX - 28, y: tile.frame.maxY - 27,
+                                                   width: 24, height: 24)
         }
         place(empty, x: 6, top: (tileHeight - 19) / 2, width: width - 12, height: 19)
         let top = Self.gridHeight(for: state) + 3
@@ -307,18 +331,6 @@ final class NotchShelfDashboard: NSView {
         let hintX: CGFloat = add.isHidden ? 3 : 111
         place(dragHint, x: hintX, top: top + 3, width: width - 116 - hintX, height: 16)
         place(edit, x: width - 115, top: top, width: 115, height: 21)
-    }
-
-    private func showAddMenu() {
-        let menu = makeMenu(title: DCText("위젯 추가"))
-        for widget in state.availableWidgets where !state.widgets.contains(widget) {
-            let item = NSMenuItem(title: widget.title, action: #selector(addWidget(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: widget.symbol, accessibilityDescription: nil)
-            item.target = self
-            item.representedObject = widget.rawValue
-            menu.addItem(item)
-        }
-        show(menu, for: add)
     }
 
     private func showWidgetMenu(_ tile: ShelfWidgetTile) {
@@ -353,20 +365,25 @@ final class NotchShelfDashboard: NSView {
         menu.popUp(positioning: nil, at: NSPoint(x: 4, y: y), in: control)
     }
 
-    @objc private func addWidget(_ sender: NSMenuItem) {
-        guard let rawValue = sender.representedObject as? String, let widget = NotchShelfWidget(rawValue: rawValue),
-              state.availableWidgets.contains(widget), !state.widgets.contains(widget) else { return }
-        onChange?(NotchShelfPreferences.validWidgets(state.widgets + [widget]))
-    }
-
     @objc private func editWidget(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String, let widget = NotchShelfWidget(rawValue: rawValue),
               editing && state.visibleWidgets.contains(widget) else { return }
         if sender.tag == 0 {
-            onChange?(state.widgets.filter { $0 != widget })
+            removeWidget(widget)
         } else {
             move(widget, by: sender.tag)
         }
+    }
+
+    private func removeWidget(_ widget: NotchShelfWidget) {
+        let visible = state.visibleWidgets
+        guard editing, let index = visible.firstIndex(of: widget) else { return }
+        if let window, let focus = window.firstResponder,
+           focus === tiles[widget] || focus === removeButtons[widget] {
+            let next = visible.indices.contains(index + 1) ? index + 1 : index - 1
+            window.makeFirstResponder(visible.indices.contains(next) ? tiles[visible[next]] : edit)
+        }
+        onChange?(state.widgets.filter { $0 != widget })
     }
 
     private func move(_ widget: NotchShelfWidget, by offset: Int) {
@@ -384,12 +401,11 @@ final class NotchShelfDashboard: NSView {
 
     private func reorder(_ source: NotchShelfWidget, at point: NSPoint, finished: Bool) {
         let location = convert(point, from: nil)
-        let halfGap = Self.gridGap / 2
         let visible = state.visibleWidgets
-        guard editing, visible.contains(source), bounds.contains(location) else { highlightedWidget = nil; return }
-        let target = visible.first {
-            tiles[$0]?.frame.insetBy(dx: -halfGap, dy: -halfGap).contains(location) == true
-        }
+        guard editing, visible.contains(source) else { highlightedWidget = nil; return }
+        let grid = ShelfBoardGrid(bounds: bounds, columns: state.homeColumns.rawValue,
+                                  tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
+        let target = grid.targetIndex(at: location, count: visible.count).map { visible[$0] }
         if finished {
             if let target { move(source, to: target) }
         } else {
@@ -407,7 +423,6 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     private let subtitle = NSTextField(labelWithString: "")
     private let calendarDay: NSTextField?
     private let calendarDivider: NSView?
-    private let editMark = NSImageView()
     private var widgetAccent = NSColor.controlAccentColor
     private var calendarInk = NSColor.systemRed
     private var content: NotchShelfWidgetContent?
@@ -418,7 +433,7 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         didSet {
             setAccessibilityRole(editing ? .menuButton : .button)
             allowsReordering = editing
-            editMark.isHidden = !editing
+            setAccessibilityHelp(editing ? DCText("타일을 끌거나 방향키로 이동합니다.") : nil)
             value.textColor = editing ? .secondaryLabelColor : .labelColor
             updateBorder()
             needsLayout = true
@@ -437,15 +452,10 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         symbol.image = NSImage(systemSymbolName: widget.symbol, accessibilityDescription: nil)
         symbol.symbolConfiguration = .init(pointSize: 12, weight: .medium)
         symbol.imageScaling = .scaleProportionallyDown
-        editMark.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
-        editMark.symbolConfiguration = .init(pointSize: 11, weight: .medium)
-        editMark.contentTintColor = .secondaryLabelColor
-        editMark.imageScaling = .scaleProportionallyDown
-        editMark.isHidden = true
         configureLabel(caption, size: 11, weight: .medium, color: .secondaryLabelColor)
         configureLabel(value, size: widget == .quickNote || widget == .agenda ? 13 : 14, weight: .semibold)
         configureLabel(subtitle, size: 11, color: .secondaryLabelColor)
-        for child in [symbol, caption, value, subtitle, editMark] {
+        for child in [symbol, caption, value, subtitle] {
             child.setAccessibilityElement(false)
             addSubview(child)
         }
@@ -518,7 +528,6 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         let top: CGFloat = 8
         place(symbol, x: 11, top: top, width: 14, height: 14)
         place(caption, x: 31, top: top - 1, width: bounds.width - (editing ? 56 : 41), height: 16)
-        place(editMark, x: bounds.width - 25, top: top, width: 14, height: 14)
         if showsLargeValue {
             place(value, x: 10, top: top + 14, width: bounds.width - 20, height: 25)
             place(subtitle, x: 10, top: top + 38, width: bounds.width - 20, height: 14)
@@ -529,18 +538,25 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     }
 
     private func layoutCalendar(day: NSTextField, divider: NSView) {
-        let dateWidth: CGFloat = 54
-        let detailsX = dateWidth + 9
-        let detailsWidth = bounds.width - detailsX - (editing ? 29 : 10)
-        place(caption, x: 11, top: 8, width: dateWidth - 16, height: 14)
-        place(day, x: 9, top: 20, width: dateWidth - 12, height: 35)
+        let narrow = bounds.width < 145
+        let dateWidth: CGFloat = narrow ? 48 : 54
+        let detailsX = dateWidth + (narrow ? 5 : 9)
+        caption.font = .systemFont(ofSize: narrow ? 10 : 11, weight: .medium)
+        day.font = .monospacedDigitSystemFont(ofSize: narrow ? 25 : 28, weight: .semibold)
+        place(caption, x: narrow ? 7 : 11, top: 8, width: dateWidth - (narrow ? 8 : 16), height: 14)
+        place(day, x: narrow ? 7 : 9, top: 20, width: dateWidth - (narrow ? 8 : 12), height: 35)
         place(divider, x: dateWidth, top: 10, width: 1, height: bounds.height - 20)
-        place(editMark, x: bounds.width - 25, top: 8, width: 14, height: 14)
+        let fullWidth = bounds.width - detailsX - 10
         if subtitle.isHidden {
-            place(value, x: detailsX, top: (bounds.height - 32) / 2, width: detailsWidth, height: 32)
+            let top = editing ? bounds.height - 32 : (bounds.height - 32) / 2
+            place(value, x: detailsX, top: top, width: fullWidth, height: 32)
         } else {
-            place(subtitle, x: detailsX, top: 9, width: detailsWidth, height: 14)
-            place(value, x: detailsX, top: 24, width: detailsWidth, height: bounds.height - 29)
+            subtitle.font = .systemFont(ofSize: editing && narrow ? 10 : 11)
+            let timingWidth = bounds.width - detailsX - (editing ? 28 : 10)
+            place(subtitle, x: detailsX, top: 9, width: timingWidth, height: 14)
+            let top: CGFloat = editing ? 26 : 24
+            let bottom: CGFloat = narrow ? 2 : 5
+            place(value, x: detailsX, top: top, width: fullWidth, height: bounds.height - top - bottom)
         }
     }
 
@@ -553,8 +569,39 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     }
 }
 
+struct ShelfBoardGrid {
+    let bounds: NSRect
+    let columns: Int
+    let tileHeight: CGFloat
+    let gap: CGFloat
+
+    static func height(count: Int, columns: Int, tileHeight: CGFloat, gap: CGFloat) -> CGFloat {
+        let rows = max(1, (count + columns - 1) / columns)
+        return CGFloat(rows) * tileHeight + CGFloat(rows - 1) * gap
+    }
+
+    private var tileWidth: CGFloat { max(0, (bounds.width - CGFloat(columns - 1) * gap) / CGFloat(columns)) }
+
+    func frame(at index: Int) -> NSRect {
+        let x = bounds.minX + CGFloat(index % columns) * (tileWidth + gap)
+        let y = bounds.maxY - CGFloat(index / columns) * (tileHeight + gap) - tileHeight
+        return NSRect(x: x, y: y, width: tileWidth, height: tileHeight)
+    }
+
+    func targetIndex(at point: NSPoint, count: Int) -> Int? {
+        let top = bounds.maxY - point.y
+        let height = Self.height(count: count, columns: columns, tileHeight: tileHeight, gap: gap)
+        guard count > 0, bounds.contains(point), top <= height else { return nil }
+        let column = min(columns - 1, Int((point.x - bounds.minX + gap / 2) / (tileWidth + gap)))
+        let row = Int((top + gap / 2) / (tileHeight + gap))
+        // Vacant cells in the last row share the final live tile's destination.
+        return min(count - 1, row * columns + column)
+    }
+}
+
 @MainActor
 class ShelfBoardTile: ShelfControl {
+    var rowStride = 1
     var onReorder: ((_ windowPoint: NSPoint, _ finished: Bool) -> Void)?
     var onDragTracking: ((Bool) -> Void)?
     var allowsReordering = false {
@@ -570,6 +617,17 @@ class ShelfBoardTile: ShelfControl {
     override func resetCursorRects() {
         super.resetCursorRects()
         if allowsReordering { addCursorRect(bounds, cursor: .openHand) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if let moveSelection {
+            switch event.specialKey {
+            case .upArrow: moveSelection(-rowStride); return
+            case .downArrow: moveSelection(rowStride); return
+            default: break
+            }
+        }
+        super.keyDown(with: event)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {

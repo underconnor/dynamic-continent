@@ -9,7 +9,7 @@ final class HostSettingsSelection: ObservableObject {
 }
 
 enum HostSettingsPane: String, CaseIterable {
-    case general, appearance, dashboard, tools, usage, connections, files, labs
+    case general, appearance, dashboard, tools, usage, connections, files, labs, about
 
     var title: String {
         switch self {
@@ -21,6 +21,7 @@ enum HostSettingsPane: String, CaseIterable {
         case .connections: DCText("연결")
         case .files: DCText("파일")
         case .labs: DCText("실험실")
+        case .about: DCText("앱 정보")
         }
     }
 
@@ -34,6 +35,7 @@ enum HostSettingsPane: String, CaseIterable {
         case .connections: "link"
         case .files: "tray.full.fill"
         case .labs: "flask.fill"
+        case .about: "info.circle"
         }
     }
 
@@ -47,6 +49,7 @@ enum HostSettingsPane: String, CaseIterable {
         case .connections: .indigo
         case .files: .orange
         case .labs: .pink
+        case .about: .gray
         }
     }
 }
@@ -69,11 +72,13 @@ struct HostSettingsView: View {
     let refreshDrop: () -> Void
     let openShelf: () -> Void
     let openShelfMap: () -> Void
+    let openAskAI: () -> Void
 
     @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
     @AppStorage(Self.menuBarIconVisibilityKey) private var showsMenuBarIcon = false
     @AppStorage("notchDropEnabled") private var dropEnabled = true
     @AppStorage(HostSessionModel.nativeActivityPreferenceKey) private var nativeEnabled = false
+    @AppStorage(ShelfOpeningScreen.defaultsKey) private var openingScreen = ShelfOpeningScreen.defaultValue
     @AppStorage(ShelfHoverPlacement.defaultsKey) private var hoverPlacement = ShelfHoverPlacement.notch
     @AppStorage(NotchShelfPreferences.openingHapticsKey) private var openingHaptics = true
     @AppStorage(NotchShelfPreferences.densityKey) private var density = NotchShelfDensity.comfortable
@@ -83,14 +88,18 @@ struct HostSettingsView: View {
     @AppStorage(NotchShelfPreferences.favoritesKey) private var legacyTools: String?
     @AppStorage(NotchShelfPreferences.lastColorKey) private var lastSampledColor: String?
     @AppStorage(NotchShelfPreferences.widgetsKey) private var widgetPreference: String?
+    @AppStorage(NotchShelfPreferences.homeColumnsKey) private var homeColumns = NotchShelfHomeColumns.two
+    @AppStorage(NotchShelfPreferences.toolColumnsKey) private var toolColumns = NotchShelfToolColumns.three
     @AppStorage(ShelfPackingListPreference.preferenceKey) private var packingListEnabled = false
     @AppStorage(ShelfMapExperiment.preferenceKey) private var mapEnabled = false
+    @AppStorage(ShelfLanguageLabs.askAIKey) private var askAIEnabled = false
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
     @AppStorage(Self.claudeVisibilityKey) private var claudeVisibilityOverride: Bool?
     @AppStorage(Self.antigravityVisibilityKey) private var antigravityVisibilityOverride: Bool?
     @State private var confirmPurge = false
     @State private var isTestingHaptics = false
     @State private var showsPackingListSheet = false
+    @State private var presentedCatalog: ShelfCatalogKind?
 
     static func showsCodex(in defaults: UserDefaults = .standard, sourceConfigured: Bool? = nil) -> Bool {
         defaults.object(forKey: codexVisibilityKey) as? Bool
@@ -149,11 +158,14 @@ struct HostSettingsView: View {
         .onChange(of: accent) { refreshDrop() }
         .onChange(of: toolPreference) { refreshDrop() }
         .onChange(of: widgetPreference) { refreshDrop() }
+        .onChange(of: homeColumns) { refreshDrop() }
+        .onChange(of: toolColumns) { refreshDrop() }
         .onChange(of: packingListEnabled) {
             if !packingListEnabled { showsPackingListSheet = false }
             refreshDrop()
         }
         .onChange(of: mapEnabled) { refreshDrop() }
+        .onChange(of: askAIEnabled) { refreshDrop() }
         .sheet(isPresented: $showsPackingListSheet) {
             VStack(spacing: 0) {
                 ShelfPackingListView(model: model)
@@ -199,6 +211,7 @@ struct HostSettingsView: View {
                 case .connections: connectionSettings
                 case .files: fileSettings
                 case .labs: labsSettings
+                case .about: ShelfAboutSettings()
                 case .usage: EmptyView()
                 }
             }
@@ -236,6 +249,10 @@ struct HostSettingsView: View {
                     Text(DCText("아일랜드와 바로 아래")).tag(ShelfHoverPlacement.belowMenuBar)
                     Text(DCText("아일랜드")).tag(ShelfHoverPlacement.notch)
                     Text(DCText("수동으로 열기")).tag(ShelfHoverPlacement.manual)
+                }
+                Picker(DCText("열 때 표시할 화면"), selection: $openingScreen) {
+                    Text(DCText("홈")).tag(ShelfOpeningScreen.home)
+                    Text(DCText("마지막 화면")).tag(ShelfOpeningScreen.last)
                 }
                 Toggle(DCText("메뉴 막대에 아이콘 표시"), isOn: $showsMenuBarIcon)
                 if hoverPlacement == .manual {
@@ -326,14 +343,17 @@ struct HostSettingsView: View {
         NotchShelfPreferences.decodeWidgets(widgetPreference)
     }
 
-    private var addableWidgets: [NotchShelfWidget] {
-        NotchShelfWidget.allCases.filter {
-            !dashboardWidgets.contains($0) && (packingListEnabled || $0 != .packingList)
-        }
+    private var availableSettingsWidgets: [NotchShelfWidget] {
+        NotchShelfWidget.allCases.filter { packingListEnabled || $0 != .packingList }
     }
 
     private var dashboardSettings: some View {
         Section {
+            Picker(DCText("홈 열 개수"), selection: $homeColumns) {
+                ForEach(NotchShelfHomeColumns.allCases, id: \.self) { columns in
+                    Text(DCText("%d열", columns.rawValue)).tag(columns)
+                }
+            }
             if dashboardWidgets.isEmpty {
                 Text(DCText("고정된 위젯이 없습니다."))
                     .foregroundStyle(.secondary)
@@ -359,18 +379,9 @@ struct HostSettingsView: View {
                                      inactiveReason: widget == .packingList && !packingListEnabled ? DCText("파일 설정에서 꺼짐") : nil)
                 }
             }
-            if !addableWidgets.isEmpty {
-                LabeledContent(DCText("위젯 추가")) {
-                    Menu(DCText("위젯 선택")) {
-                        ForEach(addableWidgets) { widget in
-                            Button {
-                                saveWidgets(dashboardWidgets + [widget])
-                            } label: {
-                                Label(widget.title, systemImage: widget.symbol)
-                            }
-                        }
-                    }
-                }
+            catalogButton(.widgets, entries: .widgets(available: availableSettingsWidgets, saved: dashboardWidgets)) { item in
+                guard case .widget(let widget) = item, availableSettingsWidgets.contains(widget) else { return }
+                saveWidgets(dashboardWidgets + [widget])
             }
             if dashboardWidgets != NotchShelfWidget.defaultWidgets {
                 Button(DCText("기본 위젯 복원")) { widgetPreference = nil }
@@ -419,14 +430,19 @@ struct HostSettingsView: View {
     }
 
     private var labsSettings: some View {
-        Section {
-            Toggle(DCText("지도 사용"), isOn: $mapEnabled)
-            Button(DCText("아일랜드에서 지도 열기"), action: openShelfMap)
-                .disabled(!mapEnabled)
-        } header: {
-            Label(DCText("지도"), systemImage: "map")
-        } footer: {
-            Text(DCText("아일랜드에서 장소와 주소를 검색합니다. 켜면 도구 탭에 지도를 추가할 수 있습니다."))
+        Group {
+            Section {
+                Toggle(DCText("지도 사용"), isOn: $mapEnabled)
+                Button(DCText("아일랜드에서 지도 열기"), action: openShelfMap)
+                    .disabled(!mapEnabled)
+            } header: {
+                Label(DCText("지도"), systemImage: "map")
+            } footer: {
+                Text(DCText("아일랜드에서 장소와 주소를 검색합니다. 켜면 도구 탭에 지도를 추가할 수 있습니다."))
+            }
+            ShelfAskAILabSettings(askAIEnabled: $askAIEnabled, openAskAI: openAskAI) {
+                selection.pane = .connections
+            }
         }
     }
 
@@ -434,16 +450,22 @@ struct HostSettingsView: View {
         NotchShelfPreferences.decodeTools(toolPreference, legacy: legacyTools)
     }
 
-    private var addableTools: [NotchShelfTool] {
+    private var availableSettingsTools: [NotchShelfTool] {
         var availability = NotchShelfState()
         availability.showsPackingList = packingListEnabled
         availability.showsMap = mapEnabled
+        availability.showsAskAI = askAIEnabled
         availability.lastSampledColor = lastSampledColor
-        return availability.availableTools.filter { !boardTools.contains($0) }
+        return availability.availableTools
     }
 
     private var toolsSettings: some View {
         Section {
+            Picker(DCText("도구 열 개수"), selection: $toolColumns) {
+                ForEach(NotchShelfToolColumns.allCases, id: \.self) { columns in
+                    Text(DCText("%d열", columns.rawValue)).tag(columns)
+                }
+            }
             if boardTools.isEmpty {
                 Text(DCText("표시할 도구가 없습니다.")).foregroundStyle(.secondary)
             }
@@ -472,18 +494,9 @@ struct HostSettingsView: View {
                     }
                 }
             }
-            if !addableTools.isEmpty {
-                LabeledContent(DCText("도구 추가")) {
-                    Menu(DCText("도구 선택")) {
-                        ForEach(addableTools) { tool in
-                            Button {
-                                saveTools(boardTools + [tool])
-                            } label: {
-                                Label(tool.title, systemImage: tool.symbol)
-                            }
-                        }
-                    }
-                }
+            catalogButton(.tools, entries: .tools(available: availableSettingsTools, saved: boardTools)) { item in
+                guard case .tool(let tool) = item, availableSettingsTools.contains(tool) else { return }
+                saveTools(boardTools + [tool])
             }
             if boardTools != NotchShelfTool.defaultTools {
                 Button(DCText("기본 도구 복원")) { saveTools(NotchShelfTool.defaultTools) }
@@ -499,6 +512,7 @@ struct HostSettingsView: View {
         switch tool {
         case .packingList where !packingListEnabled: DCText("파일 설정에서 꺼짐")
         case .map where !mapEnabled: DCText("실험실에서 꺼짐")
+        case .askAI where !askAIEnabled: DCText("실험실에서 꺼짐")
         default: nil
         }
     }
@@ -524,8 +538,25 @@ struct HostSettingsView: View {
         toolPreference = NotchShelfPreferences.encodeTools(tools)
     }
 
+    private func catalogButton(_ kind: ShelfCatalogKind, entries: [ShelfCatalogEntry],
+                               onAdd: @escaping (ShelfCatalogItem) -> Void) -> some View {
+        let isPresented = Binding(get: { presentedCatalog == kind }, set: { shown in
+            if !shown && presentedCatalog == kind { presentedCatalog = nil }
+        })
+        return Button { presentedCatalog = kind } label: {
+            Label(kind.title, systemImage: "plus")
+        }
+        .popover(isPresented: isPresented) {
+            ShelfSettingsCatalog(kind: kind, entries: entries, onAdd: onAdd)
+                .frame(width: 390, height: 332)
+                .padding(8)
+        }
+    }
+
     private var connectionSettings: some View {
         Group {
+            ShelfTranslationConnectionSettings()
+            ShelfAskAIConnectionSettings()
             ShelfAgendaSettingsView(store: agenda)
             CameraAccessSettings()
         }
@@ -581,6 +612,21 @@ struct HostSettingsView: View {
         default:
             nil
         }
+    }
+}
+
+private struct ShelfSettingsCatalog: NSViewRepresentable {
+    let kind: ShelfCatalogKind
+    let entries: [ShelfCatalogEntry]
+    let onAdd: (ShelfCatalogItem) -> Void
+
+    func makeNSView(context: Context) -> ShelfCatalogView {
+        ShelfCatalogView(kind: kind, entries: entries, focusesOnMount: true, onAdd: onAdd)
+    }
+
+    func updateNSView(_ view: ShelfCatalogView, context: Context) {
+        view.onAdd = onAdd
+        view.update(entries: entries)
     }
 }
 

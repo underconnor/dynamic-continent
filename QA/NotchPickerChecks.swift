@@ -67,6 +67,7 @@ enum NotchPickerChecks {
               UUID(uuidString: String(bundleID.dropFirst(prefix.count))) != nil else {
             fatalError("Run QA/check-notch-picker.sh.")
         }
+        UserDefaults.standard.set(DCLanguage.korean.rawValue, forKey: DCLanguage.defaultsKey)
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         Task { @MainActor in
@@ -79,6 +80,12 @@ enum NotchPickerChecks {
 
     private static func run() async {
         let geometry = NotchDropGeometry.current()!
+        if let index = CommandLine.arguments.firstIndex(of: "--catalog-evidence"),
+           CommandLine.arguments.indices.contains(index + 1) {
+            let output = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
+            try! checkCatalogs(output: output)
+            return
+        }
         if initialSizesOnly {
             await checkColdInlineSizes(geometry)
             return
@@ -103,15 +110,161 @@ enum NotchPickerChecks {
         await checkDefaultHoverEntry(geometry)
         await checkIndependentHoverPolling(geometry)
         await checkIslandClick(geometry)
+        await checkReopeningAndFeedback(geometry)
         await checkInlineDetails(geometry)
         checkShelfFocusModality()
         checkDetailSizeFloor(geometry)
+        try! checkCatalogs()
         await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
         checkNativeToolFocus(geometry)
         checkFirstDropTheme(geometry)
         checkReadingPrompter(geometry)
         await runPickerChecks(geometry)
+    }
+
+    private static func checkCatalogs(output: URL? = nil) throws {
+        reducesMotion = true
+        defer { reducesMotion = false }
+        let defaults = UserDefaults.standard
+        let previousLanguage = defaults.string(forKey: DCLanguage.defaultsKey)
+        defaults.set(DCLanguage.korean.rawValue, forKey: DCLanguage.defaultsKey)
+        defer { defaults.set(previousLanguage, forKey: DCLanguage.defaultsKey) }
+
+        var state = NotchShelfState()
+        state.toolColumns = .four
+        state.homeColumns = .three
+        state.showsAskAI = true
+        var actions: [NotchShelfAction] = []
+        weak var activeController: NotchDropController?
+        func makeController() -> NotchDropController {
+            let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                                 shelfState: { state }, onShelfAction: { action in
+                actions.append(action)
+                switch action {
+                case .setTools(let tools): state.tools = tools
+                case .setWidgets(let widgets): state.widgets = widgets
+                default: break
+                }
+                activeController?.refresh()
+            })
+            activeController = controller
+            controller.refresh()
+            return controller
+        }
+        var controller = makeController()
+        defer { controller.dismissForSettings() }
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+        func search(_ query: String, field: NSSearchField) {
+            field.stringValue = query
+            field.sendAction(field.action, to: field.target)
+            field.window?.contentView?.layoutSubtreeIfNeeded()
+        }
+
+        func hasSearchFocus(_ field: NSSearchField, in window: NSWindow) -> Bool {
+            (window.firstResponder as? NSTextView)?.delegate === field || window.firstResponder === field
+        }
+
+        func capture(_ root: NSView, name: String) throws {
+            guard let output else { return }
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            root.layoutSubtreeIfNeeded()
+            root.displayIfNeeded()
+            let image = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
+            root.cacheDisplay(in: root.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
+        }
+
+        controller.openPassiveShelfForCheck(page: .tools)
+        controller.settleForCheck()
+        let window = controller.shelfWindowForCheck
+        let root = window.contentView!
+        button(in: root, labeled: "도구 편집")!.performClick(nil)
+        let addTool = button(in: root, labeled: "도구 추가")!
+        addTool.performClick(nil)
+        let tools = descendants(root).compactMap { $0 as? ShelfCatalogView }.first!
+        let toolSearch = descendants(tools).compactMap { $0 as? NSSearchField }.first!
+        check(controller.isCurrentInlineDetail(tools) && window.frame.width == 440 && window.frame.height == 388,
+              "the Tools button opens the native inline catalog at the island's reading size")
+        check(hasSearchFocus(toolSearch, in: window),
+              "opening the catalog from a passive shelf moves keyboard focus to its search field")
+        check(button(in: tools, labeled: "빠른 메모")?.isEnabled == false &&
+              button(in: tools, labeled: "빠른 메모")?.accessibilityValue() as? String == "추가됨",
+              "already added tools present a disabled row with a spoken status")
+        if let editor = window.firstResponder as? NSTextView {
+            editor.setMarkedText("ㅎ", selectedRange: NSRange(location: 1, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            check(editor.hasMarkedText() &&
+                  !tools.control(toolSearch, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) &&
+                  !tools.control(toolSearch, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) &&
+                  hasSearchFocus(toolSearch, in: window), "catalog navigation leaves marked Hangul text with the input method")
+            editor.unmarkText()
+        }
+        let top = window.frame.maxY
+        search("Screen Capture", field: toolSearch)
+        check(button(in: tools, labeled: "스크린샷 추가")?.isEnabled == true && button(in: tools, labeled: "캘린더 추가") == nil,
+              "search filters grouped tools across the active display language")
+        search("화면", field: toolSearch)
+        let filteredHeight = window.frame.height
+        check(filteredHeight < 388 && window.frame.maxY == top && hasSearchFocus(toolSearch, in: window),
+              "short search results shrink the catalog without moving the anchor or dropping search focus")
+        try capture(root, name: "notch-add-tools-ko")
+        let originalTools = state.tools
+        window.sendEvent(key("\u{F701}", code: 125, to: window))
+        check(window.firstResponder === button(in: tools, labeled: "화면 색상 추출 추가"),
+              "Down moves from search to the first addable result")
+        window.sendEvent(key("\u{F701}", code: 125, to: window))
+        check(window.firstResponder === button(in: tools, labeled: "스크린샷 추가"), "Down advances to the next addable result")
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(window.firstResponder === button(in: tools, labeled: "화면 녹화 추가"),
+              "Return adds the focused row and advances to the next addable result")
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(controller.isCurrentInlineDetail(tools) && state.tools == originalTools + [.screenshot, .screenRecording] &&
+              button(in: tools, labeled: "스크린샷")?.isEnabled == false && toolSearch.stringValue == "화면" &&
+              actions.count == 2 && window.frame.height == filteredHeight,
+              "adding tools appends them once and keeps the same catalog, search and size")
+        window.sendEvent(key("\u{F700}", code: 126, to: window))
+        check(hasSearchFocus(toolSearch, in: window), "Up on the first addable result returns to search")
+        search("queryinvalid123", field: toolSearch)
+        check(descendants(tools).compactMap { $0 as? NSTextField }.contains {
+            !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == "일치하는 항목이 없습니다."
+        }, "an empty search reports no matches")
+        window.sendEvent(key("\r", code: 36, to: window))
+        let origin = NotchShelfView.bodySize(for: NotchShelfState(toolColumns: .four), page: .tools)
+        check(window.frame.height == origin.height && hasSearchFocus(toolSearch, in: window),
+              "an empty result list keeps the departure height and Return keeps focus in search")
+        try capture(root, name: "notch-add-tools-no-results-ko")
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        check(!controller.isInlineDetailVisible && window.firstResponder === addTool &&
+              button(in: root, labeled: "화면 녹화 편집") != nil, "Escape returns to the edited board and restores the Add Tool control")
+
+        controller.dismissForSettings()
+        defaults.set(DCLanguage.english.rawValue, forKey: DCLanguage.defaultsKey)
+        controller = makeController()
+        controller.showShelf(page: .dashboard)
+        controller.settleForCheck()
+        let widgetWindow = controller.shelfWindowForCheck
+        let widgetRoot = widgetWindow.contentView!
+        button(in: widgetRoot, labeled: "Edit Widgets")!.performClick(nil)
+        let addWidget = button(in: widgetRoot, labeled: "Add Widget")!
+        addWidget.performClick(nil)
+        let widgets = descendants(widgetRoot).compactMap { $0 as? ShelfCatalogView }.first!
+        let widgetSearch = descendants(widgets).compactMap { $0 as? NSSearchField }.first!
+        check(widgetWindow.frame.width == 480 && button(in: widgets, labeled: "Add Weather")?.isEnabled == true &&
+              button(in: widgets, labeled: "Add AI Usage") == nil, "the widget catalog matches Home width and respects live widget availability")
+        try capture(widgetRoot, name: "notch-add-widgets-en")
+        search("기온", field: widgetSearch)
+        widgetWindow.sendEvent(key("\r", code: 36, to: widgetWindow))
+        check(widgetWindow.firstResponder === button(in: widgets, labeled: "Add Weather"),
+              "Return moves from search to the matching addable widget")
+        widgetWindow.sendEvent(key("\r", code: 36, to: widgetWindow))
+        check(hasSearchFocus(widgetSearch, in: widgetWindow), "adding the final matching widget returns keyboard focus to search")
+        button(in: widgetRoot, labeled: "Back")!.performClick(nil)
+        check(state.widgets == NotchShelfWidget.defaultWidgets + [.weather] && !controller.isInlineDetailVisible &&
+              button(in: widgetRoot, labeled: "Weather Widget") != nil && widgetWindow.firstResponder === addWidget,
+              "the widget catalog supports cross-language search, adds the widget, and Back restores the origin")
     }
 
     private static func checkColdInlineSizes(_ geometry: NotchDropGeometry) async {
@@ -948,6 +1101,77 @@ enum NotchPickerChecks {
         controller.suspendForCheck()
         check(!controller.isShelfVisible && !controller.isInlineDetailVisible && dismissed.suffix(2) == ["editor", "files"] &&
               note.superview == nil && prompter.superview == nil, "session suspension disposes the entire detail stack from top down")
+    }
+
+    private static func checkReopeningAndFeedback(_ geometry: NotchDropGeometry) async {
+        let defaults = UserDefaults.standard
+        let keys = [ShelfOpeningScreen.defaultsKey, "lastNotchShelfPage", "lastNotchShelfDetail"]
+        let originals = keys.map { defaults.object(forKey: $0) }
+        let priorMotion = reducesMotion
+        defer {
+            for (key, value) in zip(keys, originals) { defaults.set(value, forKey: key) }
+            reducesMotion = priorMotion
+            fixtureMouse = .zero
+        }
+        reducesMotion = true
+        defaults.set(ShelfOpeningScreen.last.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        weak var shelf: NotchDropController?
+        var restored = [String]()
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
+                                             reopenDetail: { id in
+            restored.append(id)
+            guard let shelf else { return }
+            let view = NSView()
+            if shelf.showInlineDetail(view, title: "Restored", symbol: "note", size: NSSize(width: 430, height: 250),
+                                      focusesInput: true) {
+                shelf.rememberDetail(id, for: view)
+            }
+        })
+        shelf = controller
+        controller.refresh()
+        controller.showShelf(page: .tools)
+        controller.settleForCheck()
+        let mask = controller.normalSurfaceForCheck.mask as! CAShapeLayer
+        let height = mask.path!.boundingBoxOfPath.height
+        controller.showFeedback("Copied #2B64BE", page: .tools)
+        controller.settleForCheck()
+        check(mask.path!.boundingBoxOfPath.height == height && controller.shownMessageForCheck == "Copied #2B64BE",
+              "Tools displays copy feedback in the edit footer without increasing the painted island height")
+        let view = NSView()
+        let shown = controller.showInlineDetail(view, title: "Prompter", symbol: "text.alignleft",
+                                               size: NSSize(width: 436, height: 260))
+        check(shown, "original detail opens in the Tools page")
+        controller.rememberDetail("prompter", for: view)
+        controller.dismissForSettings()
+        fixtureMouse = .zero
+        controller.recheckForCheck()
+        fixtureMouse = NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.maxY - 8)
+        let requests = activationRequests
+        controller.recheckForCheck()
+        try? await Task.sleep(for: .milliseconds(130))
+        controller.recheckForCheck()
+        check(restored == ["prompter"] && controller.isInlineDetailVisible && activationRequests == requests,
+              "hover restores the last editor without activating the app")
+        controller.hideInlineDetail()
+        controller.dismissForSettings()
+        controller.showShelf()
+        check(!controller.isInlineDetailVisible && restored.count == 1 && !controller.isDashboardVisible,
+              "Back remembers the originating Tools tab instead of reopening the discarded detail")
+        controller.dismissForSettings()
+        defaults.set("prompter", forKey: "lastNotchShelfDetail")
+        defaults.set(ShelfOpeningScreen.home.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        controller.showShelf()
+        check(controller.isDashboardVisible && restored.count == 1, "Home preference overrides saved tab and detail")
+        controller.dismissForSettings()
+        defaults.set(ShelfOpeningScreen.last.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        controller.showShelf()
+        check(controller.isDashboardVisible && restored.count == 1, "switching back to Last remembers the most recent Home visit")
+        defaults.set(ShelfOpeningScreen.home.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        controller.showShelf(page: .tray)
+        check(!controller.isDashboardVisible && !controller.isInlineDetailVisible,
+              "explicit tab destinations still override the opening preference")
+        controller.dismissForSettings()
     }
 
     private static func checkDetailSizeFloor(_ geometry: NotchDropGeometry) {

@@ -4,7 +4,9 @@ Finder 파일을 노치에 놓으면 시스템 AirDrop이 열린다. ⌥를 누�
 
 아일랜드 중앙을 클릭하면 선반이 열린다. 포인터를 옮겨도 열어 두려면 오른쪽 위 핀을 누른다. 캘린더나 미리 알림을 누르면 같은 아일랜드가 넓어지고, 왼쪽 위 뒤로가기로 이전 탭에 돌아간다. **도구 → 편집**에서 표시할 도구와 순서를 고른다. 음량·밝기 표시가 뜨면 선반은 닫힌다. **홈 → 위젯 편집**에서 날씨, 날짜, 시계, 달력, 보관함 등 필요한 위젯을 추가하고 위치를 바꾼다. **설정 → 실험실**에서 지도를 켜면 아일랜드에서 장소를 검색할 수 있다. **설정 → 파일**에서 보관함의 Markdown 체크리스트를 열 수 있다.
 
-[0.3.3 변경 사항과 검증](docs/dashboard.md) · [AI 사용량 화면](docs/media/dashboard-usage-ko.png) · [이전 호버 실기 영상](docs/media/shelf-v4-hover.mp4)
+**설정 → 일반 → 열 때 표시할 화면**에서 홈이나 마지막 화면을 고른다. **도구 추가**와 **위젯 추가**에서 이름을 검색하거나 분류별로 둘러본다. 홈은 2·3열, 도구는 3·4열로 배치할 수 있다. 번역기는 **도구 추가**, Apple Intelligence를 이용한 짧은 질문은 **설정 → 실험실 → AI에게 묻기**에서 연다.
+
+[0.3.4 변경 사항과 검증](docs/dashboard.md) · [AI 사용량 화면](docs/media/dashboard-usage-ko.png) · [이전 호버 실기 영상](docs/media/shelf-v4-hover.mp4)
 
 ## 실행
 
@@ -55,6 +57,7 @@ Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실�
 | Finder 서비스의 복수 선택·오류 반환 검사 | `xcrun swiftc Sources/Host/DCLocalization.swift Sources/Integration/FinderInputBridge.swift QA/FinderInputChecks.swift -o /tmp/dynamic-continent-finder-checks && /tmp/dynamic-continent-finder-checks` |
 | 일정, 미리 알림, 카메라 | `xcrun swiftc -swift-version 6 Sources/Host/DCLocalization.swift Sources/Host/ShelfAgenda.swift QA/AgendaChecks.swift -o /tmp/dc-agenda && /tmp/dc-agenda` · `bash QA/MirrorChecks.sh` |
 | 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |
+| 프롬프터의 편집 단축키, 합성 윈도우 녹화·저장 | `bash QA/check-inline-editing.sh` · `bash QA/check-screen-recording.sh` |
 | 프롬프터를 다시 읽을 때 최근 사용한 앱으로 복귀 | `python3 QA/check-host-reading-memory.py` |
 | 이미지 변환·원본 보존 | `bash QA/check-image-conversion.sh` |
 | 노치 직접 드롭 및 AirDrop 실기 | [카메라 중앙·보관함·시스템 선택창 QA](docs/notch-qa.md) |

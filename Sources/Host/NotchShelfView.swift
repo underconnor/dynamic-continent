@@ -17,6 +17,8 @@ enum NotchShelfAction: Equatable {
     case openShortcuts
     case openClock
     case openMusic
+    case startScreenshot
+    case startScreenRecording
     case sampleColor
     case copyLastColor
     case convertUnits
@@ -26,8 +28,20 @@ enum NotchShelfAction: Equatable {
     case openUsageDetails
     case openPackingList
     case openShelfMap
+    case openTranslator
+    case openAskAI
     case setWidgets([NotchShelfWidget])
     case setTools([NotchShelfTool])
+}
+
+enum ShelfOpeningScreen: String {
+    case home, last
+
+    static let defaultsKey = "shelfOpeningScreen"
+    static let defaultValue = Self.last
+    static var current: Self {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? defaultValue
+    }
 }
 
 enum NotchShelfPage: String, CaseIterable {
@@ -117,7 +131,17 @@ enum NotchShelfAccent: String, CaseIterable, Identifiable {
 
 enum NotchShelfTool: String, CaseIterable, Identifiable {
     case quickNote, prompter, checklist, mirror, calendar, reminders, shortcuts, clock, music, colorPicker, copyLastColor
-    case unitConverter, packingList, map
+    case unitConverter, packingList, map, translator, askAI
+    case screenshot, screenRecording
+
+    // Only views that open without performing an external or device action may resume on hover.
+    var reopensInShelf: Bool {
+        switch self {
+        case .quickNote, .checklist, .prompter, .calendar, .reminders,
+             .unitConverter, .packingList, .map, .translator, .askAI: true
+        default: false
+        }
+    }
 
     static let defaultTools: [Self] = [.quickNote, .prompter, .checklist]
 
@@ -134,11 +158,15 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .shortcuts: DCText("단축어")
         case .clock: DCText("시계")
         case .music: DCText("음악")
+        case .screenshot: DCText("스크린샷")
+        case .screenRecording: DCText("화면 녹화")
         case .colorPicker: DCText("화면 색상 추출")
         case .copyLastColor: DCText("색상 복사")
         case .unitConverter: DCText("단위 변환")
         case .packingList: DCText("보관함 체크리스트")
         case .map: DCText("지도")
+        case .translator: DCText("번역기")
+        case .askAI: DCText("AI에게 묻기")
         }
     }
 
@@ -153,11 +181,15 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .shortcuts: "square.on.square"
         case .clock: "clock"
         case .music: "music.note"
+        case .screenshot: "rectangle.dashed"
+        case .screenRecording: "record.circle"
         case .colorPicker: "eyedropper"
         case .copyLastColor: "document.on.document"
         case .unitConverter: "ruler"
         case .packingList: "list.bullet.clipboard"
         case .map: "map"
+        case .translator: "translate"
+        case .askAI: "questionmark.bubble"
         }
     }
 
@@ -172,13 +204,25 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .shortcuts: .openShortcuts
         case .clock: .openClock
         case .music: .openMusic
+        case .screenshot: .startScreenshot
+        case .screenRecording: .startScreenRecording
         case .colorPicker: .sampleColor
         case .copyLastColor: .copyLastColor
         case .unitConverter: .convertUnits
         case .packingList: .openPackingList
         case .map: .openShelfMap
+        case .translator: .openTranslator
+        case .askAI: .openAskAI
         }
     }
+}
+
+enum NotchShelfHomeColumns: Int, CaseIterable {
+    case two = 2, three = 3
+}
+
+enum NotchShelfToolColumns: Int, CaseIterable {
+    case three = 3, four = 4
 }
 
 enum NotchShelfPreferences {
@@ -190,6 +234,16 @@ enum NotchShelfPreferences {
     static let lastColorKey = "shelfLastSampledColor"
     static let openingHapticsKey = "shelfOpeningHaptics"
     static let widgetsKey = "shelfDashboardWidgets"
+    static let homeColumnsKey = "shelfHomeColumns"
+    static let toolColumnsKey = "shelfToolColumns"
+
+    static func homeColumns(in defaults: UserDefaults = .standard) -> NotchShelfHomeColumns {
+        NotchShelfHomeColumns(rawValue: defaults.integer(forKey: homeColumnsKey)) ?? .two
+    }
+
+    static func toolColumns(in defaults: UserDefaults = .standard) -> NotchShelfToolColumns {
+        NotchShelfToolColumns(rawValue: defaults.integer(forKey: toolColumnsKey)) ?? .three
+    }
 
     static func encodeWidgets(_ widgets: [NotchShelfWidget]) -> String {
         validWidgets(widgets).map(\.rawValue).joined(separator: ",")
@@ -266,8 +320,11 @@ struct NotchShelfState: Equatable {
     var theme: NotchShelfTheme = .island
     var accent: NotchShelfAccent = .system
     var tools = NotchShelfTool.defaultTools
+    var homeColumns: NotchShelfHomeColumns = .two
+    var toolColumns: NotchShelfToolColumns = .three
     var showsPackingList = false
     var showsMap = false
+    var showsAskAI = false
     var hasEnabledAIWidgetSource = false
     var widgets = NotchShelfWidget.defaultWidgets
     var widgetContent: [NotchShelfWidget: NotchShelfWidgetContent] = [:]
@@ -283,6 +340,7 @@ struct NotchShelfState: Equatable {
             switch tool {
             case .packingList: showsPackingList
             case .map: showsMap
+            case .askAI: showsAskAI
             case .copyLastColor: lastSampledColor != nil
             default: true
             }
@@ -351,7 +409,8 @@ final class NotchShelfView: NSView {
     static let panelSize: NSSize = {
         let density = NotchShelfDensity.comfortable
         let toolsHeight = sectionTop(for: density) + NotchShelfTools.maximumHeight + density.bottomInset
-        return NSSize(width: density.width, height: max(324, toolsHeight) + NotchDropGeometry.shelfFeedbackHeight)
+        let dashboardHeight = sectionTop(for: density) + NotchShelfDashboard.maximumHeight + density.bottomInset
+        return NSSize(width: 480, height: max(324, toolsHeight, dashboardHeight) + NotchDropGeometry.shelfFeedbackHeight)
     }()
 
     private static let collapsedSize = NSSize(width: 78, height: 0)
@@ -387,6 +446,7 @@ final class NotchShelfView: NSView {
     private let chooseFiles = ShelfControl(title: DCText("파일 선택…"), icon: "plus", label: DCText("파일 선택"), style: .primary)
     private let pasteFiles = ShelfControl(title: DCText("복사한 파일 담기"), icon: "document.on.clipboard", style: .secondary)
     private let toolsContent = NotchShelfTools()
+    var onAddCatalog: ((ShelfCatalogKind) -> Void)?
     private let feedback = NSTextField(labelWithString: "")
 
     private let onAction: (NotchShelfAction) -> Void
@@ -470,17 +530,19 @@ final class NotchShelfView: NSView {
 
     static func bodySize(for state: NotchShelfState, page: NotchShelfPage) -> NSSize {
         let density = state.density
-        let contentHeight: CGFloat = switch state.visiblePage(page) {
+        let (width, contentHeight): (CGFloat, CGFloat) = switch state.visiblePage(page) {
         case .dashboard:
-            NotchShelfDashboard.height(for: state)
+            (state.homeColumns == .three ? (density == .compact ? 440 : 480) : density.width,
+             NotchShelfDashboard.height(for: state))
         case .tray:
-            density.trayRowHeight + density.trayActionGap + density.trayActionHeight
+            (density.width, density.trayRowHeight + density.trayActionGap + density.trayActionHeight)
         case .codex:
-            sectionHeaderHeight + CGFloat(state.providers.count) * density.rowHeight
+            (density.width, sectionHeaderHeight + CGFloat(state.providers.count) * density.rowHeight)
         case .tools:
-            NotchShelfTools.height(for: state)
+            (state.toolColumns == .four ? (density == .compact ? 410 : 440) : density.width,
+             NotchShelfTools.height(for: state))
         }
-        return NSSize(width: density.width,
+        return NSSize(width: width,
                       height: sectionTop(for: density) + contentHeight + density.bottomInset)
     }
 
@@ -490,7 +552,7 @@ final class NotchShelfView: NSView {
 
     private var expandedSize: NSSize {
         NSSize(width: bodySize.width,
-               height: bodySize.height + (message == nil ? 0 : NotchDropGeometry.shelfFeedbackHeight))
+               height: bodySize.height + (message == nil || page == .tools ? 0 : NotchDropGeometry.shelfFeedbackHeight))
     }
 
     private var targetSize: NSSize { expanded ? expandedSize : Self.collapsedSize }
@@ -519,7 +581,8 @@ final class NotchShelfView: NSView {
         if pageChanged && page != .tools { toolsContent.endEditing() }
         feedback.stringValue = message ?? ""
         feedback.toolTip = message
-        feedback.isHidden = message == nil
+        feedback.isHidden = message == nil || page == .tools
+        toolsContent.setFooterMessage(page == .tools ? message : nil)
 
         dashboardContent.update(state: state)
         updateUsage()
@@ -761,6 +824,7 @@ final class NotchShelfView: NSView {
         content.addSubview(dashboardContent)
         dashboardContent.onControlsChanged = { [weak self] in self?.updateKeyLoop() }
         dashboardContent.onChange = { [weak self] widgets in self?.onAction(.setWidgets(widgets)) }
+        dashboardContent.onAdd = { [weak self] in self?.onAddCatalog?(.widgets) }
         dashboardContent.onOpen = { [weak self] widget in
             guard let self else { return }
             switch widget {
@@ -818,6 +882,7 @@ final class NotchShelfView: NSView {
         content.addSubview(toolsContent)
         toolsContent.onControlsChanged = { [weak self] in self?.updateKeyLoop() }
         toolsContent.onAction = { [weak self] action in self?.onAction(action) }
+        toolsContent.onAdd = { [weak self] in self?.onAddCatalog?(.tools) }
     }
 
     private func updateUsage() {

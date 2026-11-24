@@ -58,7 +58,7 @@ private enum NotchAccessibilityChecks {
         let pane = scenario.page
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
-        let frame = NSRect(x: 0, y: 0, width: 430, height: NotchShelfView.panelSize.height + 24)
+        let frame = NSRect(x: 0, y: 0, width: NotchShelfView.panelSize.width + 50, height: NotchShelfView.panelSize.height + 24)
         let canvas = NotchShelfPanelRoot(frame: frame)
         let window = NotchPanel(content: canvas, level: .floating, acceptsKeyboard: true)
         let right = NSScreen.screens.map { $0.frame.maxX }.max() ?? 0
@@ -71,6 +71,7 @@ private enum NotchAccessibilityChecks {
             state.tools = completeToolList
             state.showsPackingList = true
             state.showsMap = true
+            state.showsAskAI = true
             state.lastSampledColor = sampleColor
         }
         state.widgetContent[.agenda] = calendarFixture(.event(title: "Sample event", timing: "2:00 PM"))
@@ -159,10 +160,12 @@ private enum NotchAccessibilityChecks {
         guard let editing = waitForNativeAXTree(pid, containing: editTitle) else {
             preconditionFailure("VoiceOver could not enter Tools editing")
         }
-        for title in ["Edit Calendar", "Edit Checklist", "Edit Quick Note", "Add Tool"] {
+        for title in ["Edit Calendar", "Edit Checklist", "Edit Quick Note"] {
             let menus = editing.filter { axLabels($0).contains(title) }
             precondition(menus.count == 1 && axValue(menus[0], kAXRoleAttribute) as? String == kAXMenuButtonRole)
         }
+        let add = editing.filter { axLabels($0).contains("Add Tool") }
+        precondition(add.count == 1 && axValue(add[0], kAXRoleAttribute) as? String == kAXButtonRole)
         let remove = editing.filter { axLabels($0).contains("Remove Checklist") }
         precondition(remove.count == 1 && axValue(remove[0], kAXRoleAttribute) as? String == kAXButtonRole)
         precondition(AXUIElementPerformAction(remove[0], kAXPressAction as CFString) == .success)
@@ -228,7 +231,7 @@ private enum NotchAccessibilityChecks {
         transparency.set(false)
         precondition(!workspace.accessibilityDisplayShouldReduceMotion && !workspace.accessibilityDisplayShouldIncreaseContrast)
 
-        let frame = NSRect(x: 0, y: 0, width: 428, height: NotchShelfView.panelSize.height + 200)
+        let frame = NSRect(x: 0, y: 0, width: NotchShelfView.panelSize.width + 48, height: NotchShelfView.panelSize.height + 200)
         let canvas = NotchShelfPanelRoot(frame: frame)
         canvas.wantsLayer = true
         canvas.layer?.backgroundColor = NSColor(srgbRed: 0.24, green: 0.28, blue: 0.34, alpha: 1).cgColor
@@ -421,8 +424,7 @@ private enum NotchAccessibilityChecks {
 
     }
 
-    private static func chooseMenuItem(_ title: String, of button: NSButton, shelf: NotchShelfView,
-                                       availableTitles: [String]? = nil) {
+    private static func chooseMenuItem(_ title: String, of button: NSButton, shelf: NotchShelfView) {
         let native = class_getInstanceMethod(NSMenu.self, #selector(NSMenu.popUp(positioning:at:in:)))!
         let fixture = class_getInstanceMethod(NSMenu.self, #selector(NSMenu.inspectNotchPopup(positioning:at:in:)))!
         method_exchangeImplementations(native, fixture)
@@ -433,7 +435,6 @@ private enum NotchAccessibilityChecks {
         var inspected = false
         inspectMenu = { menu in
             precondition(shelf.tracksToolMenu)
-            if let availableTitles { precondition(menu.items.map(\.title) == availableTitles) }
             let item = menu.indexOfItem(withTitle: title)
             precondition(item >= 0)
             menu.performActionForItem(at: item)
@@ -447,13 +448,22 @@ private enum NotchAccessibilityChecks {
         for view in canvas.subviews where view is NotchShelfView { view.removeFromSuperview() }
         var actions: [NotchShelfAction] = []
         let shelf = NotchShelfView(onAction: { actions.append($0) }, onPage: { _ in })
+        var requestedCatalog: ShelfCatalogKind?
+        shelf.onAddCatalog = { requestedCatalog = $0 }
         canvas.addSubview(shelf)
         shelf.frame = frame
         var state = NotchShelfState(showsClaude: true, trayCount: 2)
         precondition(!state.availableWidgets.contains(.aiUsage))
         state.hasEnabledAIWidgetSource = true
         state.widgets.insert(.packingList, at: 1) // Hidden experiment keeps its saved position.
-        state.widgetContent[.agenda] = calendarFixture(.event(title: "프로젝트 합성 일정", timing: "오후 2:00"))
+        var seoul = Calendar(identifier: .gregorian)
+        seoul.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        let sampleDate = seoul.date(from: DateComponents(year: 2026, month: 11, day: 24, hour: 13, minute: 43))!
+        let eventTime = "오후 2:00"
+        state.widgetContent[.agenda] = .calendar(now: sampleDate, summary: .event(title: "프로젝트 합성 일정", timing: eventTime),
+                                                 calendar: seoul)
+        state.widgetContent[.date] = .date(now: sampleDate, calendar: seoul)
+        state.widgetContent[.clock] = .clock(now: sampleDate, calendar: seoul, hourCycle: .zeroToEleven)
         state.widgetContent[.quickNote] = .init(title: "합성 메모")
         state.widgetContent[.reminders] = .init(title: "미완료 2개", subtitle: "합성 알림")
         shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
@@ -490,10 +500,14 @@ private enum NotchAccessibilityChecks {
         state.widgets = dragged
         shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
         try capture(canvas, named: "notch-dashboard-add-korean", in: output)
-        chooseMenuItem("AI 사용량", of: button("위젯 추가", in: shelf), shelf: shelf)
-        precondition(actions.last == .setWidgets(dragged + [.aiUsage]))
+        button("위젯 추가", in: shelf).performClick(nil)
+        precondition(requestedCatalog == .widgets)
         chooseMenuItem("위젯 제거", of: calendar, shelf: shelf)
         precondition(actions.last == .setWidgets(dragged.filter { $0 != .agenda }))
+        let directRemove = button("빠른 메모 위젯 제거", in: shelf)
+        window.makeFirstResponder(directRemove)
+        directRemove.performClick(nil)
+        precondition(actions.last == .setWidgets(dragged.filter { $0 != .quickNote }) && window.firstResponder === tray)
         precondition(NotchShelfPreferences.decodeWidgets("") == [])
         precondition(NotchShelfPreferences.decodeWidgets("tray,bogus,tray,agenda") == [.tray, .agenda])
         precondition(NotchShelfPreferences.decodeWidgets(nil) == NotchShelfWidget.defaultWidgets)
@@ -502,6 +516,35 @@ private enum NotchAccessibilityChecks {
         shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
         precondition(shelf.bodySize.height <= NotchShelfView.panelSize.height - NotchDropGeometry.shelfFeedbackHeight)
         try capture(canvas, named: "notch-dashboard-edit-korean", in: output)
+        state.widgets = [.agenda, .tray, .quickNote, .reminders, .weather, .date, .clock]
+        shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
+        let twoColumns = shelf.bodySize
+        state.homeColumns = .three
+        shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
+        precondition(shelf.bodySize.width == 480 && shelf.bodySize.height < twoColumns.height)
+        precondition(calendar.frame.maxY == note.frame.maxY && note.frame.minX > tray.frame.minX)
+        let clock = button("시계 위젯", in: shelf)
+        calendar.keyDown(with: keyEvent("\u{F701}", code: 125, window: window))
+        precondition(actions.last == .setWidgets([.tray, .quickNote, .reminders, .agenda, .weather, .date, .clock]))
+        let emptySlot = clock.superview!.convert(NSPoint(x: note.frame.midX, y: clock.frame.midY), to: nil)
+        dragTile(calendar, to: emptySlot, in: window) { precondition(clock.layer?.borderWidth == 2) }
+        precondition(actions.last == .setWidgets([.tray, .quickNote, .reminders, .weather, .date, .clock, .agenda]))
+        let date = button("날짜 위젯", in: shelf)
+        precondition((calendar.accessibilityValue() as? String)?.contains("11월 24일 화요일") == true)
+        precondition((date.accessibilityValue() as? String)?.contains("11월 24일 · 화요일") == true)
+        let calendarLabels = calendar.subviews.compactMap { $0 as? NSTextField }
+        let dateAndTime = [eventTime, "화요일", "24"].map { title in calendarLabels.first { $0.stringValue == title }! }
+        for density in NotchShelfDensity.allCases {
+            state.density = density
+            shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
+            canvas.layoutSubtreeIfNeeded()
+            for label in dateAndTime {
+                precondition(label.frame.width >= label.fittingSize.width,
+                             "\(label.stringValue) needs \(label.fittingSize.width) pt, has \(label.frame.width) in \(density).")
+            }
+            let suffix = density == .compact ? "-compact" : ""
+            try capture(canvas, named: "notch-dashboard-three-columns\(suffix)-ko", in: output)
+        }
         print("PASS dashboard uses real widget text, add/remove, local widget drag, keyboard reorder and hidden widget placement")
     }
 
@@ -515,10 +558,22 @@ private enum NotchAccessibilityChecks {
         defaults.set("", forKey: NotchShelfPreferences.toolsKey)
         precondition(NotchShelfPreferences.tools(in: defaults).isEmpty)
         defaults.removeObject(forKey: NotchShelfPreferences.toolsKey)
+        precondition(NotchShelfPreferences.homeColumns(in: defaults) == .two)
+        precondition(NotchShelfPreferences.toolColumns(in: defaults) == .three)
+        defaults.set(3, forKey: NotchShelfPreferences.homeColumnsKey)
+        defaults.set(4, forKey: NotchShelfPreferences.toolColumnsKey)
+        precondition(NotchShelfPreferences.homeColumns(in: defaults) == .three)
+        precondition(NotchShelfPreferences.toolColumns(in: defaults) == .four)
+        defaults.set(99, forKey: NotchShelfPreferences.homeColumnsKey)
+        defaults.set(-1, forKey: NotchShelfPreferences.toolColumnsKey)
+        precondition(NotchShelfPreferences.homeColumns(in: defaults) == .two)
+        precondition(NotchShelfPreferences.toolColumns(in: defaults) == .three)
 
         for view in canvas.subviews where view is NotchShelfView { view.removeFromSuperview() }
         var actions: [NotchShelfAction] = []
         let shelf = NotchShelfView(onAction: { actions.append($0) }, onPage: { _ in })
+        var requestedCatalog: ShelfCatalogKind?
+        shelf.onAddCatalog = { requestedCatalog = $0 }
         canvas.addSubview(shelf)
         shelf.frame = frame
         var state = NotchShelfState(showsCodexUsage: true)
@@ -554,9 +609,8 @@ private enum NotchAccessibilityChecks {
         defaults.set(NotchShelfPreferences.encodeTools(reordered), forKey: NotchShelfPreferences.toolsKey)
         state.tools = NotchShelfPreferences.tools(in: defaults)
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
-        let installed = state.availableTools.filter { !state.tools.contains($0) }.map(\.title)
-        chooseMenuItem("시계", of: button("도구 추가", in: shelf), shelf: shelf, availableTitles: installed)
-        precondition(actions.last == .setTools(reordered + [.clock]))
+        button("도구 추가", in: shelf).performClick(nil)
+        precondition(requestedCatalog == .tools)
         state.tools = reordered + [.clock]
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         try capture(canvas, named: "notch-tools-board-edit-korean", in: output)
@@ -596,8 +650,6 @@ private enum NotchAccessibilityChecks {
 
         state.density = .comfortable
         let sevenTools = state.tools + [.mirror]
-        chooseMenuItem("거울", of: button("도구 추가", in: shelf), shelf: shelf)
-        precondition(actions.last == .setTools(sevenTools))
         state.tools = sevenTools
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         let seventh = button("거울 편집", in: shelf)
@@ -638,14 +690,32 @@ private enum NotchAccessibilityChecks {
         }
         print("PASS offscreen NSWindow pointer drag reorders adjacent and last slots, cancels outside the board, and restores the saved order in a fresh process")
 
+        let threeColumns = shelf.bodySize
+        state.toolColumns = .four
+        shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+        precondition(shelf.bodySize.width == 440 && shelf.bodySize.height < threeColumns.height)
+        let fourth = button(DCText("%@ 편집", expected[3].title), in: shelf)
+        let fifth = button(DCText("%@ 편집", expected[4].title), in: shelf)
+        let firstWide = button(DCText("%@ 편집", expected[0].title), in: shelf)
+        precondition(fourth.frame.maxY == firstWide.frame.maxY && fifth.frame.minX == firstWide.frame.minX)
+        firstWide.keyDown(with: keyEvent("\u{F701}", code: 125, window: window))
+        precondition(actions.last == .setTools(Array(expected[1...4]) + [expected[0]] + expected.dropFirst(5)))
+        let lastWide = button(DCText("%@ 편집", expected.last!.title), in: shelf)
+        let emptyWideSlot = board.convert(NSPoint(x: fourth.frame.midX, y: lastWide.frame.midY), to: nil)
+        dragTile(firstWide, to: emptyWideSlot, in: window) { precondition(lastWide.layer?.borderWidth == 2) }
+        precondition(actions.last == .setTools(Array(expected.dropFirst()) + expected.prefix(1)))
+        try capture(canvas, named: "notch-tools-four-columns-ko", in: output)
+        state.toolColumns = .three
+
         defaults.set(NotchShelfPreferences.encodeTools(completeToolList + [.calendar]), forKey: NotchShelfPreferences.toolsKey)
         state.tools = NotchShelfPreferences.tools(in: defaults)
         state.showsPackingList = true
         state.showsMap = true
+        state.showsAskAI = true
         state.lastSampledColor = sampleColor
         precondition(state.tools == completeToolList && state.visibleTools == completeToolList)
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
-        precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "도구 추가" })
+        _ = button("도구 추가", in: shelf)
         button("도구 편집 완료", in: shelf).performClick(nil)
         let geometry = NotchDropGeometry.current()!
         for density in NotchShelfDensity.allCases {
