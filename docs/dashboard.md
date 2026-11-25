@@ -60,7 +60,9 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 
 같은 홈에 가로 사진과 세로 사진을 추가하고 한쪽만 교체·삭제한 뒤 저장 상태를 확인했다. Ask AI는 실제 Apple 모델과 합성 로컬 서버에서 질문을 보냈고 원하는 모델, 추가 문맥, 짧은 응답, 인증 실패와 취소를 검사했다. 영어 홈·도구 편집의 완료 버튼은 모두 **Done**으로 표시된다. [사진 두 개를 배치한 홈](media/home-photo-widgets-en.png) · [문맥을 지정한 Ask AI](media/ask-ai-context-ko.png)
 
-macOS 27.2.1에 0.3.6 빌드 10을 설치해 빌드 결과와 실행 파일의 서명이 일치하는지 확인했고, 이전 설정 창의 탭·위치·크기를 복원했다. Codex·Claude·Antigravity 도우미 세 개를 갱신하고 계정 사용량을 읽지 않는 버전 확인 요청으로 설치된 서비스 연결을 검증했다. [설치 검증](../build/v036-live/final-install/final-state.txt) · [도우미 이전 검증](../build/v036/usage-migration/live-migration.txt)
+macOS 27.2.1에 0.3.6 빌드 10을 설치해 빌드 결과와 실행 파일의 서명이 일치하는지 확인했고, 이전 설정 창의 탭·위치·크기를 복원했다. Codex·Claude·Antigravity 도우미 세 개를 갱신하고 계정 사용량을 읽지 않는 버전 확인 요청으로 설치된 서비스 연결을 검증했다. [설치 검증](../build/v036-live/weather-fix-install/final-state.txt) · [도우미 이전 검증](../build/v036/usage-migration/live-migration.txt)
+
+최종 앱에서 스크린샷과 녹화 타일이 시스템 도구막대를 열고 닫는 것을 확인했다. 시스템 대조 검사에서는 기본 위치에 812×638 합성 창 PNG가 저장됐다. 앱 도구막대에서는 합성 창만 선택됐는지 확정할 수 없어 저장 전 취소했다. [설치본 화면 및 매체 검증](../build/v036-live/README.md)
 
 ## 0.3.5 동작 검증
 
