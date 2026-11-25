@@ -453,8 +453,46 @@ private enum NotchAccessibilityChecks {
         canvas.addSubview(shelf)
         shelf.frame = frame
         var state = NotchShelfState(showsClaude: true, trayCount: 2)
-        precondition(!state.availableWidgets.contains(.aiUsage))
-        state.hasEnabledAIWidgetSource = true
+        var standalone = NotchShelfState()
+        standalone.connectedProviders = [.claude]
+        standalone.claude = .ready(limits: [.init(period: "주간", remaining: 79)], isStale: false)
+        standalone.widgets = [.aiUsage]
+        standalone.tools = [.aiUsage]
+        for override in [nil, false, true] as [Bool?] {
+            standalone.usageTabOverride = override
+            precondition(standalone.pages.contains(.codex) == (override == true))
+            precondition(standalone.visibleWidgets == [.aiUsage] && standalone.visibleTools == [.aiUsage])
+            precondition(standalone.usageWidgetSummary.title.contains("79") && standalone.usageWidgetSummary.subtitle == "Claude · 주간")
+        }
+        standalone.usageTabOverride = false
+        standalone.showsClaude = true
+        standalone.widgetContent[.aiUsage] = standalone.usageWidgetSummary
+        let newYork = ShelfWorldClock(zoneIdentifier: "America/New_York")!
+        let seoulClock = ShelfWorldClock(zoneIdentifier: "Asia/Seoul")!
+        let instant = ISO8601DateFormatter().date(from: "2026-11-24T18:30:00Z")!
+        var fixtureCalendar = Calendar(identifier: .gregorian)
+        fixtureCalendar.timeZone = seoulClock.timeZone
+        standalone.widgets = [.weather, .aiUsage, .worldClock(seoulClock), .worldClock(newYork)]
+        standalone.widgetContent[.weather] = .init(title: "12°C", subtitle: "구름 조금", caption: "내 위치", symbol: "cloud.sun")
+        for clock in [seoulClock, newYork] {
+            standalone.widgetContent[.worldClock(clock)] = .worldClock(clock, now: instant, calendar: fixtureCalendar)
+        }
+        shelf.update(state: standalone, page: .dashboard, feedback: nil, animated: false)
+        shelf.setExpanded(true, animated: false)
+        let content = shelf.bodySize
+        let crop = NSRect(x: shelf.bounds.midX - content.width / 2, y: shelf.bounds.maxY - content.height,
+                          width: content.width, height: content.height)
+        try capture(shelf, named: "home-independent-widgets-ko", in: output, rect: crop)
+        button("AI 사용량 위젯", in: shelf).performClick(nil)
+        precondition(actions.last == .openConnectedUsage)
+        shelf.update(state: standalone, page: .tools, feedback: nil, animated: false)
+        button("AI 사용량 열기", in: shelf).performClick(nil)
+        precondition(actions.suffix(2) == [.openConnectedUsage, .openConnectedUsage] && !standalone.pages.contains(.codex))
+        standalone.connectedProviders = []
+        precondition(standalone.availableWidgets.contains(.aiUsage) && standalone.usageWidgetSummary.title == "서비스 연결")
+        standalone.usageTabOverride = nil
+        precondition(standalone.pages.contains(.codex))
+        actions.removeAll()
         state.widgets.insert(.packingList, at: 1) // Hidden experiment keeps its saved position.
         var seoul = Calendar(identifier: .gregorian)
         seoul.timeZone = TimeZone(identifier: "Asia/Seoul")!
@@ -1002,12 +1040,13 @@ private enum NotchAccessibilityChecks {
     }
 
     @discardableResult
-    private static func capture(_ view: NSView, named name: String, in output: URL) throws -> NSBitmapImageRep {
+    private static func capture(_ view: NSView, named name: String, in output: URL, rect: NSRect? = nil) throws -> NSBitmapImageRep {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         CATransaction.flush()
-        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let bounds = rect ?? view.bounds
+        let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds)!
+        view.cacheDisplay(in: bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
         return bitmap
     }

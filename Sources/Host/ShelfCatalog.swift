@@ -34,11 +34,13 @@ enum ShelfCatalogCategory: CaseIterable {
 enum ShelfCatalogItem: Equatable {
     case tool(NotchShelfTool)
     case widget(NotchShelfWidget)
+    case worldClock
 
     var title: String {
         switch self {
         case .tool(let tool): tool.title
         case .widget(let widget): widget.title
+        case .worldClock: DCText("세계 시계")
         }
     }
 
@@ -46,6 +48,7 @@ enum ShelfCatalogItem: Equatable {
         switch self {
         case .tool(let tool): tool.symbol
         case .widget(let widget): widget.symbol
+        case .worldClock: "globe"
         }
     }
 
@@ -53,6 +56,7 @@ enum ShelfCatalogItem: Equatable {
         switch self {
         case .tool(let tool): tool.rawValue
         case .widget(let widget): widget.rawValue
+        case .worldClock: "worldClock"
         }
     }
 
@@ -62,10 +66,10 @@ enum ShelfCatalogItem: Equatable {
              .widget(.agenda), .widget(.quickNote), .widget(.reminders): .productivity
         case .tool(.mirror), .tool(.colorPicker), .tool(.copyLastColor),
              .tool(.screenshot), .tool(.screenRecording): .capture
-        case .widget(.date), .widget(.clock), .widget(.weather), .widget(.aiUsage): .glance
+        case .widget(.date), .widget(.clock), .widget(.weather), .widget(.aiUsage), .widget(.worldClock), .worldClock: .glance
         case .tool(.packingList), .widget(.tray), .widget(.packingList): .files
         case .tool(.shortcuts), .tool(.clock), .tool(.music), .tool(.unitConverter): .utilities
-        case .tool(.translator), .tool(.askAI): .intelligence
+        case .tool(.translator), .tool(.askAI), .tool(.aiUsage): .intelligence
         case .tool(.map): .labs
         }
     }
@@ -80,6 +84,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(.reminders), .widget(.reminders): "reminders tasks 알림 할 일"
         case .tool(.shortcuts): "shortcuts automation 단축어 자동화"
         case .tool(.clock), .widget(.clock): "clock time alarm 시계 시간 알람"
+        case .worldClock, .widget(.worldClock): "world clock international city region time zone timezone 세계 시각 시계 세계시각 세계시계 도시 지역 시간대"
         case .tool(.music): "music audio 음악 오디오"
         case .tool(.colorPicker): "screen color picker eyedropper rgb hex 화면 색상 스포이드"
         case .tool(.copyLastColor): "copy clipboard color rgb hex 복사 클립보드 색상"
@@ -91,7 +96,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(.packingList), .widget(.packingList): "packing file checklist 보관함 파일 체크리스트"
         case .tool(.map): "maps places addresses 지도 장소 주소"
         case .widget(.tray): "tray drop files 보관함 파일"
-        case .widget(.aiUsage): "usage limits quota AI 사용량 한도"
+        case .tool(.aiUsage), .widget(.aiUsage): "usage limits quota codex claude antigravity AI 사용량 한도 코덱스 클로드"
         case .widget(.weather): "weather temperature forecast 날씨 기온 예보"
         case .widget(.date): "date today 날짜 오늘"
         }
@@ -119,6 +124,7 @@ extension Array where Element == ShelfCatalogEntry {
     static func widgets(available: [NotchShelfWidget], saved: [NotchShelfWidget]) -> Self {
         NotchShelfWidget.allCases.filter { available.contains($0) || saved.contains($0) }
             .map { .init(item: .widget($0), isAdded: saved.contains($0)) }
+            + [.init(item: .worldClock, isAdded: false)]
     }
 }
 

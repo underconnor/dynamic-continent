@@ -23,6 +23,10 @@ struct ClaudeQuota: Codable, Equatable, Sendable {
         !windows.contains { $0.id == "five-hour" } || !windows.contains { $0.id == "weekly" }
     }
 
+    var windowsByRemainingQuota: [ClaudeUsageWindow] {
+        windows.sorted { $0.remainingFraction < $1.remainingFraction }
+    }
+
     func isStale(at now: Date) -> Bool {
         refreshConfirmed != true || now.timeIntervalSince(observedAt) > 300
             || windows.contains { ($0.resetsAt ?? .distantFuture) <= now }

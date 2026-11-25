@@ -1,19 +1,35 @@
+import AppKit
 import SwiftUI
+
+private extension ShelfWeatherStore.LocationState {
+    var title: String {
+        switch self {
+        case .permissionRequired: DCText("위치 권한 필요")
+        case .requestingPermission: DCText("위치 권한 확인 중…")
+        case .denied: DCText("위치 접근이 꺼져 있음")
+        case .locating: DCText("내 위치 확인 중…")
+        case .unavailable: DCText("내 위치를 확인할 수 없음")
+        case .available: DCText("내 위치")
+        }
+    }
+}
 
 extension ShelfWeatherStore {
     func dashboardContent(at now: Date) -> NotchShelfWidgetContent {
-        let city = location?.name
+        let source = usesCurrentLocation ? DCText("내 위치") : location?.name
         switch display(at: now) {
         case .needsLocation:
-            return .init(title: DCText("도시 선택"))
+            return .init(title: DCText("날씨 위치 선택"))
         case .loading:
-            return .init(title: DCText("날씨 확인 중…"), caption: city)
+            return .init(title: DCText("날씨 확인 중…"), caption: source)
         case .unavailable:
-            return .init(title: DCText("날씨를 불러올 수 없음"), caption: city)
+            return .init(title: DCText("날씨를 불러올 수 없음"), caption: source)
+        case .currentLocation(let state):
+            return .init(title: state.title, caption: source)
         case .ready(let reading, stale: let stale):
             let condition = reading.condition
             let subtitle = stale ? DCText("%@ · 지난 데이터", condition.title) : condition.title
-            return .init(title: reading.temperatureLabel, subtitle: subtitle, caption: city, symbol: condition.symbol)
+            return .init(title: reading.temperatureLabel, subtitle: subtitle, caption: source, symbol: condition.symbol)
         }
     }
 }
@@ -30,15 +46,31 @@ struct ShelfWeatherSettings: View {
 
     var body: some View {
         Section {
+            LabeledContent {
+                if weather.usesCurrentLocation {
+                    Button(DCText("내 위치 사용 중지")) { weather.select(weather.location) }
+                } else {
+                    Button(DCText("내 위치 사용"), action: weather.useCurrentLocation)
+                }
+            } label: {
+                Label(DCText("내 위치"), systemImage: "location")
+            }
+            if weather.usesCurrentLocation { currentLocationStatus }
             if let location = weather.location {
                 LabeledContent {
-                    Button(DCText("선택 해제")) { weather.select(nil) }
+                    if weather.usesCurrentLocation {
+                        Button(DCText("이 도시 사용")) { weather.select(location) }
+                    } else {
+                        Button(DCText("선택 해제")) { weather.select(nil) }
+                    }
                 } label: {
                     locationLabel(location)
                 }
             }
             HStack {
-                TextField(DCText("도시 이름"), text: $query)
+                TextField(DCText("도시 이름"), text: $query, prompt: Text(DCText("예: 서울")))
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(DCText("도시 이름"))
                     .onSubmit(searchCities)
                 Button(DCText("도시 검색"), action: searchCities)
                     .disabled(!canSearch)
@@ -62,7 +94,7 @@ struct ShelfWeatherSettings: View {
                         HStack {
                             locationLabel(location)
                             Spacer()
-                            if location.id == weather.location?.id {
+                            if !weather.usesCurrentLocation, location.id == weather.location?.id {
                                 Image(systemName: "checkmark")
                                     .accessibilityLabel(DCText("선택됨"))
                             }
@@ -76,10 +108,10 @@ struct ShelfWeatherSettings: View {
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Label(DCText("날씨 도시"), systemImage: "cloud.sun")
+            Label(DCText("날씨 위치"), systemImage: "cloud.sun")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(DCText("검색한 이름과 선택한 도시의 좌표를 Open-Meteo에 보냅니다."))
+                Text(DCText("도시 검색어와 선택한 도시의 좌표를 Open-Meteo에 보냅니다. 내 위치를 사용하면 대략적인 좌표를 보냅니다."))
                 HStack(spacing: 10) {
                     Link(DCText("날씨 데이터 · Open-Meteo"), destination: ShelfWeatherAPI.license)
                     Link(DCText("도시 데이터 · GeoNames"), destination: ShelfWeatherAPI.geoNames)
@@ -91,6 +123,40 @@ struct ShelfWeatherSettings: View {
             search = .idle
         }
         .onDisappear { searchTask?.cancel() }
+    }
+
+    @ViewBuilder
+    private var currentLocationStatus: some View {
+        switch weather.locationState {
+        case .permissionRequired, .requestingPermission, .unavailable:
+            LabeledContent {
+                Button(weather.locationState == .permissionRequired ? DCText("위치 권한 요청") : DCText("다시 시도"),
+                       action: weather.useCurrentLocation)
+            } label: {
+                Text(weather.locationState.title)
+            }
+        case .denied:
+            LabeledContent {
+                Button(DCText("시스템 설정 열기")) {
+                    let workspace = NSWorkspace.shared
+                    if let url = workspace.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
+                        workspace.open(url)
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(weather.locationState.title)
+                    Text(DCText("개인정보 보호 및 보안 → 위치 서비스에서 Dynamic Continent를 허용하세요."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .locating:
+            ProgressView(weather.locationState.title)
+                .controlSize(.small)
+        case .available:
+            EmptyView()
+        }
     }
 
     private var trimmedQuery: String {
@@ -133,13 +199,16 @@ struct ShelfWeatherSettings: View {
 
 struct ShelfWeatherDetail: View {
     @ObservedObject var weather: ShelfWeatherStore
-    let chooseCity: () -> Void
+    let chooseSource: () -> Void
     @State private var openedAt = Date.now
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                if let location = weather.location {
+                if weather.usesCurrentLocation {
+                    Label(DCText("내 위치"), systemImage: "location")
+                        .font(.title3.weight(.semibold))
+                } else if let location = weather.location {
                     Text(location.name)
                         .font(.title3.weight(.semibold))
                         .lineLimit(1)
@@ -165,13 +234,13 @@ struct ShelfWeatherDetail: View {
                 Link(DCText("날씨 데이터 · Open-Meteo"), destination: ShelfWeatherAPI.license)
                     .font(.caption)
                 Spacer()
-                Button(DCText("도시 변경"), action: chooseCity)
+                Button(DCText("날씨 설정"), action: chooseSource)
                 Button {
                     weather.refreshIfNeeded(force: true)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .disabled(weather.refreshing || weather.location == nil)
+                .disabled(weather.refreshing || !weather.hasSource || currentLocationNeedsPermission)
                 .help(DCText("새로 고침"))
                 .accessibilityLabel(DCText("새로 고침"))
             }
@@ -182,16 +251,30 @@ struct ShelfWeatherDetail: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var currentLocationNeedsPermission: Bool {
+        guard weather.usesCurrentLocation else { return false }
+        switch weather.locationState {
+        case .permissionRequired, .requestingPermission, .denied: return true
+        case .locating, .unavailable, .available: return false
+        }
+    }
+
     @ViewBuilder
     private var conditions: some View {
         switch weather.display() {
         case .needsLocation:
-            Text(DCText("도시 선택"))
+            Text(DCText("날씨 위치 선택"))
         case .loading:
             ProgressView(DCText("날씨 확인 중…"))
                 .controlSize(.small)
         case .unavailable:
             Label(DCText("날씨를 불러올 수 없음"), systemImage: "cloud.slash")
+                .foregroundStyle(.secondary)
+        case .currentLocation(.locating):
+            ProgressView(weather.locationState.title)
+                .controlSize(.small)
+        case .currentLocation(let state):
+            Label(state.title, systemImage: "location.slash")
                 .foregroundStyle(.secondary)
         case .ready(let reading, stale: let stale):
             HStack(spacing: 12) {

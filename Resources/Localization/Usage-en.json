@@ -31,5 +31,14 @@
   "주간 · 전체 모델": "Weekly · All models",
   "주간 · %@": "Weekly · %@",
   "Gemini 모델": "Gemini models",
-  "Claude 및 GPT 모델": "Claude and GPT models"
+  "Claude 및 GPT 모델": "Claude and GPT models",
+  "AI 사용량 탭 표시": "Show AI Usage Tab",
+  "사용량 탭에 표시": "Include in Usage Tab",
+  "홈 위젯과 도구는 각 편집 화면에서 따로 추가할 수 있습니다.": "Add AI Usage to Home or Tools independently in their editors.",
+  "AI 사용량 설정에서 서비스를 연결하세요.": "Connect a service in AI Usage settings.",
+  "표시할 서비스를 선택하세요.": "Choose services to display.",
+  "서비스 연결": "Connect a Service",
+  "Codex 사용량 탭에 표시": "Include Codex in Usage Tab",
+  "Claude 사용량 탭에 표시": "Include Claude in Usage Tab",
+  "Antigravity 사용량 탭에 표시": "Include Antigravity in Usage Tab"
 }

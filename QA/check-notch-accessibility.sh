@@ -18,6 +18,7 @@ trap cleanup EXIT
 app="$work/NotchAccessibilityChecks.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/Localization" "$1"
 cp "$repo"/Resources/Localization/*-en.json "$app/Resources/Localization/"
+cp "$repo"/Resources/Localization/WorldClockCities.json "$app/Resources/Localization/"
 cp -R "$repo/Resources/ProviderMarks" "$app/Resources/ProviderMarks"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -31,6 +32,7 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 binary="$app/MacOS/NotchAccessibilityChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/NotchShelfView.swift" "$repo/Sources/Host/NotchShelfDashboard.swift" "$repo/Sources/Host/NotchShelfTools.swift" "$repo/Sources/Host/ShelfCatalog.swift" "$repo/Sources/Host/NotchDropPanels.swift" \
+    "$repo/Sources/Host/ShelfWorldClock.swift" "$repo/Sources/Host/ShelfWorldClockPicker.swift" \
     "$repo/Sources/Host/DCLocalization.swift" "$repo/Sources/Host/AIProviderMark.swift" "$repo/QA/NotchAccessibilityChecks.swift" -o "$binary"
 "$binary" "$1"
 for pane in tools dashboard allTools; do

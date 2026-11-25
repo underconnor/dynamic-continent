@@ -1,12 +1,57 @@
 import AppKit
 
-enum NotchShelfWidget: String, CaseIterable, Identifiable {
+enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
     case agenda, tray, quickNote, reminders, aiUsage, packingList, weather, date, clock
+    case worldClock(ShelfWorldClock)
 
     static let defaultWidgets: [Self] = [.agenda, .tray, .quickNote, .reminders]
-    static let maximumWidgets = allCases.count
+    static let allCases: [Self] = [.agenda, .tray, .quickNote, .reminders, .aiUsage, .packingList, .weather, .date, .clock]
 
-    var id: String { rawValue }
+    var id: String {
+        if case .worldClock(let clock) = self { return "worldClock|\(clock.id.uuidString)" }
+        return rawValue
+    }
+
+    var rawValue: String {
+        switch self {
+        case .agenda: "agenda"
+        case .tray: "tray"
+        case .quickNote: "quickNote"
+        case .reminders: "reminders"
+        case .aiUsage: "aiUsage"
+        case .packingList: "packingList"
+        case .weather: "weather"
+        case .date: "date"
+        case .clock: "clock"
+        case .worldClock(let clock):
+            (["worldClock", clock.id.uuidString, clock.zoneIdentifier] + [clock.cityIdentifier].compactMap { $0 })
+                .joined(separator: "|")
+        }
+    }
+
+    init?(rawValue: String) {
+        if let builtIn = Self.allCases.first(where: { $0.rawValue == rawValue }) {
+            self = builtIn
+            return
+        }
+        let fields = rawValue.split(separator: "|", omittingEmptySubsequences: false)
+        guard (3...4).contains(fields.count), fields[0] == "worldClock", let id = UUID(uuidString: String(fields[1])),
+              let clock = ShelfWorldClock(id: id, zoneIdentifier: String(fields[2]),
+                                          cityIdentifier: fields.count == 4 ? String(fields[3]) : nil) else { return nil }
+        self = .worldClock(clock)
+    }
+
+    var worldClock: ShelfWorldClock? {
+        if case .worldClock(let clock) = self { return clock }
+        return nil
+    }
+
+    var tracksTime: Bool { self == .date || self == .clock || worldClock != nil }
+
+    var accessibilityTitle: String {
+        if let worldClock { return DCText("%@ 세계 시계", worldClock.cityName) }
+        return DCText("%@ 위젯", title)
+    }
 
     var title: String {
         switch self {
@@ -19,6 +64,7 @@ enum NotchShelfWidget: String, CaseIterable, Identifiable {
         case .weather: DCText("날씨")
         case .date: DCText("날짜")
         case .clock: DCText("시계")
+        case .worldClock(let clock): clock.cityName
         }
     }
 
@@ -33,6 +79,7 @@ enum NotchShelfWidget: String, CaseIterable, Identifiable {
         case .weather: "cloud.sun"
         case .date: "calendar.circle"
         case .clock: "clock"
+        case .worldClock: "globe"
         }
     }
 }
@@ -71,6 +118,36 @@ struct NotchShelfWidgetContent: Equatable {
         return .init(title: now.formatted(style.hour().minute()), subtitle: calendar.timeZone.abbreviation(for: now))
     }
 
+    static func worldClock(_ clock: ShelfWorldClock, now: Date, locale: Locale = DCLanguage.current.locale,
+                           calendar: Calendar = .autoupdatingCurrent,
+                           hourCycle: Locale.HourCycle = Locale.autoupdatingCurrent.hourCycle) -> Self {
+        let zone = clock.timeZone
+        var clockCalendar = calendar
+        clockCalendar.timeZone = zone
+        let time = Self.clock(now: now, locale: locale, calendar: clockCalendar, hourCycle: hourCycle)
+        let offset = ShelfWorldClock.offset(for: zone, at: now)
+        let abbreviation = time.subtitle.flatMap {
+            $0 != "GMT" && $0 != "UTC" && $0.allSatisfy(\.isLetter) ? $0 : nil
+        }
+        let day = relativeClockDay(now: now, local: calendar.timeZone, destination: zone)
+        return .init(title: time.title, subtitle: [day ?? abbreviation, offset].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    private static func relativeClockDay(now: Date, local: TimeZone, destination: TimeZone) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        // Shifting by each instant's UTC offset puts each local wall date on a common calendar.
+        let localDate = calendar.startOfDay(for: now.addingTimeInterval(Double(local.secondsFromGMT(for: now))))
+        let remoteDate = calendar.startOfDay(for: now.addingTimeInterval(Double(destination.secondsFromGMT(for: now))))
+        switch calendar.dateComponents([.day], from: localDate, to: remoteDate).day ?? 0 {
+        case -1: return DCText("어제")
+        case 1: return DCText("내일")
+        case let days where days < -1: return DCText("%d일 전", abs(days))
+        case let days where days > 1: return DCText("%d일 후", days)
+        default: return nil
+        }
+    }
+
     static func calendar(now: Date, summary: CalendarSummary, locale: Locale = DCLanguage.current.locale,
                          calendar: Calendar = .autoupdatingCurrent) -> Self {
         let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
@@ -99,10 +176,11 @@ struct NotchShelfWidgetContent: Equatable {
 final class NotchShelfDashboard: NSView {
     private static let gridGap: CGFloat = 8
     private static let toolbarHeight: CGFloat = 24
-    private let tiles = Dictionary(uniqueKeysWithValues: NotchShelfWidget.allCases.map { ($0, ShelfWidgetTile(widget: $0)) })
-    private let removeButtons = Dictionary(uniqueKeysWithValues: NotchShelfWidget.allCases.map { widget in
-        (widget, ShelfControl(icon: "minus.circle", label: DCText("%@ 위젯 제거", widget.title)))
-    })
+    private static let maximumRows = 5
+    private let scroll = ShelfDashboardScrollView()
+    private let gridView = NSView()
+    private var tiles: [String: ShelfWidgetTile] = [:]
+    private var removeButtons: [String: ShelfControl] = [:]
     private let edit = ShelfControl(title: DCText("위젯 편집"), style: .link, trailingSymbol: "slider.horizontal.3")
     private let add = ShelfControl(title: DCText("위젯 추가"), icon: "plus")
     private let empty = NSTextField(labelWithString: DCText("표시할 위젯이 없습니다."))
@@ -113,7 +191,9 @@ final class NotchShelfDashboard: NSView {
     private var dragTracking = false
     private var presented = false
     private var timeTick: Timer?
-    private var highlightedWidget: NotchShelfWidget? {
+    private var paletteAccent = NSColor.controlAccentColor
+    private var paletteIsDark = false
+    private var highlightedWidget: String? {
         didSet {
             if let oldValue { tiles[oldValue]?.dropTarget = false }
             if let highlightedWidget { tiles[highlightedWidget]?.dropTarget = true }
@@ -121,6 +201,7 @@ final class NotchShelfDashboard: NSView {
     }
 
     var onOpen: ((NotchShelfWidget) -> Void)?
+    var onConfigureWorldClock: ((ShelfWorldClock) -> Void)?
     var onChange: (([NotchShelfWidget]) -> Void)?
     var onAdd: (() -> Void)?
     var onControlsChanged: (() -> Void)?
@@ -145,24 +226,12 @@ final class NotchShelfDashboard: NSView {
             guard let self else { return }
             setEditing(!editing)
         }
-        for tile in tiles.values {
-            let widget = tile.widget
-            tile.onReorder = { [weak self] point, finished in self?.reorder(widget, at: point, finished: finished) }
-            tile.onDragTracking = { [weak self] tracking in
-                self?.dragTracking = tracking
-                if !tracking { self?.highlightedWidget = nil }
-            }
-            tile.handler = { [weak self, weak tile] in
-                guard let self, let tile else { return }
-                if editing { showWidgetMenu(tile) } else { onOpen?(tile.widget) }
-            }
-            addSubview(tile)
-        }
-        for (widget, remove) in removeButtons {
-            remove.handler = { [weak self] in self?.removeWidget(widget) }
-            addSubview(remove)
-        }
-        [empty, dragHint, add, edit].forEach { addSubview($0) }
+        scroll.drawsBackground = false
+        scroll.scrollerStyle = .overlay
+        scroll.autohidesScrollers = true
+        scroll.documentView = gridView
+        gridView.addSubview(empty)
+        [scroll, dragHint, add, edit].forEach { addSubview($0) }
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
             NotificationCenter.default.addObserver(self, selector: #selector(systemTimeChanged), name: name, object: nil)
         }
@@ -172,12 +241,15 @@ final class NotchShelfDashboard: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     static func height(for state: NotchShelfState) -> CGFloat {
-        gridHeight(for: state) + toolbarHeight
+        min(gridHeight(for: state), gridLimit(for: state.density)) + toolbarHeight
     }
 
     static var maximumHeight: CGFloat {
-        ShelfBoardGrid.height(count: NotchShelfWidget.allCases.count, columns: 2,
-                              tileHeight: tileHeight(for: .comfortable), gap: gridGap) + toolbarHeight
+        gridLimit(for: .comfortable) + toolbarHeight
+    }
+
+    private static func gridLimit(for density: NotchShelfDensity) -> CGFloat {
+        CGFloat(maximumRows) * tileHeight(for: density) + CGFloat(maximumRows - 1) * gridGap
     }
 
     private static func gridHeight(for state: NotchShelfState) -> CGFloat {
@@ -190,24 +262,63 @@ final class NotchShelfDashboard: NSView {
     var keyControls: [ShelfControl] { controls(for: state.visibleWidgets) + [add, edit] }
 
     private func controls(for widgets: [NotchShelfWidget]) -> [ShelfControl] {
-        widgets.flatMap { [tiles[$0], removeButtons[$0]].compactMap { $0 } }
+        widgets.flatMap { [tiles[$0.id], removeButtons[$0.id]].compactMap { $0 } }
     }
 
     func update(state: NotchShelfState) {
         self.state = state
         let visible = state.visibleWidgets
-        let ordered = visible + NotchShelfWidget.allCases.filter { !visible.contains($0) }
-        for (widget, tile) in tiles {
-            tile.isHidden = !visible.contains(widget)
+        let visibleIDs = Set(visible.map(\.id))
+        let ordered = visible + NotchShelfWidget.allCases.filter { !visibleIDs.contains($0.id) }
+        let retainedIDs = Set(ordered.map(\.id))
+        tiles = tiles.filter { retainedIDs.contains($0.key) }
+        removeButtons = removeButtons.filter { retainedIDs.contains($0.key) }
+        for widget in ordered {
+            if tiles[widget.id] == nil { addControls(for: widget) }
+            guard let tile = tiles[widget.id] else { continue }
+            if tile.widget != widget {
+                tile.update(widget: widget)
+                let label = DCText("%@ 위젯 제거", widget.title)
+                removeButtons[widget.id]?.setAccessibilityLabel(label)
+                removeButtons[widget.id]?.toolTip = label
+            }
+            tile.isHidden = !visibleIDs.contains(widget.id)
             tile.rowStride = state.homeColumns.rawValue
             tile.setContent(state.widgetContent[widget] ?? placeholder(for: widget))
         }
-        let arranged: [NSView] = controls(for: ordered) + [empty, dragHint, add, edit]
-        if subviews != arranged { subviews = arranged }
+        let arranged: [NSView] = controls(for: ordered) + [empty]
+        if gridView.subviews != arranged { gridView.subviews = arranged }
         empty.isHidden = !visible.isEmpty
         updateToolbar()
         updateTimeTick()
         needsLayout = true
+    }
+
+    private func addControls(for widget: NotchShelfWidget) {
+        let tile = ShelfWidgetTile(widget: widget)
+        tile.onReorder = { [weak self, weak tile] point, finished in
+            guard let tile else { return }
+            self?.reorder(tile.widget, at: point, finished: finished)
+        }
+        tile.onDragTracking = { [weak self] tracking in
+            self?.dragTracking = tracking
+            if !tracking { self?.highlightedWidget = nil }
+        }
+        tile.handler = { [weak self, weak tile] in
+            guard let self, let tile else { return }
+            if editing { showWidgetMenu(tile) } else { onOpen?(tile.widget) }
+        }
+        configureEditing(of: tile)
+        tile.applyWidgetPalette(accent: paletteAccent, dark: paletteIsDark)
+        tiles[widget.id] = tile
+
+        let remove = ShelfControl(icon: "minus.circle", label: DCText("%@ 위젯 제거", widget.title))
+        remove.handler = { [weak self, weak tile] in
+            guard let tile else { return }
+            self?.removeWidget(tile.widget)
+        }
+        remove.applyPalette(accent: paletteAccent, dark: paletteIsDark)
+        removeButtons[widget.id] = remove
     }
 
     func setPresented(_ presented: Bool) {
@@ -231,12 +342,13 @@ final class NotchShelfDashboard: NSView {
 
     private func refreshTimeWidgets() {
         let now = Date.now
-        if state.visibleWidgets.contains(.date) { tiles[.date]?.setContent(.date(now: now)) }
-        if state.visibleWidgets.contains(.clock) { tiles[.clock]?.setContent(.clock(now: now)) }
+        for widget in state.visibleWidgets where widget.tracksTime {
+            tiles[widget.id]?.setContent(timeContent(for: widget, at: now))
+        }
     }
 
     private func updateTimeTick() {
-        guard presented, state.visibleWidgets.contains(where: { $0 == .date || $0 == .clock }) else {
+        guard presented, state.visibleWidgets.contains(where: \.tracksTime) else {
             timeTick?.invalidate()
             timeTick = nil
             return
@@ -262,6 +374,8 @@ final class NotchShelfDashboard: NSView {
     }
 
     func applyPalette(accent: NSColor, dark: Bool) {
+        paletteAccent = accent
+        paletteIsDark = dark
         edit.applyPalette(accent: accent, dark: dark)
         add.applyPalette(accent: accent, dark: dark)
         for tile in tiles.values { tile.applyWidgetPalette(accent: accent, dark: dark) }
@@ -270,16 +384,18 @@ final class NotchShelfDashboard: NSView {
 
     private func setEditing(_ editing: Bool) {
         self.editing = editing
-        for tile in tiles.values {
-            tile.editing = editing
-            tile.moveSelection = editing ? { [weak self, weak tile] offset in
-                guard let self, let tile else { return }
-                move(tile.widget, by: offset)
-            } : nil
-        }
+        for tile in tiles.values { configureEditing(of: tile) }
         updateToolbar()
         onControlsChanged?()
         needsLayout = true
+    }
+
+    private func configureEditing(of tile: ShelfWidgetTile) {
+        tile.editing = editing
+        tile.moveSelection = editing ? { [weak self, weak tile] offset in
+            guard let tile else { return }
+            self?.move(tile.widget, by: offset)
+        } : nil
     }
 
     private func updateToolbar() {
@@ -287,7 +403,8 @@ final class NotchShelfDashboard: NSView {
         dragHint.isHidden = !editing || state.visibleWidgets.count < 2
         edit.setLinkTitle(editing ? DCText("완료") : DCText("위젯 편집"),
                           label: editing ? DCText("위젯 편집 완료") : DCText("위젯 편집"))
-        for (widget, button) in removeButtons { button.isHidden = !editing || !state.visibleWidgets.contains(widget) }
+        let visibleIDs = Set(state.visibleWidgets.map(\.id))
+        for (id, button) in removeButtons { button.isHidden = !editing || !visibleIDs.contains(id) }
     }
 
     private func placeholder(for widget: NotchShelfWidget) -> NotchShelfWidgetContent {
@@ -305,40 +422,62 @@ final class NotchShelfDashboard: NSView {
         case .packingList:
             .init(title: DCText("체크리스트 열기"))
         case .weather:
-            .init(title: DCText("도시 선택"))
-        case .date:
-            .date(now: .now)
-        case .clock:
-            .clock(now: .now)
+            .init(title: DCText("날씨 위치 선택"))
+        case .date, .clock, .worldClock:
+            timeContent(for: widget, at: .now)
         }
+    }
+
+    private func timeContent(for widget: NotchShelfWidget, at now: Date) -> NotchShelfWidgetContent {
+        if let clock = widget.worldClock { return .worldClock(clock, now: now) }
+        return widget == .date ? .date(now: now) : .clock(now: now)
     }
 
     override func layout() {
         super.layout()
         let width = bounds.width
         let tileHeight = Self.tileHeight(for: state.density)
-        let grid = ShelfBoardGrid(bounds: bounds, columns: state.homeColumns.rawValue,
-                                  tileHeight: tileHeight, gap: Self.gridGap)
+        let gridHeight = Self.gridHeight(for: state)
+        let viewportHeight = min(gridHeight, Self.gridLimit(for: state.density))
+        let clip = scroll.contentView
+        let distanceFromTop = max(0, gridView.bounds.height - clip.bounds.maxY)
+        place(scroll, x: 0, top: 0, width: width, height: viewportHeight)
+        scroll.hasVerticalScroller = gridHeight > viewportHeight
+        let gutter: CGFloat = scroll.hasVerticalScroller ? 10 : 0
+        gridView.setFrameSize(NSSize(width: scroll.contentSize.width, height: gridHeight))
+        clip.scroll(to: NSPoint(x: 0, y: max(0, gridHeight - clip.bounds.height - distanceFromTop)))
+        scroll.reflectScrolledClipView(clip)
+        let grid = widgetGrid(gutter: gutter)
         for (index, widget) in state.visibleWidgets.enumerated() {
-            guard let tile = tiles[widget] else { continue }
+            guard let tile = tiles[widget.id] else { continue }
             tile.frame = grid.frame(at: index)
-            removeButtons[widget]?.frame = NSRect(x: tile.frame.maxX - 28, y: tile.frame.maxY - 27,
-                                                   width: 24, height: 24)
+            removeButtons[widget.id]?.frame = NSRect(x: tile.frame.maxX - 28, y: tile.frame.maxY - 27,
+                                                      width: 24, height: 24)
         }
         place(empty, x: 6, top: (tileHeight - 19) / 2, width: width - 12, height: 19)
-        let top = Self.gridHeight(for: state) + 3
+        let top = viewportHeight + 3
         place(add, x: 0, top: top, width: 109, height: 21)
         let hintX: CGFloat = add.isHidden ? 3 : 111
         place(dragHint, x: hintX, top: top + 3, width: width - 116 - hintX, height: 16)
         place(edit, x: width - 115, top: top, width: 115, height: 21)
     }
 
+    private func widgetGrid(gutter: CGFloat) -> ShelfBoardGrid {
+        let bounds = NSRect(x: 0, y: 0, width: max(0, gridView.bounds.width - gutter), height: gridView.bounds.height)
+        return ShelfBoardGrid(bounds: bounds, columns: state.homeColumns.rawValue,
+                              tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
+    }
+
     private func showWidgetMenu(_ tile: ShelfWidgetTile) {
         let menu = makeMenu(title: tile.widget.title)
         guard let index = state.visibleWidgets.firstIndex(of: tile.widget) else { return }
+        if tile.widget.worldClock != nil {
+            addCommand(DCText("시간대 변경"), tag: 2, widget: tile.widget, to: menu)
+            menu.addItem(.separator())
+        }
         if index > 0 { addCommand(DCText("위젯 앞으로 이동"), tag: -1, widget: tile.widget, to: menu) }
         if index < state.visibleWidgets.count - 1 { addCommand(DCText("위젯 뒤로 이동"), tag: 1, widget: tile.widget, to: menu) }
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
         addCommand(DCText("위젯 제거"), tag: 0, widget: tile.widget, to: menu)
         show(menu, for: tile)
     }
@@ -368,9 +507,12 @@ final class NotchShelfDashboard: NSView {
     @objc private func editWidget(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String, let widget = NotchShelfWidget(rawValue: rawValue),
               editing && state.visibleWidgets.contains(widget) else { return }
-        if sender.tag == 0 {
+        switch sender.tag {
+        case 0:
             removeWidget(widget)
-        } else {
+        case 2:
+            if let clock = widget.worldClock { onConfigureWorldClock?(clock) }
+        default:
             move(widget, by: sender.tag)
         }
     }
@@ -379,9 +521,9 @@ final class NotchShelfDashboard: NSView {
         let visible = state.visibleWidgets
         guard editing, let index = visible.firstIndex(of: widget) else { return }
         if let window, let focus = window.firstResponder,
-           focus === tiles[widget] || focus === removeButtons[widget] {
+           focus === tiles[widget.id] || focus === removeButtons[widget.id] {
             let next = visible.indices.contains(index + 1) ? index + 1 : index - 1
-            window.makeFirstResponder(visible.indices.contains(next) ? tiles[visible[next]] : edit)
+            window.makeFirstResponder(visible.indices.contains(next) ? tiles[visible[next].id] : edit)
         }
         onChange?(state.widgets.filter { $0 != widget })
     }
@@ -397,26 +539,49 @@ final class NotchShelfDashboard: NSView {
             NotchShelfPreferences.validWidgets(state.widgets), visible: state.visibleWidgets, moving: widget, to: target
         ) else { return }
         onChange?(order)
+        if let tile = tiles[widget.id], window?.firstResponder === tile { tile.scrollToVisible(tile.bounds) }
     }
 
     private func reorder(_ source: NotchShelfWidget, at point: NSPoint, finished: Bool) {
-        let location = convert(point, from: nil)
         let visible = state.visibleWidgets
         guard editing, visible.contains(source) else { highlightedWidget = nil; return }
-        let grid = ShelfBoardGrid(bounds: bounds, columns: state.homeColumns.rawValue,
-                                  tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
+        let clip = scroll.contentView
+        let cursor = clip.convert(point, from: nil)
+        guard clip.bounds.contains(cursor) else { highlightedWidget = nil; return }
+        if !finished, scroll.hasVerticalScroller {
+            let distanceToTop = clip.bounds.maxY - cursor.y
+            let distanceToBottom = cursor.y - clip.bounds.minY
+            let delta = max(0, 22 - distanceToTop) - max(0, 22 - distanceToBottom)
+            if delta != 0 {
+                clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + delta))
+                scroll.reflectScrolledClipView(clip)
+            }
+        }
+        let location = gridView.convert(point, from: nil)
+        let grid = widgetGrid(gutter: scroll.hasVerticalScroller ? 10 : 0)
         let target = grid.targetIndex(at: location, count: visible.count).map { visible[$0] }
         if finished {
             if let target { move(source, to: target) }
         } else {
-            highlightedWidget = target == source ? nil : target
+            highlightedWidget = target == source ? nil : target?.id
+        }
+    }
+}
+
+@MainActor
+private final class ShelfDashboardScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        if hasVerticalScroller, abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
+            super.scrollWheel(with: event)
+        } else {
+            nextResponder?.scrollWheel(with: event)
         }
     }
 }
 
 @MainActor
 private final class ShelfWidgetTile: ShelfBoardTile {
-    let widget: NotchShelfWidget
+    private(set) var widget: NotchShelfWidget
     private let symbol = NSImageView()
     private let caption: NSTextField
     private let value: NSTextField
@@ -427,7 +592,7 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     private var calendarInk = NSColor.systemRed
     private var content: NotchShelfWidgetContent?
     private var showsLargeValue: Bool {
-        widget == .date || widget == .clock || (widget == .weather && content?.symbol != nil)
+        widget.tracksTime || (widget == .weather && content?.symbol != nil)
     }
     var editing = false {
         didSet {
@@ -448,7 +613,8 @@ private final class ShelfWidgetTile: ShelfBoardTile {
             ? NSTextField(wrappingLabelWithString: "") : NSTextField(labelWithString: "")
         calendarDay = widget == .agenda ? NSTextField(labelWithString: "") : nil
         calendarDivider = widget == .agenda ? NSView() : nil
-        super.init(label: DCText("%@ 위젯", widget.title), style: .hero)
+        super.init(label: widget.accessibilityTitle, style: .hero)
+        if widget.worldClock != nil { setAccessibilityIdentifier(widget.id) }
         symbol.image = NSImage(systemSymbolName: widget.symbol, accessibilityDescription: nil)
         symbol.symbolConfiguration = .init(pointSize: 12, weight: .medium)
         symbol.imageScaling = .scaleProportionallyDown
@@ -472,6 +638,12 @@ private final class ShelfWidgetTile: ShelfBoardTile {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func update(widget: NotchShelfWidget) {
+        self.widget = widget
+        content = nil
+        setAccessibilityLabel(widget.accessibilityTitle)
+    }
 
     func setContent(_ content: NotchShelfWidgetContent) {
         guard self.content != content else { return }
@@ -530,6 +702,9 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         place(caption, x: 31, top: top - 1, width: bounds.width - (editing ? 56 : 41), height: 16)
         if showsLargeValue {
             place(value, x: 10, top: top + 14, width: bounds.width - 20, height: 25)
+            if widget.worldClock != nil {
+                subtitle.font = .systemFont(ofSize: bounds.width < 138 ? 10 : 11)
+            }
             place(subtitle, x: 10, top: top + 38, width: bounds.width - 20, height: 14)
         } else {
             place(value, x: 10, top: top + 18, width: bounds.width - 20, height: multilineNote ? 35 : 19)

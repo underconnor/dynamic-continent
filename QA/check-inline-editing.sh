@@ -18,7 +18,7 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 xcrun swiftc -swift-version 6 \
     "$host/NotchShelfView.swift" "$host/NotchShelfDashboard.swift" "$host/NotchShelfTools.swift" "$host/NotchDropPanels.swift" \
-    "$host/ShelfCatalog.swift" \
+    "$host/ShelfCatalog.swift" "$host/ShelfWorldClock.swift" \
     "$host/ShelfWritingTools.swift" "$host/ShelfEditCommands.swift" "$host/ShelfScreenCapture.swift" \
     "$host/DCLocalization.swift" "$host/AIProviderMark.swift" "$repo/QA/InlineEditingChecks.swift" \
     -o "$app/MacOS/InlineEditingChecks"

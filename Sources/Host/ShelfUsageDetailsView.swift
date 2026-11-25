@@ -63,7 +63,7 @@ private enum UsageOverviewPeriod: CaseIterable, Identifiable {
 
     func claudeWindows(from quota: ClaudeQuota) -> [ClaudeUsageWindow] {
         switch self {
-        case .automatic: Array(quota.windows.prefix(2))
+        case .automatic: Array(quota.windowsByRemainingQuota.prefix(2))
         case .fiveHour: quota.windows.filter { $0.id == "five-hour" }
         case .weekly: quota.windows.filter { $0.id == "weekly" || $0.id.hasPrefix("weekly-") }
         }
@@ -98,6 +98,7 @@ private enum UsageOverviewPeriod: CaseIterable, Identifiable {
 
 struct ShelfUsageDetailsView: View {
     struct Visibility {
+        let tab: Binding<Bool>
         let codex: Binding<Bool>
         let claude: Binding<Bool>
         let antigravity: Binding<Bool>
@@ -108,53 +109,67 @@ struct ShelfUsageDetailsView: View {
     @ObservedObject var antigravity: AntigravityUsageStore
     let openSettings: ((ShelfUsageProvider) -> Void)?
     let visibility: Visibility?
-    private let allowedProviders: Set<ShelfUsageProvider>
+    private let providerFilter: Set<ShelfUsageProvider>?
+    private var allowedProviders: Set<ShelfUsageProvider> {
+        if let providerFilter { return providerFilter.union([.all]) }
+        var connected: Set<ShelfUsageProvider> = [.all]
+        if usage.isConnected { connected.insert(.codex) }
+        if claude.isEnabled { connected.insert(.claude) }
+        if antigravity.isEnabled { connected.insert(.antigravity) }
+        return connected
+    }
     private let providerSelection: Binding<ShelfUsageProvider>?
     @State private var localProvider: ShelfUsageProvider
     @State private var comparisonPeriod = UsageOverviewPeriod.automatic
+    @FocusState private var providerPickerFocused: Bool
     @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
 
     init(usage: CodexUsageStore, claude: ClaudeUsageStore, antigravity: AntigravityUsageStore,
          selectedProvider: ShelfUsageProvider = .all,
-         allowedProviders: Set<ShelfUsageProvider> = Set(ShelfUsageProvider.allCases), openSettings: ((ShelfUsageProvider) -> Void)? = nil,
+         allowedProviders: Set<ShelfUsageProvider>? = nil, openSettings: ((ShelfUsageProvider) -> Void)? = nil,
          visibility: Visibility? = nil, providerSelection: Binding<ShelfUsageProvider>? = nil) {
         self.usage = usage
         self.claude = claude
         self.antigravity = antigravity
         self.openSettings = openSettings
         self.visibility = visibility
-        self.allowedProviders = allowedProviders.union([.all])
+        self.providerFilter = allowedProviders
         self.providerSelection = providerSelection
         _localProvider = State(initialValue: selectedProvider)
     }
 
-    private var providerBinding: Binding<ShelfUsageProvider> { providerSelection ?? $localProvider }
+    private var providerBinding: Binding<ShelfUsageProvider> {
+        let selection = providerSelection ?? $localProvider
+        return Binding(get: { allowedProviders.contains(selection.wrappedValue) ? selection.wrappedValue : .all },
+                       set: { selection.wrappedValue = $0 })
+    }
     private var provider: ShelfUsageProvider {
-        allowedProviders.contains(providerBinding.wrappedValue) ? providerBinding.wrappedValue : .all
+        providerBinding.wrappedValue
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(DCText("사용량 서비스"), selection: providerBinding) {
-                ForEach(ShelfUsageProvider.allCases.filter(allowedProviders.contains)) { Text($0.title).tag($0) }
+            if allowedProviders.count > 1 {
+                providerPicker
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel(DCText("AI 사용량 서비스"))
-            .padding(.horizontal, visibility == nil ? 0 : 20)
-            .padding(.vertical, visibility == nil ? 5 : 12)
 
             Form {
-                switch provider {
-                case .all: overview
-                case .codex: codexSection
-                case .claude: claudeSection
-                case .antigravity: antigravitySection
+                if provider == .all, let visibility {
+                    Section {
+                        Toggle(DCText("AI 사용량 탭 표시"), isOn: visibility.tab)
+                    } footer: {
+                        Text(DCText("홈 위젯과 도구는 각 편집 화면에서 따로 추가할 수 있습니다."))
+                    }
+                }
+                if allowedProviders.count == 1 {
+                    Text(DCText("AI 사용량 설정에서 서비스를 연결하세요."))
+                        .foregroundStyle(.secondary)
+                } else {
+                    providerContent
                 }
             }
             .formStyle(.grouped)
             .scrollContentBackground(visibility == nil ? .hidden : .automatic)
-            .id(provider)
 
             if let openSettings {
                 Divider()
@@ -177,6 +192,27 @@ struct ShelfUsageDetailsView: View {
             guard visibility != nil, let window = notice.object as? NSWindow,
                   window.contentViewController is NSHostingController<HostSettingsView> else { return }
             refreshProviders(force: false)
+        }
+    }
+
+    private var providerPicker: some View {
+        Picker(DCText("사용량 서비스"), selection: providerBinding) {
+            ForEach(ShelfUsageProvider.allCases.filter(allowedProviders.contains)) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .focused($providerPickerFocused)
+        .labelsHidden()
+        .accessibilityLabel(DCText("AI 사용량 서비스"))
+        .padding(.horizontal, visibility == nil ? 0 : 20)
+        .padding(.vertical, visibility == nil ? 5 : 12)
+    }
+
+    @ViewBuilder private var providerContent: some View {
+        switch provider {
+        case .all: overview
+        case .codex: codexSection
+        case .claude: claudeSection
+        case .antigravity: antigravitySection
         }
     }
 
@@ -277,6 +313,7 @@ struct ShelfUsageDetailsView: View {
             ? [UsageOverviewMetric(title: "", remaining: nil)] : metrics
         return Button {
             providerBinding.wrappedValue = service
+            providerPickerFocused = true
         } label: {
             HStack(spacing: 10) {
                 if let mark = service.mark {
@@ -333,8 +370,8 @@ struct ShelfUsageDetailsView: View {
     private var codexSection: some View {
         Section {
             if let visibility {
-                Toggle(DCText("선반에 표시"), isOn: visibility.codex)
-                    .accessibilityLabel(DCText("Codex 사용량 선반에 표시"))
+                Toggle(DCText("사용량 탭에 표시"), isOn: visibility.codex)
+                    .accessibilityLabel(DCText("Codex 사용량 탭에 표시"))
                 codexConnection
             }
             switch usage.state {
@@ -399,8 +436,8 @@ struct ShelfUsageDetailsView: View {
     private var claudeSection: some View {
         Section {
             if let visibility {
-                Toggle(DCText("선반에 표시"), isOn: visibility.claude)
-                    .accessibilityLabel(DCText("Claude 사용량 선반에 표시"))
+                Toggle(DCText("사용량 탭에 표시"), isOn: visibility.claude)
+                    .accessibilityLabel(DCText("Claude 사용량 탭에 표시"))
                 UsageHelperConnectionRow(name: "Claude", enabled: claude.isEnabled, hasHelper: claude.hasHelper,
                                          refreshing: claude.isRefreshing, installCommand: "./scripts/install-claude-usage-helper.sh",
                                          loginHint: DCText("터미널에서 Claude Code에 로그인하세요."),
@@ -437,8 +474,8 @@ struct ShelfUsageDetailsView: View {
     private var antigravitySection: some View {
         Section {
             if let visibility {
-                Toggle(DCText("선반에 표시"), isOn: visibility.antigravity)
-                    .accessibilityLabel(DCText("Antigravity 사용량 선반에 표시"))
+                Toggle(DCText("사용량 탭에 표시"), isOn: visibility.antigravity)
+                    .accessibilityLabel(DCText("Antigravity 사용량 탭에 표시"))
                 UsageHelperConnectionRow(name: "Antigravity", enabled: antigravity.isEnabled, hasHelper: antigravity.hasHelper,
                                          refreshing: antigravity.isRefreshing, installCommand: "./scripts/install-agy-usage-helper.sh",
                                          loginHint: DCText("터미널에서 Antigravity CLI(agy)에 로그인하세요."),

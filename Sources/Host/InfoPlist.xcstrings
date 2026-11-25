@@ -33,6 +33,38 @@
         }
       }
     },
+    "NSLocationUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share your approximate location with Open-Meteo to show local weather."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 위치의 날씨를 표시하기 위해 대략적인 위치를 Open-Meteo에 보냅니다."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share your approximate location with Open-Meteo to show local weather."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 위치의 날씨를 표시하기 위해 대략적인 위치를 Open-Meteo에 보냅니다."
+          }
+        }
+      }
+    },
     "NSRemindersFullAccessUsageDescription": {
       "localizations": {
         "en": {

@@ -27,6 +27,7 @@ private enum ClaudeUsageChecks {
         precondition(response?.status == .available)
         let quota = response!.quota!
         precondition(!quota.isPartial && quota.windows.map(\.remainingFraction) == [0.83, 0.78, 0])
+        precondition(quota.windowsByRemainingQuota.prefix(2).map(\.remainingFraction) == [0, 0.78])
         let date = ISO8601DateFormatter()
         precondition(quota.windows[0].resetsAt == date.date(from: "2027-01-01T00:30:00Z"))
         precondition(quota.windows[1].resetsAt == date.date(from: "2027-01-02T17:00:00Z"))

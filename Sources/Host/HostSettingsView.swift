@@ -9,7 +9,7 @@ final class HostSettingsSelection: ObservableObject {
 }
 
 enum HostSettingsPane: String, CaseIterable {
-    case general, appearance, dashboard, tools, usage, connections, files, labs, about
+    case general, appearance, dashboard, tools, usage, connections, files, labs, advanced, about
 
     var title: String {
         switch self {
@@ -21,6 +21,7 @@ enum HostSettingsPane: String, CaseIterable {
         case .connections: DCText("연결")
         case .files: DCText("파일")
         case .labs: DCText("실험실")
+        case .advanced: DCText("고급")
         case .about: DCText("앱 정보")
         }
     }
@@ -35,6 +36,7 @@ enum HostSettingsPane: String, CaseIterable {
         case .connections: "link"
         case .files: "tray.full.fill"
         case .labs: "flask.fill"
+        case .advanced: "slider.horizontal.3"
         case .about: "info.circle"
         }
     }
@@ -49,15 +51,22 @@ enum HostSettingsPane: String, CaseIterable {
         case .connections: .indigo
         case .files: .orange
         case .labs: .pink
+        case .advanced: .gray
         case .about: .gray
         }
     }
+}
+
+private struct WorldClockPickerRequest: Identifiable {
+    let clock: ShelfWorldClock?
+    var id: String { clock?.id.uuidString ?? "new" }
 }
 
 struct HostSettingsView: View {
     static let minimumSize = CGSize(width: 648, height: 460)
     static let idealSize = CGSize(width: 750, height: 540)
     static let menuBarIconVisibilityKey = "showsMenuBarIcon"
+    static let usageTabKey = "showAIUsageTab"
     static let codexVisibilityKey = "showCodexInShelf"
     private static let claudeVisibilityKey = "showClaudeInShelf"
     private static let antigravityVisibilityKey = "showAntigravityInShelf"
@@ -93,13 +102,14 @@ struct HostSettingsView: View {
     @AppStorage(ShelfPackingListPreference.preferenceKey) private var packingListEnabled = false
     @AppStorage(ShelfMapExperiment.preferenceKey) private var mapEnabled = false
     @AppStorage(ShelfLanguageLabs.askAIKey) private var askAIEnabled = false
+    @AppStorage(Self.usageTabKey) private var usageTabOverride: Bool?
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
     @AppStorage(Self.claudeVisibilityKey) private var claudeVisibilityOverride: Bool?
     @AppStorage(Self.antigravityVisibilityKey) private var antigravityVisibilityOverride: Bool?
     @State private var confirmPurge = false
-    @State private var isTestingHaptics = false
     @State private var showsPackingListSheet = false
     @State private var presentedCatalog: ShelfCatalogKind?
+    @State private var worldClockPicker: WorldClockPickerRequest?
 
     static func showsCodex(in defaults: UserDefaults = .standard, sourceConfigured: Bool? = nil) -> Bool {
         defaults.object(forKey: codexVisibilityKey) as? Bool
@@ -152,7 +162,10 @@ struct HostSettingsView: View {
         }
         .onChange(of: dropEnabled) { refreshDrop() }
         .onChange(of: hoverPlacement) { refreshDrop() }
-        .onChange(of: openingHaptics) { refreshDrop() }
+        .onChange(of: openingHaptics) {
+            if !openingHaptics { ShelfHapticFeedback.cancelPendingRepeat() }
+            refreshDrop()
+        }
         .onChange(of: density) { refreshDrop() }
         .onChange(of: theme) { refreshDrop() }
         .onChange(of: accent) { refreshDrop() }
@@ -179,6 +192,10 @@ struct HostSettingsView: View {
                 .padding(.vertical, 12)
             }
         }
+        .sheet(item: $worldClockPicker) { request in
+            worldClockSettingsPicker(request)
+        }
+        .onChange(of: usageTabOverride) { refreshDrop() }
         .onChange(of: codexVisibilityOverride) { refreshDrop() }
         .onChange(of: claudeVisibilityOverride) { refreshDrop() }
         .onChange(of: antigravityVisibilityOverride) { refreshDrop() }
@@ -196,7 +213,9 @@ struct HostSettingsView: View {
         if selection.pane == .usage {
             ShelfUsageDetailsView(
                 usage: usage, claude: claude, antigravity: antigravity,
-                visibility: .init(codex: codexVisibility, claude: claudeVisibility, antigravity: antigravityVisibility),
+                allowedProviders: Set(ShelfUsageProvider.allCases),
+                visibility: .init(tab: Binding(get: { appearancePreviewState.hasUsagePage }, set: { usageTabOverride = $0 }),
+                                  codex: codexVisibility, claude: claudeVisibility, antigravity: antigravityVisibility),
                 providerSelection: $selection.usageProvider
             )
         } else {
@@ -211,6 +230,7 @@ struct HostSettingsView: View {
                 case .connections: connectionSettings
                 case .files: fileSettings
                 case .labs: labsSettings
+                case .advanced: ShelfAdvancedSettings(openingHaptics: $openingHaptics)
                 case .about: ShelfAboutSettings()
                 case .usage: EmptyView()
                 }
@@ -266,17 +286,7 @@ struct HostSettingsView: View {
             Section {
                 LabeledContent {
                     HStack {
-                        Button(DCText("햅틱 테스트")) { isTestingHaptics = true }
-                            .disabled(!openingHaptics || isTestingHaptics)
-                            .help(DCText("테스트할 때 Force Touch 트랙패드에 손가락을 올려 두세요. 시스템 설정에서 ‘세게 클릭 및 햅틱 피드백’을 켜세요."))
-                            .task(id: isTestingHaptics) {
-                                guard isTestingHaptics else { return }
-                                // Separate the preview from the physical click used to start it.
-                                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-                                isTestingHaptics = false
-                                ShelfHapticFeedback.opening.play()
-                            }
-                            .onDisappear { isTestingHaptics = false }
+                        ShelfHapticPreviewControls(enabled: openingHaptics)
                         Toggle(DCText("선반 및 파일 드래그 햅틱"), isOn: $openingHaptics)
                             .toggleStyle(.switch)
                             .labelsHidden()
@@ -333,6 +343,7 @@ struct HostSettingsView: View {
         state.density = density
         state.theme = theme
         state.accent = accent
+        state.usageTabOverride = usageTabOverride
         state.showsCodexUsage = codexVisibility.wrappedValue
         state.showsClaude = claudeVisibility.wrappedValue
         state.showsAntigravity = antigravityVisibility.wrappedValue
@@ -361,6 +372,17 @@ struct HostSettingsView: View {
             ForEach(dashboardWidgets) { widget in
                 LabeledContent {
                     HStack(spacing: 4) {
+                        if let clock = widget.worldClock {
+                            Button {
+                                worldClockPicker = WorldClockPickerRequest(clock: clock)
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .help(DCText("시간대 변경"))
+                            .accessibilityLabel(DCText("%@ 세계 시계 편집", widget.title))
+                        }
                         widgetMoveButton(widget, offset: -1)
                         widgetMoveButton(widget, offset: 1)
                         Button {
@@ -380,8 +402,14 @@ struct HostSettingsView: View {
                 }
             }
             catalogButton(.widgets, entries: .widgets(available: availableSettingsWidgets, saved: dashboardWidgets)) { item in
-                guard case .widget(let widget) = item, availableSettingsWidgets.contains(widget) else { return }
-                saveWidgets(dashboardWidgets + [widget])
+                switch item {
+                case .worldClock:
+                    presentedCatalog = nil
+                    worldClockPicker = WorldClockPickerRequest(clock: nil)
+                case .widget(let widget) where availableSettingsWidgets.contains(widget):
+                    saveWidgets(dashboardWidgets + [widget])
+                default: break
+                }
             }
             if dashboardWidgets != NotchShelfWidget.defaultWidgets {
                 Button(DCText("기본 위젯 복원")) { widgetPreference = nil }
@@ -412,6 +440,28 @@ struct HostSettingsView: View {
 
     private func saveWidgets(_ widgets: [NotchShelfWidget]) {
         widgetPreference = NotchShelfPreferences.encodeWidgets(widgets)
+    }
+
+    private func worldClockSettingsPicker(_ request: WorldClockPickerRequest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(request.clock == nil ? DCText("세계 시계 추가") : DCText("세계 시계 편집"))
+                    .font(.headline)
+                Spacer()
+                Button(DCText("취소")) { worldClockPicker = nil }
+                    .keyboardShortcut(.cancelAction)
+            }
+            ShelfSettingsWorldClockPicker(clock: request.clock) { city in
+                if let widgets = ShelfWorldClock.setZone(city.zoneIdentifier, cityIdentifier: city.cityIdentifier,
+                                                        for: request.clock, in: dashboardWidgets) {
+                    saveWidgets(widgets)
+                }
+                worldClockPicker = nil
+            }
+            .frame(height: ShelfWorldClockPicker.maximumReadingSize.height - 54)
+        }
+        .padding(16)
+        .frame(width: ShelfWorldClockPicker.maximumReadingSize.width)
     }
 
     private func arrangementLabel(_ title: String, symbol: String, inactiveReason: String?) -> some View {

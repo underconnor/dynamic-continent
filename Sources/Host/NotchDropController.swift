@@ -1,29 +1,8 @@
 import AppKit
 import CoreAudio
 import IOKit.hidsystem
-import os
 import QuartzCore
 import SwiftUI
-
-@MainActor
-enum ShelfHapticFeedback {
-    case opening
-    case dragTarget
-
-    private static let log = Logger(subsystem: "kr.flyjung.DynamicContinent", category: "Haptics")
-
-    func play(using request: @MainActor (Self) -> Void = Self.request) {
-        guard UserDefaults.standard.object(forKey: NotchShelfPreferences.openingHapticsKey) as? Bool ?? true else { return }
-        request(self)
-    }
-
-    static func request(_ feedback: Self) {
-        let pattern: NSHapticFeedbackManager.FeedbackPattern = feedback == .dragTarget ? .alignment : .generic
-        // The shelf and drop guide can be nonactivating and outside normal window drawing.
-        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
-        log.debug("Requested AppKit haptic pattern \(pattern.rawValue, privacy: .public)")
-    }
-}
 
 @MainActor
 final class NotchDropController {
@@ -136,6 +115,7 @@ final class NotchDropController {
             onTogglePin: { [weak self] in self?.toggleShelfPin() }
         )
         view.onAddCatalog = { [weak self] kind in self?.showCatalog(kind) }
+        view.onConfigureWorldClock = { [weak self] clock in self?.showWorldClockPicker(clock: clock) }
         return view
     }()
     private lazy var inlineView = NotchInlineDetailView { [weak self] in self?.hideInlineDetail() }
@@ -313,6 +293,7 @@ final class NotchDropController {
     private var inlineInteractionHeld: Bool { inlineDetails.last.map { $0.reading || $0.held } ?? false }
 
     func isCurrentInlineDetail(_ view: NSView) -> Bool { isInlineDetailVisible && inlineDetails.last?.view === view }
+    func isCurrentInlineDetail(id: String) -> Bool { isInlineDetailVisible && inlineDetails.last?.reopenID == id }
 
     func dismissForSettings() {
         ignoreTriggerUntilExit = true
@@ -927,7 +908,7 @@ final class NotchDropController {
         hoverTimer = timer
     }
 
-    private func sampleHover() {
+    private func sampleHover(at sampleTime: TimeInterval? = nil) {
         guard available, let geometry else { return }
         let mouse = NSEvent.mouseLocation
         let inOpeningZone = geometry.allowsHover(at: mouse, placement: hoverPlacement)
@@ -955,20 +936,23 @@ final class NotchDropController {
         }
         guard !leftButtonDown, pressDragChangeCount == nil, dragHideTask == nil else {
             hoverStarted = nil
+            outsideSince = nil
             return
         }
         presentDeferredFeedback()
         if !inTrigger { hoverStarted = nil }
         guard shelfPanel.isVisible || (inTrigger && !ignoreTriggerUntilExit) else { return }
         if !isInlineDetailVisible && shelfView.tracksToolMenu { outsideSince = nil; return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = sampleTime ?? ProcessInfo.processInfo.systemUptime
         let windowPoint = shelfPanel.convertPoint(fromScreen: mouse)
         let inPresentedShelf = inlineView.isHidden
             ? shelfView.containsPresentedPoint(shelfView.convert(windowPoint, from: nil))
             : inlineView.containsPresentedPoint(inlineView.convert(windowPoint, from: nil))
         if !shelfPanel.isVisible {
             if hoverStarted == nil { hoverStarted = now }
-            if now - (hoverStarted ?? now) >= 0.08 { presentShelf(recheckSystemPriority: true, hapticOnOpening: true, usingOpeningPreference: true) }
+            if now - (hoverStarted ?? now) >= ShelfHoverSensitivity.current().dwell {
+                presentShelf(recheckSystemPriority: true, hapticOnOpening: true, usingOpeningPreference: true)
+            }
         } else if isShelfClosing {
             if !ignoreTriggerUntilExit && (inTrigger || inPresentedShelf) {
                 presentShelf(recheckSystemPriority: true)
@@ -982,7 +966,8 @@ final class NotchDropController {
             } else {
                 if outsideSince == nil { outsideSince = now }
                 let shelf = activeShelfFrame(geometry)
-                let grace = shelf.insetBy(dx: -54, dy: -48).contains(mouse) ? 0.32 : 0.15
+                let nearShelf = shelf.insetBy(dx: -54, dy: -48).contains(mouse)
+                let grace = ShelfCloseDelay.current().duration(nearShelf: nearShelf)
                 if now - (outsideSince ?? now) >= grace { hideShelf(animated: true) }
             }
         }
@@ -1084,6 +1069,7 @@ final class NotchDropController {
         dropView.setDestinationActive(true)
         let showsGuide = nearNotch && (!reading || geometry.dropFrame.contains(mouse))
         dropView.setGuideVisible(showsGuide)
+        if !showsGuide || dropPanel.ignoresMouseEvents { ShelfHapticFeedback.cancelPendingRepeat(for: .dragTarget) }
         // Keep the registered destination ordered throughout the file drag.
         // Approaching or leaving the notch changes only the contents.
         if !dropPanel.isVisible {
@@ -1118,6 +1104,7 @@ final class NotchDropController {
     }
 
     private func hideDropPanel() {
+        ShelfHapticFeedback.cancelPendingRepeat(for: .dragTarget)
         dragHideTask?.cancel()
         dragHideTask = nil
         if dropPanel.isVisible { dropPanel.orderOut(nil) }
@@ -1245,6 +1232,7 @@ final class NotchDropController {
     }
 
     private func hideShelf(animated: Bool = false) {
+        ShelfHapticFeedback.cancelPendingRepeat(for: .opening)
         isShelfPinned = false
         cancelIslandClick()
         previousPageRegion = nil
@@ -1325,7 +1313,7 @@ final class NotchDropController {
             ignoreTriggerUntilExit = true
             hideShelf()
         case .startScreenshot, .startScreenRecording, .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openWeather, .openReminders,
-             .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .convertUnits,
+             .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .openConnectedUsage, .convertUnits,
              .openPackingList, .openShelfMap, .openTranslator, .openAskAI, .setWidgets, .setTools:
             break
         }
@@ -1351,7 +1339,26 @@ final class NotchDropController {
         switch item {
         case .tool(let tool): onShelfAction(.setTools(NotchShelfPreferences.validTools(state.tools + [tool])))
         case .widget(let widget): onShelfAction(.setWidgets(NotchShelfPreferences.validWidgets(state.widgets + [widget])))
+        case .worldClock: showWorldClockPicker(clock: nil, pushes: true)
         }
+    }
+
+    private func showWorldClockPicker(clock: ShelfWorldClock?, pushes: Bool = false) {
+        let picker = ShelfWorldClockPicker(clock: clock) { [weak self] city in
+            guard let self, inlineDetails.last?.view is ShelfWorldClockPicker else { return }
+            if let widgets = ShelfWorldClock.setZone(city.zoneIdentifier, cityIdentifier: city.cityIdentifier,
+                                                    for: clock, in: shelfState().widgets) {
+                onShelfAction(.setWidgets(widgets))
+            }
+            hideInlineDetail()
+        }
+        picker.onReadingSizeChange = { [weak self, weak picker] size in
+            guard let picker else { return }
+            self?.resizeInlineDetail(picker, to: size)
+        }
+        let title = clock == nil ? DCText("세계 시계 추가") : DCText("세계 시계 편집")
+        showInlineDetail(picker, title: title, symbol: "globe", size: picker.readingSize,
+                         focusesInput: true, pushes: pushes, keepsSourceHeight: false)
     }
 
     private func observe(

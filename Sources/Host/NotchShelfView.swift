@@ -26,6 +26,7 @@ enum NotchShelfAction: Equatable {
     case openClaude
     case openAntigravity
     case openUsageDetails
+    case openConnectedUsage
     case openPackingList
     case openShelfMap
     case openTranslator
@@ -132,12 +133,12 @@ enum NotchShelfAccent: String, CaseIterable, Identifiable {
 enum NotchShelfTool: String, CaseIterable, Identifiable {
     case quickNote, prompter, checklist, mirror, calendar, reminders, shortcuts, clock, music, colorPicker, copyLastColor
     case unitConverter, packingList, map, translator, askAI
-    case screenshot, screenRecording
+    case screenshot, screenRecording, aiUsage
 
     // Only views that open without performing an external or device action may resume on hover.
     var reopensInShelf: Bool {
         switch self {
-        case .quickNote, .checklist, .prompter, .calendar, .reminders,
+        case .quickNote, .checklist, .prompter, .calendar, .reminders, .aiUsage,
              .unitConverter, .packingList, .map, .translator, .askAI: true
         default: false
         }
@@ -167,6 +168,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .map: DCText("지도")
         case .translator: DCText("번역기")
         case .askAI: DCText("AI에게 묻기")
+        case .aiUsage: DCText("AI 사용량")
         }
     }
 
@@ -190,6 +192,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .map: "map"
         case .translator: "translate"
         case .askAI: "questionmark.bubble"
+        case .aiUsage: "gauge.with.dots.needle.67percent"
         }
     }
 
@@ -213,6 +216,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .map: .openShelfMap
         case .translator: .openTranslator
         case .askAI: .openAskAI
+        case .aiUsage: .openConnectedUsage
         }
     }
 }
@@ -255,8 +259,8 @@ enum NotchShelfPreferences {
     }
 
     static func validWidgets(_ widgets: [NotchShelfWidget]) -> [NotchShelfWidget] {
-        var seen = Set<NotchShelfWidget>()
-        return widgets.filter { seen.insert($0).inserted }
+        var seen = Set<String>()
+        return widgets.filter { seen.insert($0.id).inserted }
     }
 
     static func tools(in defaults: UserDefaults = .standard) -> [NotchShelfTool] {
@@ -325,7 +329,8 @@ struct NotchShelfState: Equatable {
     var showsPackingList = false
     var showsMap = false
     var showsAskAI = false
-    var hasEnabledAIWidgetSource = false
+    var usageTabOverride: Bool?
+    var connectedProviders: [ShelfProvider] = []
     var widgets = NotchShelfWidget.defaultWidgets
     var widgetContent: [NotchShelfWidget: NotchShelfWidgetContent] = [:]
     var claude: NotchShelfProviderUsage = .status("계정에서 확인")
@@ -354,7 +359,6 @@ struct NotchShelfState: Equatable {
     var availableWidgets: [NotchShelfWidget] {
         NotchShelfWidget.allCases.filter { widget in
             switch widget {
-            case .aiUsage: hasUsagePage && hasEnabledAIWidgetSource
             case .packingList: showsPackingList
             default: true
             }
@@ -362,13 +366,52 @@ struct NotchShelfState: Equatable {
     }
 
     var visibleWidgets: [NotchShelfWidget] {
-        NotchShelfPreferences.validWidgets(widgets).filter { availableWidgets.contains($0) }
+        let available = Set(availableWidgets)
+        return NotchShelfPreferences.validWidgets(widgets).filter { $0.worldClock != nil || available.contains($0) }
     }
 
-    private var hasUsagePage: Bool { showsCodexUsage || showsClaude || showsAntigravity }
+    var hasUsagePage: Bool { usageTabOverride ?? hasSelectedUsageProviders }
+    var hasSelectedUsageProviders: Bool { showsCodexUsage || showsClaude || showsAntigravity }
 
     func visiblePage(_ page: NotchShelfPage) -> NotchShelfPage {
         page == .codex && !hasUsagePage ? .dashboard : page
+    }
+
+    func usage(for provider: ShelfProvider) -> NotchShelfProviderUsage {
+        switch provider {
+        case .codex: codexUsage
+        case .claude: claude
+        case .antigravity: antigravity
+        }
+    }
+
+    var usageWidgetSummary: NotchShelfWidgetContent {
+        for provider in connectedProviders {
+            guard case .ready(let limits, false) = usage(for: provider), let limit = limits.first else { continue }
+            let value = (Double(limit.remaining) / 100).formatted(.percent.locale(DCLanguage.current.locale)
+                .precision(.fractionLength(0)))
+            let scope = [provider.rawValue, limit.group.map { DCText($0) }, DCText(limit.period)]
+                .compactMap { $0 }.joined(separator: " · ")
+            return .init(title: DCText("%@ 남음", value), subtitle: scope)
+        }
+        if connectedProviders.isEmpty { return .init(title: DCText("서비스 연결")) }
+        return .init(title: DCText("남은 한도 보기"), subtitle: connectedProviders.map(\.rawValue).joined(separator: " · "))
+    }
+
+    private var codexUsage: NotchShelfProviderUsage {
+        switch codex {
+        case .disconnected:
+            return .status("연결 필요")
+        case .loading:
+            return .status("사용량 확인 중…")
+        case .unavailable:
+            return .status("사용량 조회 불가")
+        case let .ready(fiveHour, weekly, _, stale):
+            var limits: [NotchShelfLimit] = []
+            if let fiveHour { limits.append(NotchShelfLimit(period: "5시간", remaining: fiveHour)) }
+            if let weekly { limits.append(NotchShelfLimit(period: "주간", remaining: weekly)) }
+            return limits.isEmpty ? .status("사용량 조회 불가") : .ready(limits: limits, isStale: stale)
+        }
     }
 
     fileprivate var providers: [ShelfProvider] {
@@ -382,7 +425,7 @@ struct NotchShelfState: Equatable {
     }
 }
 
-private enum ShelfProvider: String, CaseIterable {
+enum ShelfProvider: String, CaseIterable {
     case codex = "Codex"
     case claude = "Claude"
     case antigravity = "Antigravity"
@@ -447,6 +490,7 @@ final class NotchShelfView: NSView {
     private let pasteFiles = ShelfControl(title: DCText("복사한 파일 담기"), icon: "document.on.clipboard", style: .secondary)
     private let toolsContent = NotchShelfTools()
     var onAddCatalog: ((ShelfCatalogKind) -> Void)?
+    var onConfigureWorldClock: ((ShelfWorldClock) -> Void)?
     private let feedback = NSTextField(labelWithString: "")
 
     private let onAction: (NotchShelfAction) -> Void
@@ -825,6 +869,7 @@ final class NotchShelfView: NSView {
         dashboardContent.onControlsChanged = { [weak self] in self?.updateKeyLoop() }
         dashboardContent.onChange = { [weak self] widgets in self?.onAction(.setWidgets(widgets)) }
         dashboardContent.onAdd = { [weak self] in self?.onAddCatalog?(.widgets) }
+        dashboardContent.onConfigureWorldClock = { [weak self] clock in self?.onConfigureWorldClock?(clock) }
         dashboardContent.onOpen = { [weak self] widget in
             guard let self else { return }
             switch widget {
@@ -832,11 +877,12 @@ final class NotchShelfView: NSView {
             case .tray: onAction(.openTray)
             case .quickNote: onAction(.openQuickNote)
             case .reminders: onAction(.openReminders)
-            case .aiUsage: onPage(.codex)
+            case .aiUsage: onAction(.openConnectedUsage)
             case .packingList: onAction(.openPackingList)
             case .weather: onAction(.openWeather)
             case .date: onAction(.openCalendar)
             case .clock: onAction(.openClock)
+            case .worldClock(let clock): onConfigureWorldClock?(clock)
             }
         }
     }
@@ -887,31 +933,14 @@ final class NotchShelfView: NSView {
 
     private func updateUsage() {
         let visible = state.providers
+        usageCaption.stringValue = visible.isEmpty ? DCText("표시할 서비스를 선택하세요.") : DCText("남은 한도")
+        detailButton.setLinkTitle(visible.isEmpty ? DCText("설정") : DCText("상세 보기"),
+                                  label: visible.isEmpty ? DCText("AI 사용량 설정…") : DCText("AI 사용량 상세 보기"))
         for (provider, row) in providerRows {
             row.isHidden = !visible.contains(provider)
             row.showsDivider = provider != visible.last
             guard !row.isHidden else { continue }
-            switch provider {
-            case .codex: row.setUsage(codexUsage)
-            case .claude: row.setUsage(state.claude)
-            case .antigravity: row.setUsage(state.antigravity)
-            }
-        }
-    }
-
-    private var codexUsage: NotchShelfProviderUsage {
-        switch state.codex {
-        case .disconnected:
-            return .status("연결 필요")
-        case .loading:
-            return .status("사용량 확인 중…")
-        case .unavailable:
-            return .status("사용량 조회 불가")
-        case let .ready(fiveHour, weekly, _, stale):
-            var limits: [NotchShelfLimit] = []
-            if let fiveHour { limits.append(NotchShelfLimit(period: "5시간", remaining: fiveHour)) }
-            if let weekly { limits.append(NotchShelfLimit(period: "주간", remaining: weekly)) }
-            return limits.isEmpty ? .status("사용량 조회 불가") : .ready(limits: limits, isStale: stale)
+            row.setUsage(state.usage(for: provider))
         }
     }
 
@@ -1361,7 +1390,9 @@ class ShelfControl: NSButton {
 
     override func becomeFirstResponder() -> Bool {
         needsDisplay = true
-        return super.becomeFirstResponder()
+        guard super.becomeFirstResponder() else { return false }
+        if enclosingScrollView != nil { scrollToVisible(bounds) }
+        return true
     }
 
     override func resignFirstResponder() -> Bool {

@@ -28,6 +28,12 @@ struct ShelfAboutSettings: View {
             LabeledContent(DCText("날씨·도시 데이터 라이선스")) {
                 Link("CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
             }
+            LabeledContent(DCText("세계 시계 도시 이름")) {
+                Link("Unicode CLDR", destination: URL(string: "https://cldr.unicode.org/")!)
+            }
+            LabeledContent(DCText("시간대 데이터")) {
+                Link("IANA", destination: URL(string: "https://www.iana.org/time-zones")!)
+            }
             LabeledContent(DCText("지도 데이터")) {
                 Link("Apple Maps", destination: URL(string: "https://www.apple.com/legal/internet-services/maps/terms-en.html")!)
             }

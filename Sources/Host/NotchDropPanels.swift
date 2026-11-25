@@ -313,7 +313,8 @@ final class NotchPanel: NSPanel {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if event.type == .keyDown, event.keyCode == 48, modifiers == .shift, onBacktab?() == true { return }
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1B}",
-           modifiers.isEmpty, onEscape?() == true { return }
+           modifiers.isEmpty, (firstResponder as? NSTextView)?.hasMarkedText() != true,
+           onEscape?() == true { return }
         if event.type == .keyDown, performTextEditingCommand(event, modifiers: modifiers) { return }
         super.sendEvent(event)
     }

@@ -1,4 +1,5 @@
 import Combine
+import CoreLocation
 import Foundation
 
 struct ShelfWeatherLocation: Codable, Equatable, Identifiable, Sendable {
@@ -103,10 +104,10 @@ enum ShelfWeatherAPI {
         }
     }
 
-    static func current(for location: ShelfWeatherLocation) async throws -> ShelfWeatherReading {
+    static func current(for coordinates: ShelfWeatherCoordinates) async throws -> ShelfWeatherReading {
         let response: WeatherResponse = try await fetch(host: "api.open-meteo.com", path: "/v1/forecast", items: [
-            URLQueryItem(name: "latitude", value: String(location.latitude)),
-            URLQueryItem(name: "longitude", value: String(location.longitude)),
+            URLQueryItem(name: "latitude", value: String(coordinates.latitude)),
+            URLQueryItem(name: "longitude", value: String(coordinates.longitude)),
             URLQueryItem(name: "current", value: "temperature_2m,weather_code,is_day"),
             URLQueryItem(name: "timeformat", value: "unixtime"),
             URLQueryItem(name: "forecast_days", value: "1"),
@@ -133,42 +134,84 @@ enum ShelfWeatherAPI {
 
 @MainActor
 final class ShelfWeatherStore: ObservableObject {
+    enum LocationState: Equatable {
+        case permissionRequired, requestingPermission, denied, locating, unavailable, available
+    }
+
     enum Display {
         case needsLocation, loading, unavailable
+        case currentLocation(LocationState)
         case ready(ShelfWeatherReading, stale: Bool)
     }
 
     private struct CachedWeather: Codable {
-        let locationID: Int
+        let locationID: Int?
         let reading: ShelfWeatherReading
         let fetchedAt: Date
     }
 
+    private struct DeviceWeather {
+        let coordinates: ShelfWeatherCoordinates
+        let snapshot: CachedWeather
+        var stale = false
+    }
+
     private static let locationKey = "shelfWeatherLocation"
     private static let cacheKey = "shelfWeatherReading"
+    private static let currentLocationKey = "shelfWeatherUsesCurrentLocation"
     private static let refreshInterval: TimeInterval = 15 * 60
     private static let retryInterval: TimeInterval = 2 * 60
     private static let maximumReadingAge: TimeInterval = 6 * 60 * 60
     private let defaults: UserDefaults
+    private let locator: any ShelfWeatherLocating
+    private let currentWeather: (ShelfWeatherCoordinates) async throws -> ShelfWeatherReading
 
     @Published private(set) var location: ShelfWeatherLocation?
+    @Published private(set) var usesCurrentLocation: Bool
+    @Published private(set) var locationState: LocationState = .permissionRequired
     @Published private var cached: CachedWeather?
+    private var deviceCache: DeviceWeather?
+    private var authorization: CLAuthorizationStatus?
     @Published private(set) var refreshing = false
     private var lastAttempt: Date?
     private var refreshTask: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    var hasSource: Bool { usesCurrentLocation || location != nil }
+
+    init(defaults: UserDefaults = .standard, locator: any ShelfWeatherLocating = ShelfWeatherDeviceLocation(),
+         currentWeather: @escaping (ShelfWeatherCoordinates) async throws -> ShelfWeatherReading = ShelfWeatherAPI.current) {
         self.defaults = defaults
+        self.locator = locator
+        self.currentWeather = currentWeather
         let decoder = JSONDecoder()
         location = defaults.data(forKey: Self.locationKey).flatMap { try? decoder.decode(ShelfWeatherLocation.self, from: $0) }
         cached = defaults.data(forKey: Self.cacheKey).flatMap { try? decoder.decode(CachedWeather.self, from: $0) }
+        usesCurrentLocation = defaults.bool(forKey: Self.currentLocationKey)
+        locator.authorizationChanged = { [weak self] in
+            guard let self, usesCurrentLocation, authorization != self.locator.authorization else { return }
+            refreshIfNeeded(force: true)
+        }
+    }
+
+    func useCurrentLocation() {
+        if !usesCurrentLocation {
+            cancelRefresh()
+            usesCurrentLocation = true
+            defaults.set(true, forKey: Self.currentLocationKey)
+        }
+        refreshCurrentLocation(force: true, allowPrompt: true, now: .now)
     }
 
     func select(_ location: ShelfWeatherLocation?) {
-        guard self.location != location else { return }
-        refreshTask?.cancel()
-        refreshing = false
-        lastAttempt = nil
+        guard usesCurrentLocation || self.location != location else { return }
+        cancelRefresh()
+        if usesCurrentLocation {
+            usesCurrentLocation = false
+            defaults.removeObject(forKey: Self.currentLocationKey)
+            locationState = .permissionRequired
+            authorization = nil
+            deviceCache = nil
+        }
         if self.location?.id != location?.id {
             cached = nil
             defaults.removeObject(forKey: Self.cacheKey)
@@ -179,36 +222,117 @@ final class ShelfWeatherStore: ObservableObject {
     }
 
     func display(at now: Date = .now) -> Display {
-        guard let location else { return .needsLocation }
-        if let cached, cached.locationID == location.id {
+        guard hasSource else { return .needsLocation }
+        let activeCache = usesCurrentLocation ? deviceCache?.snapshot : cityCache
+        if let cached = activeCache {
             let readingAge = now.timeIntervalSince(cached.reading.time)
             if (-Self.refreshInterval..<Self.maximumReadingAge).contains(readingAge) {
                 let fetchedAge = now.timeIntervalSince(cached.fetchedAt)
-                return .ready(cached.reading, stale: fetchedAge < 0 || fetchedAge >= Self.refreshInterval
+                let deviceRefreshPendingOrFailed = usesCurrentLocation && (locationState == .locating || deviceCache?.stale == true)
+                return .ready(cached.reading, stale: deviceRefreshPendingOrFailed
+                              || fetchedAge < 0 || fetchedAge >= Self.refreshInterval
                               || readingAge >= 2 * Self.refreshInterval)
             }
         }
+        if usesCurrentLocation, locationState != .available { return .currentLocation(locationState) }
         return refreshing || lastAttempt == nil ? .loading : .unavailable
     }
 
     func refreshIfNeeded(force: Bool = false, now: Date = .now) {
-        guard let location, !refreshing else { return }
-        if !force {
-            if let lastAttempt, (0..<Self.retryInterval).contains(now.timeIntervalSince(lastAttempt)) { return }
-            if let cached, cached.locationID == location.id,
-               (0..<Self.refreshInterval).contains(now.timeIntervalSince(cached.fetchedAt)),
-               case .ready = display(at: now) { return }
+        if usesCurrentLocation {
+            refreshCurrentLocation(force: force, now: now)
+            return
         }
+        guard let location, shouldRefresh(cityCache, force: force, now: now) else { return }
         lastAttempt = now
         refreshing = true
-        refreshTask = Task { [weak self] in
-            let reading = try? await ShelfWeatherAPI.current(for: location)
-            guard !Task.isCancelled, let self, self.location == location else { return }
-            if let reading,
-               (-Self.refreshInterval..<Self.maximumReadingAge).contains(Date.now.timeIntervalSince(reading.time)) {
-                let snapshot = CachedWeather(locationID: location.id, reading: reading, fetchedAt: .now)
-                self.cached = snapshot
-                defaults.set(try? JSONEncoder().encode(snapshot), forKey: Self.cacheKey)
+        fetchWeather(for: .init(latitude: location.latitude, longitude: location.longitude), locationID: location.id)
+    }
+
+    private var cityCache: CachedWeather? {
+        guard let location, cached?.locationID == location.id else { return nil }
+        return cached
+    }
+
+    private func refreshCurrentLocation(force: Bool, allowPrompt: Bool = false, now: Date) {
+        let status = locator.authorization
+        authorization = status
+        switch status {
+        case .notDetermined:
+            if allowPrompt {
+                updateBlockedLocationState(.requestingPermission)
+                locator.requestAuthorization()
+            } else if locationState != .requestingPermission {
+                updateBlockedLocationState(.permissionRequired)
+            }
+        case .authorizedAlways:
+            let freshCache = deviceCache?.stale == true ? nil : deviceCache?.snapshot
+            guard shouldRefresh(freshCache, force: force, now: now) else { return }
+            lastAttempt = now
+            refreshing = true
+            locationState = .locating
+            locator.requestLocation { [weak self] coordinates in
+                guard let self, usesCurrentLocation, locationState == .locating else { return }
+                if authorization != locator.authorization {
+                    refreshing = false
+                    refreshIfNeeded(force: true)
+                } else if let coordinates {
+                    if deviceCache?.coordinates != coordinates { deviceCache = nil }
+                    locationState = .available
+                    fetchWeather(for: coordinates, locationID: nil)
+                } else {
+                    deviceCache?.stale = true
+                    locationState = .unavailable
+                    refreshing = false
+                }
+            }
+        case .denied, .restricted:
+            updateBlockedLocationState(.denied)
+        @unknown default:
+            updateBlockedLocationState(.unavailable)
+        }
+    }
+
+    private func updateBlockedLocationState(_ state: LocationState) {
+        guard locationState != state else { return }
+        cancelRefresh()
+        deviceCache = nil
+        locationState = state
+    }
+
+    private func shouldRefresh(_ cache: CachedWeather?, force: Bool, now: Date) -> Bool {
+        guard !refreshing else { return false }
+        if force { return true }
+        if let lastAttempt, (0..<Self.retryInterval).contains(now.timeIntervalSince(lastAttempt)) { return false }
+        if let cache, (0..<Self.refreshInterval).contains(now.timeIntervalSince(cache.fetchedAt)),
+           case .ready = display(at: now) { return false }
+        return true
+    }
+
+    private func cancelRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        if usesCurrentLocation { locator.cancelLocation() }
+        refreshing = false
+        lastAttempt = nil
+    }
+
+    private func fetchWeather(for coordinates: ShelfWeatherCoordinates, locationID: Int?) {
+        refreshTask = Task { [weak self, currentWeather] in
+            guard !Task.isCancelled else { return }
+            let reading = try? await currentWeather(coordinates)
+            guard !Task.isCancelled, let self else { return }
+            let now = Date.now
+            if let reading, (-Self.refreshInterval..<Self.maximumReadingAge).contains(now.timeIntervalSince(reading.time)) {
+                let snapshot = CachedWeather(locationID: locationID, reading: reading, fetchedAt: now)
+                if locationID == nil {
+                    deviceCache = DeviceWeather(coordinates: coordinates, snapshot: snapshot)
+                } else {
+                    cached = snapshot
+                    defaults.set(try? JSONEncoder().encode(snapshot), forKey: Self.cacheKey)
+                }
+            } else if locationID == nil {
+                deviceCache?.stale = true
             }
             refreshing = false
             refreshTask = nil

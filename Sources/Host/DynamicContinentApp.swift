@@ -115,6 +115,16 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard weather.usesCurrentLocation else { return }
+        let weatherSettingsVisible = settingsSelection.pane == .dashboard
+            && settingsWindow?.occlusionState.contains(.visible) == true
+        let weatherWidgetVisible = dashboardWidgets.contains(.weather) && (notch.isDashboardVisible || weatherSettingsVisible)
+        if weatherWidgetVisible || notch.isCurrentInlineDetail(id: "weather") {
+            weather.refreshIfNeeded()
+        }
+    }
+
     @objc private func updateStatusItem() {
         guard UserDefaults.standard.bool(forKey: HostSettingsView.menuBarIconVisibilityKey) else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
@@ -314,6 +324,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeShelfState() -> NotchShelfState {
         var state = NotchShelfState()
+        state.usageTabOverride = UserDefaults.standard.object(forKey: HostSettingsView.usageTabKey) as? Bool
         state.showsCodexUsage = HostSettingsView.showsCodex(sourceConfigured: usage.isConnected)
         state.showsClaude = HostSettingsView.showsClaude()
         state.showsAntigravity = HostSettingsView.showsAntigravity()
@@ -339,7 +350,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.toolColumns = NotchShelfPreferences.toolColumns(in: defaults)
         state.tools = NotchShelfPreferences.tools(in: defaults)
         if let quota = claude.lastQuota {
-            state.claude = .ready(limits: quota.windows.map {
+            state.claude = .ready(limits: quota.windowsByRemainingQuota.map {
                 NotchShelfLimit(period: $0.title, remaining: Int(($0.remainingFraction * 100).rounded()))
             }, isStale: quota.isStale(at: .now) || claude.problem != nil)
         } else {
@@ -357,8 +368,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.showsPackingList = ShelfPackingListPreference.isEnabled()
         state.showsMap = ShelfMapExperiment.isEnabled(in: defaults)
         state.showsAskAI = defaults.bool(forKey: ShelfLanguageLabs.askAIKey)
-        state.hasEnabledAIWidgetSource = (state.showsCodexUsage && usage.isConnected)
-            || (state.showsClaude && claude.isEnabled) || (state.showsAntigravity && antigravity.isEnabled)
+        if usage.isConnected { state.connectedProviders.append(.codex) }
+        if claude.isEnabled { state.connectedProviders.append(.claude) }
+        if antigravity.isEnabled { state.connectedProviders.append(.antigravity) }
         state.widgetContent = dashboardContent(for: state)
         return state
     }
@@ -402,6 +414,11 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if state.widgets.contains(.date) { content[.date] = .date(now: now, locale: locale, calendar: calendar) }
         if state.widgets.contains(.clock) { content[.clock] = .clock(now: now, locale: locale, calendar: calendar) }
+        for widget in state.widgets {
+            if let clock = widget.worldClock {
+                content[widget] = .worldClock(clock, now: now, locale: locale, calendar: calendar)
+            }
+        }
         if state.widgets.contains(.reminders) {
             var title = DCText("미리 알림 보기")
             var subtitle: String?
@@ -432,23 +449,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if state.showsPackingList, state.widgets.contains(.packingList) {
             content[.packingList] = .init(title: fileCount, subtitle: DCText("목록 만들기"))
         }
-        if state.widgets.contains(.aiUsage), state.hasEnabledAIWidgetSource {
-            var providers: [String] = []
-            if state.showsCodexUsage && usage.isConnected { providers.append("Codex") }
-            if state.showsClaude && claude.isEnabled { providers.append("Claude") }
-            if state.showsAntigravity && antigravity.isEnabled { providers.append("Antigravity") }
-            if !providers.isEmpty {
-                if state.showsCodexUsage, case .available(let snapshot) = usage.state,
-                   !snapshot.isStale(at: now), snapshot.warning == nil,
-                   let window = snapshot.fiveHour ?? snapshot.weekly {
-                    let period = snapshot.fiveHour == nil ? DCText("주간") : DCText("5시간")
-                    let value = (window.remainingPercent / 100).formatted(.percent.locale(DCLanguage.current.locale).precision(.fractionLength(0)))
-                    content[.aiUsage] = .init(title: DCText("%@ 남음", value), subtitle: "Codex · " + period)
-                } else {
-                    content[.aiUsage] = .init(title: DCText("남은 한도 보기"), subtitle: providers.joined(separator: " · "))
-                }
-            }
-        }
+        if state.widgets.contains(.aiUsage) { content[.aiUsage] = state.usageWidgetSummary }
         return content
     }
 
@@ -508,7 +509,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showAskAI()
         case .openSettings: showSettings()
         case .chooseFiles: chooseFiles()
-        case .openUsageDetails: showUsageDetails()
+        case .openUsageDetails: showUsageDetails(fromTab: true)
+        case .openConnectedUsage: showUsageDetails()
         case .convertUnits:
             showTool(.unitConverter, width: 350, height: 124, focusesInput: true) { _ in ShelfUnitConverter() }
         case .startScreenshot: startScreenCapture(.screenshot)
@@ -619,7 +621,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if makeShelfState().pages.contains(.codex) {
             notch.showShelf(page: .codex)
         } else {
-            showUsageSettings(.all)
+            showUsageDetails()
         }
     }
 
@@ -630,16 +632,23 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showSettings()
     }
 
-    private func showUsageDetails() {
-        let state = makeShelfState()
-        var allowed: Set<ShelfUsageProvider> = []
-        if state.showsCodexUsage { allowed.insert(.codex) }
-        if state.showsClaude { allowed.insert(.claude) }
-        if state.showsAntigravity { allowed.insert(.antigravity) }
-        guard !allowed.isEmpty else { showUsageSettings(.all); return }
-        showTool(title: DCText("AI 사용량"), symbol: "chart.bar", size: NSSize(width: 448, height: 366), reopenID: "usage") { _ in
+    private func showUsageDetails(fromTab: Bool = false) {
+        var filter: Set<ShelfUsageProvider>?
+        if fromTab {
+            let state = makeShelfState()
+            var selected = Set<ShelfUsageProvider>()
+            if state.showsCodexUsage { selected.insert(.codex) }
+            if state.showsClaude { selected.insert(.claude) }
+            if state.showsAntigravity { selected.insert(.antigravity) }
+            guard !selected.isEmpty else { showUsageSettings(.all); return }
+            filter = selected
+        }
+        let hasSources = usage.isConnected || claude.isEnabled || antigravity.isEnabled
+        let size = NSSize(width: 448, height: fromTab || hasSources ? 366 : 175)
+        showTool(title: DCText("AI 사용량"), symbol: "gauge.with.dots.needle.67percent", size: size,
+                 reopenID: fromTab ? "usage" : NotchShelfTool.aiUsage.rawValue) { _ in
             ShelfUsageDetailsView(usage: self.usage, claude: self.claude, antigravity: self.antigravity,
-                                  allowedProviders: allowed) { [weak self] provider in self?.showUsageSettings(provider) }
+                                  allowedProviders: filter) { [weak self] provider in self?.showUsageSettings(provider) }
         }
     }
 
@@ -669,17 +678,18 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
-        guard notch.isUsagePageVisible || widgets.contains(.aiUsage) else { return }
-        if HostSettingsView.showsCodex(sourceConfigured: usage.isConnected) { usage.refreshIfNeeded() }
-        if HostSettingsView.showsClaude() && claude.isEnabled { claude.refreshIfNeeded() }
-        if HostSettingsView.showsAntigravity() && antigravity.isEnabled { antigravity.refreshIfNeeded() }
+        let showingWidget = widgets.contains(.aiUsage)
+        guard notch.isUsagePageVisible || showingWidget else { return }
+        if usage.isConnected && (showingWidget || HostSettingsView.showsCodex(sourceConfigured: true)) { usage.refreshIfNeeded() }
+        if claude.isEnabled && (showingWidget || HostSettingsView.showsClaude(sourceConfigured: true)) { claude.refreshIfNeeded() }
+        if antigravity.isEnabled && (showingWidget || HostSettingsView.showsAntigravity(sourceConfigured: true)) { antigravity.refreshIfNeeded() }
     }
 
     private func showWeather() {
-        guard weather.location != nil else { showWeatherSettings(); return }
+        guard weather.hasSource else { showWeatherSettings(); return }
         showTool(title: DCText("날씨"), symbol: NotchShelfWidget.weather.symbol, size: NSSize(width: 380, height: 220),
                  keepsSourceHeight: false, reopenID: "weather") { _ in
-            ShelfWeatherDetail(weather: self.weather, chooseCity: { [weak self] in self?.showWeatherSettings() })
+            ShelfWeatherDetail(weather: self.weather, chooseSource: { [weak self] in self?.showWeatherSettings() })
         }
     }
 
@@ -826,8 +836,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func reopenShelfDetail(_ id: String) {
         switch id {
         case "fileTray": perform(.openTray)
-        case "weather" where weather.location != nil: showWeather()
-        case "usage" where makeShelfState().hasEnabledAIWidgetSource: showUsageDetails()
+        case "weather" where weather.hasSource: showWeather()
+        case "usage":
+            let state = makeShelfState()
+            if state.hasUsagePage && state.hasSelectedUsageProviders { showUsageDetails(fromTab: true) }
         default:
             guard let tool = NotchShelfTool(rawValue: id), tool.reopensInShelf,
                   makeShelfState().availableTools.contains(tool) else { return }

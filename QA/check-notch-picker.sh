@@ -7,6 +7,7 @@ app="$work/NotchPickerChecks.app/Contents"
 bundle_id="kr.flyjung.DynamicContinent.QA.NotchPicker.$(uuidgen)"
 mkdir -p "$app/MacOS" "$app/Resources/Localization"
 cp "$repo"/Resources/Localization/*-en.json "$app/Resources/Localization/"
+cp "$repo"/Resources/Localization/WorldClockCities.json "$app/Resources/Localization/"
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -102,6 +103,9 @@ controller += r"""
 extension NotchDropController {
     func settleForCheck() { shelfView.setExpanded(true, animated: false) }
     func recheckForCheck() { systemPriority = ShelfSystemPriority(); sampleHover() }
+    func sampleHoverForCheck(at time: TimeInterval) { systemPriority = ShelfSystemPriority(); sampleHover(at: time) }
+    func togglePinForCheck() { toggleShelfPin() }
+    var activeShelfFrameForCheck: NSRect { activeShelfFrame(geometry!) }
     func setHoverPollingForCheck(_ enabled: Bool) {
         started = enabled
         updateHoverSampling()
@@ -186,7 +190,8 @@ PY
 binary="$app/MacOS/NotchPickerChecks"
 xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$work/AIProviderMark.swift" \
     "$work/NotchShelfView.swift" "$work/NotchShelfDashboard.swift" "$work/NotchShelfTools.swift" "$repo/Sources/Host/ShelfCatalog.swift" "$work/NotchDropPanels.swift" \
-    "$work/NotchDropController.swift" "$repo/Sources/Host/ShelfToolSession.swift" \
+    "$work/NotchDropController.swift" "$repo/Sources/Host/ShelfToolSession.swift" "$repo/Sources/Host/ShelfInteractionPreferences.swift" \
     "$repo/Sources/Host/ShelfAgenda.swift" "$repo/Sources/Host/ShelfWritingTools.swift" \
+    "$repo/Sources/Host/ShelfWorldClock.swift" "$repo/Sources/Host/ShelfWorldClockPicker.swift" \
     "$repo/QA/NotchPickerChecks.swift" -o "$binary"
 "$binary" "$@"

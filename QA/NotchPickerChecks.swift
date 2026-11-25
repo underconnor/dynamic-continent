@@ -80,6 +80,11 @@ enum NotchPickerChecks {
 
     private static func run() async {
         let geometry = NotchDropGeometry.current()!
+        if CommandLine.arguments.contains("--advanced") {
+            checkAdvancedInteraction(geometry)
+            await checkNativeHapticDriver(geometry)
+            return
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--catalog-evidence"),
            CommandLine.arguments.indices.contains(index + 1) {
             let output = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
@@ -108,6 +113,7 @@ enum NotchPickerChecks {
         checkHoverGeometry(fallback)
 
         await checkDefaultHoverEntry(geometry)
+        checkAdvancedInteraction(geometry)
         await checkIndependentHoverPolling(geometry)
         await checkIslandClick(geometry)
         await checkReopeningAndFeedback(geometry)
@@ -200,6 +206,9 @@ enum NotchPickerChecks {
                   !tools.control(toolSearch, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) &&
                   !tools.control(toolSearch, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) &&
                   hasSearchFocus(toolSearch, in: window), "catalog navigation leaves marked Hangul text with the input method")
+            window.sendEvent(key("\u{1B}", code: 53, to: window))
+            check(controller.isCurrentInlineDetail(tools) && hasSearchFocus(toolSearch, in: window),
+                  "Escape during Hangul composition stays in the search field")
             editor.unmarkText()
         }
         let top = window.frame.maxY
@@ -241,6 +250,30 @@ enum NotchPickerChecks {
               button(in: root, labeled: "화면 녹화 편집") != nil, "Escape returns to the edited board and restores the Add Tool control")
 
         controller.dismissForSettings()
+        controller = makeController()
+        controller.showShelf(page: .dashboard)
+        controller.settleForCheck()
+        let koreanWidgetRoot = controller.shelfWindowForCheck.contentView!
+        button(in: koreanWidgetRoot, labeled: "위젯 편집")!.performClick(nil)
+        button(in: koreanWidgetRoot, labeled: "위젯 추가")!.performClick(nil)
+        let koreanCatalog = descendants(koreanWidgetRoot).compactMap { $0 as? ShelfCatalogView }.first!
+        button(in: koreanCatalog, labeled: "세계 시계 추가")!.performClick(nil)
+        let koreanPicker = descendants(koreanWidgetRoot).compactMap { $0 as? ShelfWorldClockPicker }.first!
+        let koreanTable = descendants(koreanPicker).compactMap { $0 as? NSTableView }.first!
+        let koreanSearch = descendants(koreanPicker).compactMap { $0 as? NSSearchField }.first!
+        let koreanConfirm = descendants(koreanPicker).compactMap { $0 as? NSButton }
+            .first { $0.accessibilityIdentifier() == "ShelfWorldClockConfirm" }!
+        check(koreanTable.numberOfRows >= 400 && koreanConfirm.isEnabled,
+              "the Korean island picker shows the full city list with an enabled add action")
+        try capture(koreanWidgetRoot, name: "notch-world-clock-cities-ko")
+        check(koreanTable.rows(in: koreanTable.visibleRect).length >= 3,
+              "multiple Korean city rows fit within the actual picker viewport")
+        search("뉴욕", field: koreanSearch)
+        check(koreanTable.numberOfRows == 1 && koreanConfirm.isEnabled,
+              "the Korean island picker filters to New York with the enabled add action")
+        try capture(koreanWidgetRoot, name: "notch-world-clock-city-ko")
+
+        controller.dismissForSettings()
         defaults.set(DCLanguage.english.rawValue, forKey: DCLanguage.defaultsKey)
         controller = makeController()
         controller.showShelf(page: .dashboard)
@@ -253,7 +286,7 @@ enum NotchPickerChecks {
         let widgets = descendants(widgetRoot).compactMap { $0 as? ShelfCatalogView }.first!
         let widgetSearch = descendants(widgets).compactMap { $0 as? NSSearchField }.first!
         check(widgetWindow.frame.width == 480 && button(in: widgets, labeled: "Add Weather")?.isEnabled == true &&
-              button(in: widgets, labeled: "Add AI Usage") == nil, "the widget catalog matches Home width and respects live widget availability")
+              button(in: widgets, labeled: "Add AI Usage")?.isEnabled == true, "Home catalog offers AI Usage even with no tab or configured service")
         try capture(widgetRoot, name: "notch-add-widgets-en")
         search("기온", field: widgetSearch)
         widgetWindow.sendEvent(key("\r", code: 36, to: widgetWindow))
@@ -265,6 +298,45 @@ enum NotchPickerChecks {
         check(state.widgets == NotchShelfWidget.defaultWidgets + [.weather] && !controller.isInlineDetailVisible &&
               button(in: widgetRoot, labeled: "Weather Widget") != nil && widgetWindow.firstResponder === addWidget,
               "the widget catalog supports cross-language search, adds the widget, and Back restores the origin")
+
+        addWidget.performClick(nil)
+        let worldCatalog = descendants(widgetRoot).compactMap { $0 as? ShelfCatalogView }.first!
+        let worldCatalogSearch = descendants(worldCatalog).compactMap { $0 as? NSSearchField }.first!
+        search("세계시각", field: worldCatalogSearch)
+        for index in 0..<2 {
+            let addClock = button(in: worldCatalog, labeled: "Add World Clock")!
+            check(addClock.isEnabled, "World Clock stays available after a city has been added")
+            addClock.performClick(nil)
+            let picker = descendants(widgetRoot).compactMap { $0 as? ShelfWorldClockPicker }.first!
+            let pickerSearch = descendants(picker).compactMap { $0 as? NSSearchField }.first!
+            check(controller.isCurrentInlineDetail(picker) && hasSearchFocus(pickerSearch, in: widgetWindow),
+                  "Home pushes the native world-clock picker and focuses city search")
+            if index == 0 { try capture(widgetRoot, name: "notch-world-clock-cities-en") }
+            search("부산", field: pickerSearch)
+            let table = descendants(picker).compactMap { $0 as? NSTableView }.first!
+            let confirm = descendants(picker).compactMap { $0 as? NSButton }
+                .first { $0.accessibilityIdentifier() == "ShelfWorldClockConfirm" }!
+            check(table.numberOfRows == 1 && confirm.isEnabled, "cross-language search leaves one city and an enabled add action")
+            try capture(widgetRoot, name: "notch-world-clock-city-en")
+            widgetWindow.sendEvent(key("\r", code: 36, to: widgetWindow))
+            check(controller.isCurrentInlineDetail(worldCatalog) && worldCatalogSearch.stringValue == "세계시각",
+                  "saving a city returns to the original widget search for another clock")
+        }
+        let clocks = state.widgets.compactMap(\.worldClock)
+        check(clocks.count == 2 && clocks[0].id != clocks[1].id && clocks.allSatisfy { $0.cityName == "Busan" },
+              "Home appends two independent clocks for the same city")
+        button(in: widgetRoot, labeled: "Back")!.performClick(nil)
+        button(in: widgetRoot, labeled: "Finish Editing Widgets")!.performClick(nil)
+        let savedTile = descendants(widgetRoot).compactMap { $0 as? NSButton }
+            .first { $0.accessibilityIdentifier() == NotchShelfWidget.worldClock(clocks[0]).id }!
+        savedTile.performClick(nil)
+        let editClock = descendants(widgetRoot).compactMap { $0 as? ShelfWorldClockPicker }.first!
+        let editSearch = descendants(editClock).compactMap { $0 as? NSSearchField }.first!
+        search("Beijing", field: editSearch)
+        widgetWindow.sendEvent(key("\r", code: 36, to: widgetWindow))
+        let edited = state.widgets.compactMap(\.worldClock)
+        check(!controller.isInlineDetailVisible && edited[0].id == clocks[0].id && edited[0].cityName == "Beijing"
+              && edited[1] == clocks[1], "editing a clock retains its identity, placement, and other clocks")
     }
 
     private static func checkColdInlineSizes(_ geometry: NotchDropGeometry) async {
@@ -505,10 +577,8 @@ enum NotchPickerChecks {
     private static func checkNativeHapticDriver(_ geometry: NotchDropGeometry) async {
         typealias Pattern = NSHapticFeedbackManager.FeedbackPattern
         typealias Time = NSHapticFeedbackManager.PerformanceTime
-        typealias NativePerform = @convention(c) (AnyObject, Selector, Pattern.RawValue, Time.RawValue) -> Void
 
-        // Observe and forward the actual AppKit performer message in this QA process.
-        // The controller uses its production default instead of a counted fake.
+        // Observe messages to the real AppKit performer without driving physical hardware.
         let selector = #selector(NSHapticFeedbackPerformer.perform(_:performanceTime:))
         let performer = NSHapticFeedbackManager.defaultPerformer
         guard let performerClass = object_getClass(performer),
@@ -516,11 +586,10 @@ enum NotchPickerChecks {
             fatalError("AppKit haptic performer is unavailable for observation.")
         }
         let implementation = method_getImplementation(method)
-        let original = unsafeBitCast(implementation, to: NativePerform.self)
         var patterns: [Pattern] = []
         var times: [Time] = []
         var active: [Bool] = []
-        let capture: @convention(block) (AnyObject, Pattern.RawValue, Time.RawValue) -> Void = { target, pattern, time in
+        let capture: @convention(block) (AnyObject, Pattern.RawValue, Time.RawValue) -> Void = { _, pattern, time in
             MainActor.assumeIsolated {
                 if let pattern = Pattern(rawValue: pattern), let time = Time(rawValue: time) {
                     patterns.append(pattern)
@@ -528,19 +597,22 @@ enum NotchPickerChecks {
                     active.append(keyboardAppIsActive)
                 }
             }
-            original(target, selector, pattern, time)
         }
         let proxy = imp_implementationWithBlock(capture)
         method_setImplementation(method, proxy)
 
         let defaults = UserDefaults.standard
         let haptics = NotchShelfPreferences.openingHapticsKey
+        let response = ShelfHapticResponse.defaultsKey
         let previousActive = keyboardAppIsActive
         defaults.removeObject(forKey: haptics)
+        defaults.removeObject(forKey: response)
         defer {
+            ShelfHapticFeedback.cancelPendingRepeat()
             method_setImplementation(method, implementation)
             imp_removeBlock(proxy)
             defaults.removeObject(forKey: haptics)
+            defaults.removeObject(forKey: response)
             keyboardAppIsActive = previousActive
             defersActivationForHaptics = false
             fixtureMouse = .zero
@@ -592,7 +664,167 @@ enum NotchPickerChecks {
         controller.resetDragForCheck()
         check(patterns.count == 4 && times == [.now, .now, .now, .now],
               "disabled feedback is quiet and all enabled requests use immediate timing")
-        print("Native AppKit haptic requests: hover, post-activation manual, drag, preview. Actual trackpad sensation requires a physical check.")
+
+        defaults.set(true, forKey: haptics)
+        defaults.set(ShelfHapticResponse.doublePulse.rawValue, forKey: response)
+        var countsAtPreviewConfirmation: [Int] = []
+        await ShelfHapticFeedback.opening.playPreview { countsAtPreviewConfirmation.append(patterns.count) }
+        await ShelfHapticFeedback.dragTarget.playPreview { countsAtPreviewConfirmation.append(patterns.count) }
+        check(Array(patterns.suffix(4)) == [.generic, .generic, .alignment, .alignment] && patterns.count == 8,
+              "double-pulse previews retain both event-specific AppKit patterns")
+        defaults.set(false, forKey: haptics)
+        await ShelfHapticFeedback.opening.playPreview { countsAtPreviewConfirmation.append(patterns.count) }
+        check(countsAtPreviewConfirmation == [5, 7] && patterns.count == 8,
+              "the preview confirms the initial AppKit request once and shows no confirmation when disabled")
+        defaults.set(true, forKey: haptics)
+
+        fixtureMouse = .zero
+        controller.recheckForCheck()
+        fixtureMouse = hover
+        let start = ProcessInfo.processInfo.systemUptime
+        controller.sampleHoverForCheck(at: start)
+        controller.sampleHoverForCheck(at: start + 0.1)
+        try? await Task.sleep(for: .milliseconds(150))
+        check(patterns.count == 10 && Array(patterns.suffix(2)) == [.generic, .generic],
+              "opt-in hover requests one extra pulse during the same opening")
+        controller.dismissForSettings()
+        fixtureMouse = .zero
+        controller.recheckForCheck()
+        fixtureMouse = hover
+        controller.sampleHoverForCheck(at: start + 0.2)
+        controller.sampleHoverForCheck(at: start + 0.3)
+        controller.dismissForSettings()
+        try? await Task.sleep(for: .milliseconds(150))
+        check(patterns.count == 11 && patterns.last == .generic,
+              "dismissing a shelf cancels its trailing pulse")
+
+        controller.beginSyntheticDrop(file, at: drag)
+        controller.resetDragForCheck()
+        try? await Task.sleep(for: .milliseconds(150))
+        check(patterns.count == 12 && patterns.last == .alignment,
+              "ending a drag cancels its trailing pulse")
+        ShelfHapticFeedback.dragTarget.play()
+        defaults.set(false, forKey: haptics)
+        try? await Task.sleep(for: .milliseconds(150))
+        check(patterns.count == 13 && times.allSatisfy { $0 == .now },
+              "disabling feedback suppresses pending pulses and production uses immediate AppKit timing")
+        defaults.set(true, forKey: haptics)
+        ShelfHapticFeedback.opening.play()
+        ShelfHapticFeedback.dragTarget.play()
+        try? await Task.sleep(for: .milliseconds(150))
+        check(patterns.count == 16 && Array(patterns.suffix(3)) == [.generic, .alignment, .alignment],
+              "a new haptic replaces the pending repeat from an older event")
+    }
+
+    private static func checkAdvancedInteraction(_ geometry: NotchDropGeometry) {
+        let defaults = UserDefaults.standard
+        let placementKey = ShelfHoverPlacement.defaultsKey
+        let hapticsKey = NotchShelfPreferences.openingHapticsKey
+        let previousPlacement = defaults.object(forKey: placementKey)
+        let previousHaptics = defaults.object(forKey: hapticsKey)
+        let previousMotion = reducesMotion
+        defer {
+            ShelfAdvancedPreferences.reset()
+            defaults.set(previousPlacement, forKey: placementKey)
+            defaults.set(previousHaptics, forKey: hapticsKey)
+            fixtureMouse = .zero
+            reducesMotion = previousMotion
+            systemIndicatorVisible = false
+        }
+        ShelfAdvancedPreferences.reset()
+        defaults.set(false, forKey: hapticsKey)
+        defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: placementKey)
+        check(ShelfHoverSensitivity.current().dwell == 0.08 && ShelfCloseDelay.current().duration(nearShelf: false) == 0.15 &&
+              ShelfCloseDelay.current().duration(nearShelf: true) == 0.32 && ShelfHapticResponse.current() == .singlePulse,
+              "an existing installation gets the same default hover, close and haptic behavior")
+        let sensitivity = ShelfHoverSensitivity.defaultsKey
+        let delay = ShelfCloseDelay.defaultsKey
+        let response = ShelfHapticResponse.defaultsKey
+        for key in [sensitivity, delay, response] { defaults.set("unknown", forKey: key) }
+        check(ShelfHoverSensitivity.current() == .standard && ShelfCloseDelay.current() == .standard &&
+              ShelfHapticResponse.current() == .singlePulse, "unknown settings fall back to the original defaults")
+
+        reducesMotion = true
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in }, performHaptic: { _ in })
+        controller.refresh()
+        let origin = ProcessInfo.processInfo.systemUptime
+        let island = geometry.hoverFrame
+        let center = NSPoint(x: island.midX, y: island.midY)
+        let shoulder = NSPoint(x: island.maxX + 12, y: island.midY)
+        func sample(_ point: NSPoint, after elapsed: TimeInterval) {
+            fixtureMouse = point
+            controller.sampleHoverForCheck(at: origin + elapsed)
+        }
+
+        defaults.set(ShelfHoverSensitivity.quick.rawValue, forKey: sensitivity)
+        sample(shoulder, after: 0)
+        sample(shoulder, after: 0.2)
+        check(!controller.isShelfVisible, "faster hover leaves the horizontal activation area unchanged")
+        defaults.set(ShelfHoverSensitivity.deliberate.rawValue, forKey: sensitivity)
+        sample(center, after: 0.3)
+        sample(center, after: 0.45)
+        check(!controller.isShelfVisible, "deliberate hover ignores a short pause")
+        defaults.set(ShelfHoverSensitivity.quick.rawValue, forKey: sensitivity)
+        sample(center, after: 0.46)
+        check(controller.isShelfVisible, "a changed hover setting applies during the current dwell")
+
+        defaults.set(ShelfCloseDelay.fourSeconds.rawValue, forKey: delay)
+        sample(.zero, after: 1)
+        sample(.zero, after: 4.9)
+        check(controller.isShelfVisible, "the four-second delay applies even far from the shelf")
+        sample(.zero, after: 5.01)
+        check(!controller.isShelfVisible, "the four-second delay expires after four seconds")
+        controller.openPassiveShelfForCheck()
+        sample(.zero, after: 5.1)
+        sample(center, after: 6)
+        sample(.zero, after: 6.5)
+        sample(.zero, after: 9.3)
+        check(controller.isShelfVisible, "reentering the shelf resets the close delay")
+        defaults.set(ShelfCloseDelay.twoSeconds.rawValue, forKey: delay)
+        sample(.zero, after: 9.4)
+        check(!controller.isShelfVisible, "a changed close setting applies during the current pointer exit")
+
+        controller.openPassiveShelfForCheck()
+        defaults.set(ShelfCloseDelay.brief.rawValue, forKey: delay)
+        let activeFrame = controller.activeShelfFrameForCheck
+        let near = NSPoint(x: activeFrame.maxX + 20, y: activeFrame.midY)
+        sample(near, after: 10)
+        sample(near, after: 10.15)
+        check(controller.isShelfVisible, "the brief delay still gives extra time near the shelf")
+        sample(near, after: 10.22)
+        check(!controller.isShelfVisible, "the brief delay closes after the near-shelf allowance")
+
+        controller.openPassiveShelfForCheck()
+        let detail = NSView()
+        check(controller.showInlineDetail(detail, title: "Fixture", symbol: "pencil", size: NSSize(width: 460, height: 280)),
+              "a passive shelf can open an inline editing surface")
+        controller.setInlineInteractionHeld(true, for: detail)
+        sample(.zero, after: 11)
+        sample(.zero, after: 16)
+        check(controller.isCurrentInlineDetail(detail), "the shortest delay preserves held inline interactions")
+        controller.hideInlineDetail()
+        controller.togglePinForCheck()
+        sample(.zero, after: 17)
+        sample(.zero, after: 22)
+        check(controller.isShelfPinned && controller.isShelfVisible, "the shortest delay preserves a pinned shelf")
+        systemIndicatorVisible = true
+        sample(.zero, after: 23)
+        check(!controller.isShelfVisible && !controller.isShelfPinned, "the native HUD still dismisses a pinned shelf immediately")
+        systemIndicatorVisible = false
+        controller.openPassiveShelfForCheck()
+        check(controller.beginNativeTool(), "the shelf can hand off to a native tool")
+        sample(.zero, after: 24)
+        sample(center, after: 25)
+        sample(center, after: 26)
+        check(!controller.isShelfVisible && controller.isNativeToolActive, "dwell cannot reopen the shelf during a native handoff")
+        controller.endNativeTool()
+
+        defaults.set(ShelfHapticResponse.doublePulse.rawValue, forKey: response)
+        ShelfAdvancedPreferences.reset()
+        check([sensitivity, delay, response].allSatisfy { defaults.object(forKey: $0) == nil } &&
+              defaults.object(forKey: hapticsKey) as? Bool == false && ShelfHoverPlacement.current() == .notch,
+              "reset removes only advanced overrides and preserves the existing haptics toggle and hover placement")
     }
 
     private static func checkDefaultHoverEntry(_ geometry: NotchDropGeometry) async {
