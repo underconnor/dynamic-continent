@@ -40,5 +40,7 @@
   "서비스 연결": "Connect a Service",
   "Codex 사용량 탭에 표시": "Include Codex in Usage Tab",
   "Claude 사용량 탭에 표시": "Include Claude in Usage Tab",
-  "Antigravity 사용량 탭에 표시": "Include Antigravity in Usage Tab"
+  "Antigravity 사용량 탭에 표시": "Include Antigravity in Usage Tab",
+  "도우미 업데이트 필요": "Helper update required",
+  "터미널에서 Codex CLI에 로그인하세요.": "Sign in to the Codex CLI in Terminal."
 }

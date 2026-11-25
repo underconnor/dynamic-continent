@@ -44,6 +44,16 @@ struct AgendaChecks {
     }
 
     private static func checkEmbeddedKeyboard(evidence: URL?) async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        for language in [DCLanguage.korean, .english] {
+            defaults.setVolatileDomain([DCLanguage.defaultsKey: language.rawValue], forName: UserDefaults.argumentDomain)
+            try await checkEmbeddedKeyboard(language: language, evidence: evidence)
+        }
+    }
+
+    private static func checkEmbeddedKeyboard(language: DCLanguage, evidence: URL?) async throws {
         var backCount = 0
         var connectionsCount = 0
         var bridgedBacktabs = 0
@@ -82,6 +92,9 @@ struct AgendaChecks {
         }
 
         func send(_ characters: String, _ code: UInt16, modifiers: NSEvent.ModifierFlags = []) {
+            // The prohibited fixture can lose its offscreen key window between run-loop turns.
+            if !window.isKeyWindow { window.makeKey() }
+            precondition(window.isKeyWindow, "The fixture must be key before delivering its synthetic event")
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                                          windowNumber: window.windowNumber, context: nil, characters: characters,
                                          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
@@ -103,15 +116,19 @@ struct AgendaChecks {
             return (control as AnyObject).isAccessibilityFocused?() == true
         }
 
-        func tab(to label: String, in host: NSView, backwards: Bool = false) async {
-            send(backwards ? "\u{19}" : "\t", 48, modifiers: backwards ? .shift : [])
+        func expectFocus(_ label: String, in host: NSView, after input: String) async {
             for _ in 0..<100 {
                 if focus(label, in: host) { return }
                 try? await Task.sleep(for: .milliseconds(20))
             }
             let focused = elements(in: host).filter { ($0 as AnyObject).isAccessibilityFocused?() == true }
                 .flatMap(names(for:))
-            preconditionFailure("Expected \(label) after Tab. AX focus \(focused), first responder \(String(describing: window.firstResponder)).")
+            preconditionFailure("Expected \(label) after \(input). AX focus \(focused), key window \(window.isKeyWindow), first responder \(String(describing: window.firstResponder)).")
+        }
+
+        func tab(to label: String, in host: NSView, backwards: Bool = false) async {
+            send(backwards ? "\u{19}" : "\t", 48, modifiers: backwards ? .shift : [])
+            await expectFocus(label, in: host, after: backwards ? "Shift-Tab" : "Tab")
         }
 
         window.orderFrontRegardless()
@@ -150,7 +167,7 @@ struct AgendaChecks {
         let next = DCText("다음 달")
         await waitUntil { button(named: connect, in: calendar) != nil }
         precondition(window.firstResponder === back && back.accessibilityLabel() == DCText("뒤로"))
-        try capture(shell, name: "island-calendar-pointer-focus", in: evidence)
+        if language == .korean { try capture(shell, name: "island-calendar-pointer-focus", in: evidence) }
         send("\r", 36)
         send("\u{3}", 76)
         send(" ", 49)
@@ -160,7 +177,7 @@ struct AgendaChecks {
         send("\u{19}", 48, modifiers: .shift)
         await waitUntil { window.firstResponder === back }
         precondition(bridgedBacktabs == 1 && back.showsKeyboardFocus)
-        try capture(shell, name: "island-calendar-keyboard-focus", in: evidence)
+        if language == .korean { try capture(shell, name: "island-calendar-keyboard-focus", in: evidence) }
         window.resignKey()
         precondition(!back.showsKeyboardFocus)
         window.becomeKey()
@@ -186,11 +203,15 @@ struct AgendaChecks {
         await waitUntil {
             focus(dayLabel(tomorrow), in: calendar) && button(named: dayLabel(tomorrow), in: calendar).map(isSelected) == true
         }
-        send("\u{f701}", 125)
         let nextWeek = date(2026, 12, 2)
-        await waitUntil { names(in: calendar).contains(monthLabel(nextWeek)) }
-        await waitUntil { button(named: dayLabel(nextWeek), in: calendar).map(isSelected) == true }
-        await waitUntil { focus(dayLabel(nextWeek), in: calendar) }
+        for step in 0..<5 {
+            let forward = step.isMultiple(of: 2)
+            let destination = forward ? nextWeek : tomorrow
+            send(forward ? "\u{f701}" : "\u{f700}", forward ? 125 : 126)
+            await waitUntil { names(in: calendar).contains(monthLabel(destination)) }
+            await waitUntil { button(named: dayLabel(destination), in: calendar).map(isSelected) == true }
+            await expectFocus(dayLabel(destination), in: calendar, after: forward ? "Down across month" : "Up across month")
+        }
         await tab(to: connect, in: calendar)
         let openCalendar = DCText("%@ 앱 열기", AgendaKind.calendar.title)
         await tab(to: openCalendar, in: calendar)
@@ -200,7 +221,7 @@ struct AgendaChecks {
         await tab(to: connect, in: calendar, backwards: true)
         send(" ", 49)
         precondition(connectionsCount == 1 && fixture.requests.isEmpty && bridgedBacktabs == 2)
-        print("Calendar focus: pointer and key-window changes update the Back outline, and header controls fit throughout opening. Tab traverses the month and footer, Return/keypad Enter/Space activates Back, arrows select dates, and Space opens Connections. Full Keyboard Access: \(NSApp.isFullKeyboardAccessEnabled).")
+        print("Calendar focus (\(language.languageCode)): Back outline follows pointer/keyboard and window state, header fits during opening, Tab and Back remain reachable, and arrows repeatedly move focus and selection across months. Full Keyboard Access: \(NSApp.isFullKeyboardAccessEnabled).")
 
         let reminders = show(.reminders)
         await waitUntil { button(named: connect, in: reminders) != nil }

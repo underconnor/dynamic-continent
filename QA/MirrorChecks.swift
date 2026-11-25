@@ -261,7 +261,9 @@ private enum MirrorChecks {
     }
 
     private static func push(_ model: ShelfMirrorModel, into slot: NSView) -> NSHostingView<ShelfMirrorView> {
-        let detail = NSHostingView(rootView: ShelfMirrorView(model: model, embedded: true))
+        let detail = NSHostingView(rootView: ShelfMirrorView(model: model, embedded: true) { size in
+            slot.frame.size = size
+        })
         detail.frame = slot.bounds
         slot.addSubview(detail)
         detail.layoutSubtreeIfNeeded()

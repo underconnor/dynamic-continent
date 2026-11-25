@@ -86,18 +86,63 @@ struct ShelfTranslatorView: View {
 struct ShelfAskAIView: View {
     let openConnections: () -> Void
 
-    @State private var model = SystemLanguageModel.default
+    private var preferences = ShelfAskAIPreferences()
+    @State private var appleAvailability = SystemLanguageModel.default.availability
     @State private var request = ShelfLanguageRequest()
     @State private var input = ShelfLanguageInputContext()
     @FocusState private var focused: Bool
 
+    private var connection: ShelfAskAIConnection? { preferences.connection }
+
+    private var readinessProblem: String? {
+        if preferences.provider == .apple && appleAvailability != .available { return appleAvailability.shelfStatus }
+        return preferences.connectionProblem
+    }
+
+    private var prompt: ShelfAskAIService.Prompt {
+        .init(question: request.draft, context: request.context, customInstructions: preferences.instructions)
+    }
+
+    private var inputLimitProblem: String? {
+        if request.draft.count > ShelfAskAIService.questionLimit {
+            return DCText("질문은 최대 %d자입니다.", ShelfAskAIService.questionLimit)
+        }
+        if request.context.count > ShelfAskAIService.contextLimit {
+            return DCText("문맥은 최대 %d자입니다.", ShelfAskAIService.contextLimit)
+        }
+        if preferences.instructions.count > ShelfAskAIService.instructionLimit {
+            return DCText("기본 지침은 최대 %d자입니다.", ShelfAskAIService.instructionLimit)
+        }
+        return nil
+    }
+
     var body: some View {
         @Bindable var request = request
         VStack(alignment: .leading, spacing: 9) {
-            if model.isAvailable {
+            if let readinessProblem {
+                Text(readinessProblem)
+                    .font(.callout).foregroundStyle(.secondary)
+                Button(DCText("연결 설정"), action: openConnections)
+                Spacer(minLength: 0)
+            } else if let connection {
                 ShelfLanguageInput(title: DCText("질문"), text: $request.draft, focused: $focused, input: input)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(DCText("문맥 (선택 사항)"))
+                        .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("", text: $request.context, axis: .vertical)
+                        .textFieldStyle(.roundedBorder).lineLimit(1 ... 2)
+                        .accessibilityLabel(DCText("문맥 (선택 사항)"))
+                }
+                if let inputLimitProblem {
+                    Text(inputLimitProblem).font(.caption).foregroundStyle(.secondary)
+                }
                 ShelfLanguageOutput(title: DCText("답변"), readyMessage: DCText("답변이 준비되었습니다."), request: request)
                 HStack(spacing: 8) {
+                    Button(action: openConnections) {
+                        Text(connection.title).lineLimit(1)
+                    }
+                    .buttonStyle(.link)
+                    .help(DCText("AI 연결 설정"))
                     if request.submission != nil {
                         ProgressView().controlSize(.small)
                             .accessibilityLabel(DCText("답변 생성 중"))
@@ -106,34 +151,35 @@ struct ShelfAskAIView: View {
                             focused = true
                         }
                     }
-                    Spacer()
-                    ShelfLanguageSubmitButton(title: DCText("묻기"), request: request, input: input)
-                        .disabled(!request.canSubmit)
+                    Spacer(minLength: 0)
+                    ShelfLanguageSubmitButton(title: DCText("묻기"), request: request, input: input,
+                                              makeAskAI: { .init(prompt: prompt, connection: connection) })
+                        .disabled(inputLimitProblem != nil || !request.canSubmit)
                 }
-            } else {
-                Text(model.availability.shelfStatus)
-                    .font(.callout).foregroundStyle(.secondary)
-                Button(DCText("연결 설정"), action: openConnections)
-                Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.top, 4)
         .task(id: request.submission?.id) { [submission = request.submission] in
-            guard let submission, model.isAvailable else { return }
+            guard let submission, let input = submission.askAI else { return }
             let outcome: ShelfLanguageRequest.Outcome
             do {
-                let response = try await ShelfAskAIService.answer(submission.text, using: model)
+                let response = try await ShelfAskAIService.answer(input.prompt, using: input.connection)
                 outcome = .text(response)
             } catch {
                 outcome = .problem(ShelfAskAIService.problem(for: error))
             }
             request.finish(submission, with: outcome)
         }
-        .onChange(of: model.isAvailable, initial: true) { _, available in
-            focused = available
-            if !available { request.reset() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appleAvailability = SystemLanguageModel.default.availability
         }
+        .onChange(of: readinessProblem, initial: true) {
+            focused = readinessProblem == nil
+            if readinessProblem != nil { request.reset() }
+        }
+        .onChange(of: connection) { request.reset() }
+        .onChange(of: preferences.instructions) { request.reset() }
         .onDisappear(perform: request.clear)
     }
 }
@@ -182,12 +228,13 @@ private struct ShelfLanguageSubmitButton: View {
     let title: String
     let request: ShelfLanguageRequest
     let input: ShelfLanguageInputContext
+    var makeAskAI: (() -> ShelfLanguageRequest.Submission.AskAI)?
 
     var body: some View {
         Button {
             // Let an input method finish composing before submitting its text.
             guard !input.hasMarkedText else { return }
-            request.submit()
+            request.submit(askAI: makeAskAI?())
         } label: {
             HStack(spacing: 6) {
                 Text(title)

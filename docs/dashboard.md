@@ -1,4 +1,4 @@
-# Dynamic Continent 0.3.5
+# Dynamic Continent 0.3.6
 
 아일랜드 안에 포인터를 두거나 클릭하면 선반이 열린다. 다시 클릭해도 현재 화면과 핀 상태를 유지한다. 선반을 열어 두려면 핀 버튼을 누른다. 핀을 해제하면 다시 일반 호버 동작으로 돌아간다. 키보드로 연 선반은 Esc로 닫는다. 음량과 밝기 표시가 뜨면 고정을 풀고 선반을 닫는다. 포인터가 같은 자리에 있는 동안에는 다시 열리지 않는다.
 
@@ -20,11 +20,17 @@
 
 ### 번역과 AI에게 묻기
 
-**도구 편집 → 도구 추가 → 번역기**에서 원문 언어와 번역할 언어를 고르고 텍스트를 입력한다. **설정 → 연결**에서 선택한 언어 조합의 설치 상태를 확인하고 필요한 언어를 내려받을 수 있다. **설정 → 실험실 → AI에게 묻기**를 켜면 실험실에서 바로 열거나 도구판에 추가할 수 있다. **설정 → 연결**에 Apple Intelligence의 준비 상태가 표시된다. 번역과 답변은 Mac에서 처리한다. [Apple 번역](https://developer.apple.com/documentation/translation/translationsession) · [Apple 온디바이스 언어 모델](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)
+**도구 편집 → 도구 추가 → 번역기**에서 원문 언어와 번역할 언어를 고르고 텍스트를 입력한다. **설정 → 연결**에서 선택한 언어 조합의 설치 상태를 확인하고 필요한 언어를 내려받을 수 있다. **설정 → 실험실 → AI에게 묻기**를 켜면 실험실에서 바로 열거나 도구판에 추가할 수 있다. **설정 → 연결**에 Apple Intelligence의 준비 상태가 표시된다. 번역과 Apple 모델 답변은 Mac에서 처리한다. **설정 → 연결**에서 Ollama 또는 OpenAI 호환 서버를 선택하면 질문·직접 입력한 문맥·지침이 지정한 서버로 전송된다. [Apple 번역](https://developer.apple.com/documentation/translation/translationsession) · [Apple 온디바이스 언어 모델](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)
+
+### 사진, 음악, 거울
+
+**설정 → 실험실 → 사진 위젯 사용**을 켠 뒤 **홈 → 위젯 편집 → 위젯 추가 → 사진**에서 파일을 고른다. 같은 사진을 두 번 추가해도 타일마다 따로 교체하거나 옮길 수 있다. 대시보드 설정에서는 고정 위젯 목록 아래에 날씨 위치 설정이 나온다.
+
+음악 타일을 추가한 뒤 **도구 편집 → 음악**에서 Apple Music, Spotify, YouTube Music을 고른다. Spotify 앱이 없으면 웹 플레이어가 열리고, YouTube Music은 웹 플레이어로 열린다. 도구가 여러 줄이어도 캘린더와 거울은 각자의 크기로 열리며, 거울 오른쪽 아래의 버튼으로 미리보기를 조금 더 크게 볼 수 있다.
 
 ### 고급 설정
 
-**설정 → 고급**에서 노치 위에 포인터를 얼마나 오래 두면 열리는지, 포인터가 벗어난 뒤 얼마나 기다렸다 닫을지 조절한다. 트랙패드 햅틱은 끄거나 한 번·두 번 울리도록 설정하고 열기와 파일 드래그 반응을 미리 느껴 볼 수 있다. 진동의 물리적 세기는 macOS가 결정한다.
+**설정 → 고급**에서 노치 위에 포인터를 얼마나 오래 두면 열리는지, 포인터가 벗어난 뒤 얼마나 기다렸다 닫을지 조절한다. 트랙패드 햅틱은 끄거나 기본·단계 변화 패턴을 고르고 열기와 파일 드래그 반응을 미리 느껴 볼 수 있다. 진동의 물리적 세기는 macOS가 결정한다.
 
 ### 앱 정보
 
@@ -32,7 +38,7 @@
 
 ### 스크린샷과 화면 녹화
 
-**도구 추가 → 캡처 및 색상**에서 스크린샷과 화면 녹화를 각각 추가한다. 스크린샷은 저장 위치를 정하고 영역을 드래그하면 PNG로 저장된다. Space를 누르면 윈도우를 선택할 수 있다. 화면 녹화는 저장 위치를 정한 뒤 macOS 선택창에서 윈도우나 화면을 고르면 시작한다. 메뉴 막대의 빨간 중지 버튼을 누르면 MP4 저장을 마친다. [Apple 화면 공유 선택창](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker)
+**도구 추가 → 캡처 및 색상**에서 스크린샷과 화면 녹화를 추가한다. 두 도구는 ⌘⇧5와 같은 macOS 도구막대에서 동작한다. 캡처 또는 녹화 방식을 선택하고 시작한다. 앱에 이미 화면 기록 권한이 있으면 스크린샷은 ⌘⇧4처럼 바로 영역을 선택한다. 저장 위치는 macOS 스크린샷의 **옵션 → 저장 위치**를 따른다. Esc로 취소할 수 있다.
 
 ## AI 사용량
 
@@ -49,6 +55,12 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 [0.3.2에서 홈과 캘린더를 오가는 영상 · 5초](media/island-inline-navigation.mp4). macOS 27.2.1에서 최종 호스트와 같은 코드의 격리 앱 창만 녹화했다. 이 영상에서는 캘린더를 연결하기 전의 화면이 보인다.
 
 아래 화면의 일정·파일·한도 수치는 합성 데이터다. [오늘 일정 위젯](media/dashboard-calendar-home-ko.png) · [AI 사용량](media/dashboard-usage-ko.png) · [아일랜드 안의 월간 캘린더](media/island-calendar-inline-ko.png) · [방금 완료한 미리 알림](media/island-reminders-inline-ko.png) · [도구 판](media/island-tools-ko.png)
+
+## 0.3.6 동작 검증
+
+같은 홈에 가로 사진과 세로 사진을 추가하고 한쪽만 교체·삭제한 뒤 저장 상태를 확인했다. Ask AI는 실제 Apple 모델과 합성 로컬 서버에서 질문을 보냈고 원하는 모델, 추가 문맥, 짧은 응답, 인증 실패와 취소를 검사했다. 영어 홈·도구 편집의 완료 버튼은 모두 **Done**으로 표시된다. [사진 두 개를 배치한 홈](media/home-photo-widgets-en.png) · [문맥을 지정한 Ask AI](media/ask-ai-context-ko.png)
+
+macOS 27.2.1에 0.3.6 빌드 10을 설치해 빌드 결과와 실행 파일의 서명이 일치하는지 확인했고, 이전 설정 창의 탭·위치·크기를 복원했다. Codex·Claude·Antigravity 도우미 세 개를 갱신하고 계정 사용량을 읽지 않는 버전 확인 요청으로 설치된 서비스 연결을 검증했다. [설치 검증](../build/v036-live/final-install/final-state.txt) · [도우미 이전 검증](../build/v036/usage-migration/live-migration.txt)
 
 ## 0.3.5 동작 검증
 

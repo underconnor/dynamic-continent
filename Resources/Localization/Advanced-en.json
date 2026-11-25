@@ -12,13 +12,12 @@
   "4초": "4 seconds",
   "‘짧게’는 선반에서 멀면 %d밀리초, 가까우면 %d밀리초 뒤에 닫힙니다. ‘기본’은 각각 %d밀리초와 %d밀리초입니다.": "Brief closes the shelf after %d ms when the pointer is far away and %d ms when it is nearby. Default waits %d ms and %d ms, respectively.",
   "트랙패드 햅틱": "Trackpad Haptics",
-  "진동 횟수": "Haptic pulses",
-  "한 번 (기본)": "Single pulse (default)",
-  "두 번": "Double pulse",
   "선반을 열 때": "Shelf Opening",
   "파일을 끌 때": "File Drag",
   "요청됨": "Requested",
   "햅틱 요청됨": "Haptic requested",
-  "진동의 세기는 macOS가 결정합니다. 미리보기 중에는 Force Touch 트랙패드에 손가락을 올려 두세요.": "macOS controls the intensity of each pulse. Keep a finger on a Force Touch trackpad during the preview.",
-  "고급 설정 기본값 복원": "Restore Advanced Defaults"
+  "고급 설정 기본값 복원": "Restore Advanced Defaults",
+  "햅틱 패턴": "Haptic Pattern",
+  "단계 변화": "Level Change",
+  "Force Touch 트랙패드에 손가락을 올리고 두 패턴을 비교해 보세요. 진동 세기는 macOS가 조절합니다.": "Rest a finger on the Force Touch trackpad to compare patterns. macOS controls the intensity."
 }

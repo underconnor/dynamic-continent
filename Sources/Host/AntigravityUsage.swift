@@ -29,7 +29,7 @@ final class AntigravityUsageStore: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var lastAttempt: ContinuousClock.Instant?
 
-    init(defaults: UserDefaults = .standard, findHelper: @escaping () -> URL? = { UsageUserScript.installed(named: "agy-usage") }) {
+    init(defaults: UserDefaults = .standard, findHelper: @escaping () -> URL? = { UsageAgent.installed(named: "agy-usage") }) {
         self.defaults = defaults
         self.findHelper = findHelper
         isEnabled = defaults.bool(forKey: Self.enabledKey)
@@ -104,14 +104,14 @@ final class AntigravityUsageStore: ObservableObject {
     }
 
     nonisolated static func read(using script: URL) async throws -> AntigravityUsageResponse {
-        let data = try await UsageUserScript.read(using: script, maximumBytes: 8_192,
+        let data = try await UsageAgent.read(using: script, maximumBytes: 8_192,
                                                   lifetimeMarker: AntigravityUsageResponse.managedLifetimeMarker)
         let response = try JSONDecoder().decode(AntigravityUsageResponse.self, from: data)
         if response.status == .available {
             guard let quota = response.quota, abs(quota.observedAt.timeIntervalSinceNow) <= 60,
                   !quota.groups.isEmpty,
                   quota.groups.allSatisfy({ !$0.windows.isEmpty && $0.windows.allSatisfy { (0...1).contains($0.remainingFraction) } })
-            else { throw UsageUserScript.ReadError.invalidResponse }
+            else { throw UsageAgent.ReadError.invalidResponse }
         }
         return response
     }

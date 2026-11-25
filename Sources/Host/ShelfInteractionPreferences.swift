@@ -62,10 +62,10 @@ enum ShelfCloseDelay: String, CaseIterable {
 }
 
 enum ShelfHapticResponse: String, CaseIterable {
-    case singlePulse, doublePulse
+    case standard, levelChange
 
-    static let defaultsKey = "shelfHapticResponse"
-    static let defaultValue = Self.singlePulse
+    static let defaultsKey = "shelfHapticPattern"
+    static let defaultValue = Self.standard
 
     static func current(in defaults: UserDefaults = .standard) -> Self {
         defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? defaultValue
@@ -73,8 +73,8 @@ enum ShelfHapticResponse: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .singlePulse: DCText("한 번 (기본)")
-        case .doublePulse: DCText("두 번")
+        case .standard: DCText("기본")
+        case .levelChange: DCText("단계 변화")
         }
     }
 }
@@ -92,7 +92,6 @@ enum ShelfHapticFeedback {
     case opening, dragTarget
 
     private static let log = Logger(subsystem: "kr.flyjung.DynamicContinent", category: "Haptics")
-    private static var pendingRepeat: (event: Self, task: Task<Void, Never>)?
     private static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: NotchShelfPreferences.openingHapticsKey) as? Bool ?? true
     }
@@ -102,38 +101,20 @@ enum ShelfHapticFeedback {
         request(self)
     }
 
-    func playPreview(onRequest: () -> Void = {}) async {
+    func playPreview(onRequest: () -> Void = {}) {
         guard !Task.isCancelled, Self.isEnabled else { return }
         perform()
         onRequest()
-        await repeatIfEnabled()
     }
 
-    static func request(_ event: Self) {
-        cancelPendingRepeat()
-        event.perform()
-        guard ShelfHapticResponse.current() == .doublePulse else { return }
-        pendingRepeat = (event, Task {
-            await event.repeatIfEnabled()
-            if !Task.isCancelled { pendingRepeat = nil }
-        })
-    }
-
-    static func cancelPendingRepeat(for event: Self? = nil) {
-        guard let pendingRepeat, event == nil || event == pendingRepeat.event else { return }
-        pendingRepeat.task.cancel()
-        self.pendingRepeat = nil
-    }
-
-    private func repeatIfEnabled() async {
-        guard ShelfHapticResponse.current() == .doublePulse else { return }
-        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-        guard !Task.isCancelled, Self.isEnabled, ShelfHapticResponse.current() == .doublePulse else { return }
-        perform()
-    }
+    static func request(_ event: Self) { event.perform() }
 
     private func perform() {
-        let pattern: NSHapticFeedbackManager.FeedbackPattern = self == .dragTarget ? .alignment : .generic
+        let pattern: NSHapticFeedbackManager.FeedbackPattern
+        switch ShelfHapticResponse.current() {
+        case .standard: pattern = self == .dragTarget ? .alignment : .generic
+        case .levelChange: pattern = .levelChange
+        }
         // The shelf and drop guide can be nonactivating and outside normal window drawing.
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
         Self.log.debug("Requested AppKit haptic pattern \(pattern.rawValue, privacy: .public)")

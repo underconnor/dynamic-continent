@@ -403,15 +403,25 @@ struct ShelfUsageDetailsView: View {
         }
     }
 
+    @State private var showCodexInstallation = false
+
     private var codexConnection: some View {
         LabeledContent {
             HStack {
+                if !usage.hasLiveHelper {
+                    Button(DCText(usage.needsHelperUpdate ? "도우미 업데이트 안내…" : "도우미 설치 안내…")) {
+                        showCodexInstallation = true
+                    }
+                }
                 if usage.isConnected {
                     Menu(DCText("연결 옵션")) {
                         if usage.hasLiveHelper && usage.isSessionsConnected {
                             Button(usage.isLiveEnabled ? DCText("세션 기록 사용") : DCText("App Server 사용")) {
                                 usage.setLiveEnabled(!usage.isLiveEnabled)
                             }
+                        }
+                        if usage.hasLiveHelper {
+                            Button(DCText("도우미 업데이트 안내…")) { showCodexInstallation = true }
                         }
                         Button(DCText("세션 폴더 연결…")) { usage.chooseSessionsFolder() }
                         Divider()
@@ -429,8 +439,10 @@ struct ShelfUsageDetailsView: View {
             }
         } label: {
             Text(DCText("연결 방식"))
-            Text(DCText(usage.sourceDescription))
+            Text(DCText(usage.needsHelperUpdate && !usage.isSessionsConnected ? "도우미 업데이트 필요" : usage.sourceDescription))
         }
+        .usageInstallationAlert("Codex", installCommand: "./scripts/install-usage-helper.sh",
+                                loginHint: DCText("터미널에서 Codex CLI에 로그인하세요."), presented: $showCodexInstallation)
     }
 
     private var claudeSection: some View {
@@ -439,6 +451,7 @@ struct ShelfUsageDetailsView: View {
                 Toggle(DCText("사용량 탭에 표시"), isOn: visibility.claude)
                     .accessibilityLabel(DCText("Claude 사용량 탭에 표시"))
                 UsageHelperConnectionRow(name: "Claude", enabled: claude.isEnabled, hasHelper: claude.hasHelper,
+                                         needsHelperUpdate: UsageAgent.needsUpdate(named: "claude-usage"),
                                          refreshing: claude.isRefreshing, installCommand: "./scripts/install-claude-usage-helper.sh",
                                          loginHint: DCText("터미널에서 Claude Code에 로그인하세요."),
                                          connect: claude.connect, disconnect: claude.disconnect, refresh: claude.refresh)
@@ -477,6 +490,7 @@ struct ShelfUsageDetailsView: View {
                 Toggle(DCText("사용량 탭에 표시"), isOn: visibility.antigravity)
                     .accessibilityLabel(DCText("Antigravity 사용량 탭에 표시"))
                 UsageHelperConnectionRow(name: "Antigravity", enabled: antigravity.isEnabled, hasHelper: antigravity.hasHelper,
+                                         needsHelperUpdate: UsageAgent.needsUpdate(named: "agy-usage"),
                                          refreshing: antigravity.isRefreshing, installCommand: "./scripts/install-agy-usage-helper.sh",
                                          loginHint: DCText("터미널에서 Antigravity CLI(agy)에 로그인하세요."),
                                          connect: antigravity.connect, disconnect: antigravity.disconnect, refresh: antigravity.refresh)
@@ -581,6 +595,7 @@ private struct UsageHelperConnectionRow: View {
     let name: String
     let enabled: Bool
     let hasHelper: Bool
+    let needsHelperUpdate: Bool
     let refreshing: Bool
     let installCommand: String
     let loginHint: String
@@ -592,10 +607,16 @@ private struct UsageHelperConnectionRow: View {
     var body: some View {
         LabeledContent {
             HStack {
+                if !hasHelper {
+                    Button(DCText(needsHelperUpdate ? "도우미 업데이트 안내…" : "도우미 설치 안내…")) { showInstallation = true }
+                        .accessibilityLabel(DCText("%@ 사용량 도우미 설치 안내", name))
+                }
                 if enabled {
                     Menu(DCText("연결 옵션")) {
-                        Button((hasHelper ? DCText("도우미 업데이트 안내…") : DCText("도우미 설치 안내…"))) { showInstallation = true }
-                        Divider()
+                        if hasHelper {
+                            Button(DCText("도우미 업데이트 안내…")) { showInstallation = true }
+                            Divider()
+                        }
                         Button(DCText("연결 해제"), role: .destructive, action: disconnect)
                     }
                     if hasHelper {
@@ -606,16 +627,25 @@ private struct UsageHelperConnectionRow: View {
                 } else if hasHelper {
                     Button(DCText("연결 및 조회"), action: connect)
                         .accessibilityLabel(DCText("%@ 사용량 연결 및 조회", name))
-                } else {
-                    Button(DCText("도우미 설치 안내…")) { showInstallation = true }
-                        .accessibilityLabel(DCText("%@ 사용량 도우미 설치 안내", name))
                 }
             }
         } label: {
             Text(DCText("CLI 사용량"))
             Text(connectionDescription)
         }
-        .alert(DCText("%@ 사용량 도우미", name), isPresented: $showInstallation) {
+        .usageInstallationAlert(name, installCommand: installCommand, loginHint: loginHint, presented: $showInstallation)
+    }
+
+    private var connectionDescription: String {
+        if needsHelperUpdate { return DCText("도우미 업데이트 필요") }
+        if !hasHelper { return DCText("도우미 설치 필요") }
+        return enabled ? DCText("연결됨") : DCText("연결되지 않음")
+    }
+}
+
+private extension View {
+    func usageInstallationAlert(_ name: String, installCommand: String, loginHint: String, presented: Binding<Bool>) -> some View {
+        alert(DCText("%@ 사용량 도우미", name), isPresented: presented) {
             Button(DCText("설치 명령 복사")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(installCommand, forType: .string)
@@ -624,11 +654,6 @@ private struct UsageHelperConnectionRow: View {
         } message: {
             Text(DCText("Dynamic Continent 소스 저장소에서 이 명령을 실행하세요.\n\n%@\n\n%@ 그런 다음 이 창에서 사용량을 조회하세요.", installCommand, loginHint))
         }
-    }
-
-    private var connectionDescription: String {
-        if !hasHelper { return DCText("도우미 설치 필요") }
-        return enabled ? DCText("연결됨") : DCText("연결되지 않음")
     }
 }
 

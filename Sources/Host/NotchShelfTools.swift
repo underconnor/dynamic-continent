@@ -96,6 +96,7 @@ final class NotchShelfTools: NSView {
             tile.rowStride = state.toolColumns.rawValue
         }
         tiles[.copyLastColor]?.updateColor(state.lastSampledColor)
+        tiles[.music]?.updateMusicPlayer(state.musicPlayer)
         let arranged: [NSView] = controls(for: shown + NotchShelfTool.allCases.filter { !shown.contains($0) })
             + [empty, dragHint, add, edit]
         if subviews != arranged { subviews = arranged }
@@ -184,11 +185,28 @@ final class NotchShelfTools: NSView {
         let menu = NSMenu(title: tile.tool.title)
         let list = state.visibleTools
         guard let index = list.firstIndex(of: tile.tool) else { return }
+        if tile.tool == .music {
+            menu.addItem(.sectionHeader(title: DCText("음악 서비스")))
+            for player in ShelfMusicPlayer.allCases {
+                let item = NSMenuItem(title: player.title, action: #selector(selectMusicPlayer(_:)), keyEquivalent: "")
+                item.representedObject = player.rawValue
+                item.target = self
+                item.state = state.musicPlayer == player ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
         if index > 0 { addCommand(DCText("도구 앞으로 이동"), tag: -1, tool: tile.tool, to: menu) }
         if index < list.count - 1 { addCommand(DCText("도구 뒤로 이동"), tag: 1, tool: tile.tool, to: menu) }
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
         addCommand(DCText("도구 제거"), tag: 0, tool: tile.tool, to: menu)
         show(menu, for: tile)
+    }
+
+    @objc private func selectMusicPlayer(_ sender: NSMenuItem) {
+        guard editing, state.visibleTools.contains(.music), let value = sender.representedObject as? String,
+              let player = ShelfMusicPlayer(rawValue: value) else { return }
+        onAction?(.setMusicPlayer(player))
     }
 
     private func addCommand(_ title: String, tag: Int, tool: NotchShelfTool, to menu: NSMenu) {
@@ -273,7 +291,6 @@ private final class ShelfToolTile: ShelfBoardTile {
             updateAccessibilityLabel()
             allowsReordering = editing
             grip.isHidden = !editing
-            setAccessibilityHelp(editing ? DCText("타일을 끌거나 방향키로 이동합니다.") : nil)
             name.textColor = editing ? .secondaryLabelColor : .labelColor
             updateBorder()
             needsLayout = true
@@ -309,6 +326,13 @@ private final class ShelfToolTile: ShelfBoardTile {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    func updateMusicPlayer(_ player: ShelfMusicPlayer) {
+        name.stringValue = player.title
+        setAccessibilityValue(player.title)
+        setAccessibilityUserInputLabels([tool.title, player.title])
+        toolTip = editing ? DCText("%@ 편집", tool.title) : DCText("%@ 열기", player.title)
+    }
+
     func updateColor(_ color: String?) {
         sampledColor = color
         name.stringValue = color ?? tool.title
@@ -319,7 +343,13 @@ private final class ShelfToolTile: ShelfBoardTile {
         let label = editing ? DCText("%@ 편집", tool.title)
             : sampledColor.map { DCText("최근 색상 %@ 복사", $0) } ?? DCText("%@ 열기", tool.title)
         setAccessibilityLabel(label)
-        toolTip = label
+        let hint: String? = switch (editing, tool) {
+        case (false, .screenRecording): DCText("macOS 스크린샷 도구에서 녹화 옵션을 선택하세요.")
+        case (false, .screenshot): DCText("캡처할 영역이나 윈도우를 선택하세요.")
+        default: nil
+        }
+        toolTip = hint ?? label
+        setAccessibilityHelp(editing ? DCText("타일을 끌거나 방향키로 이동합니다.") : hint)
     }
 
     func applyTilePalette(accent: NSColor, dark: Bool) {
@@ -343,7 +373,9 @@ private final class ShelfToolTile: ShelfBoardTile {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer?.borderWidth = dropTarget ? 2 : editing ? 1 : 0
-        layer?.borderColor = tileAccent.withAlphaComponent(dropTarget ? 1 : 0.42).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = (dropTarget ? tileAccent : NSColor.separatorColor).cgColor
+        }
         CATransaction.commit()
     }
 }

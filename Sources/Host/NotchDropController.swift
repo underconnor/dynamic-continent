@@ -24,6 +24,7 @@ final class NotchDropController {
     private struct NativeToolSession {
         let returnsToShelf: Bool
         let previousApplication: NSRunningApplication?
+        let restoresDashboardEditing: Bool
         weak var focusedControl: NSView?
         var wasPinned: Bool
         var mayRestoreFocus = true
@@ -300,12 +301,14 @@ final class NotchDropController {
         hideShelf()
     }
 
-    func beginNativeTool(previousApplication: NSRunningApplication? = nil) -> Bool {
+    func beginNativeTool(previousApplication: NSRunningApplication? = nil, returningToShelf: Bool = false) -> Bool {
         guard !isNativeToolActive else { return false }
         let foreground = NSWorkspace.shared.frontmostApplication
         let prior = foreground?.processIdentifier == NSRunningApplication.current.processIdentifier
             ? (applicationBeforeKeyboardShelf ?? previousApplication) : foreground
-        nativeToolSession = NativeToolSession(returnsToShelf: isKeyboardSession || isInlineDetailVisible, previousApplication: prior,
+        nativeToolSession = NativeToolSession(returnsToShelf: returningToShelf || isKeyboardSession || isInlineDetailVisible,
+                                              previousApplication: prior,
+                                              restoresDashboardEditing: returningToShelf && shelfView.isEditingDashboardWidgets,
                                               focusedControl: inlineReturn?.focusedControl ?? focusedShelfControl,
                                               wasPinned: isShelfPinned)
         ignoreTriggerUntilExit = true
@@ -314,12 +317,13 @@ final class NotchDropController {
         return true
     }
 
-    func endNativeTool(closingWindow: NSWindow? = nil) {
+    func endNativeTool(closingWindow: NSWindow? = nil, restoresShelf: Bool = true) {
         guard let session = nativeToolSession else { return }
         nativeToolSession = nil
         guard session.mayRestoreFocus, available, canRestoreFocus(closingWindow: closingWindow) else { return }
-        if (session.returnsToShelf || session.wasPinned), presentShelf(recheckSystemPriority: true) {
+        if restoresShelf, (session.returnsToShelf || session.wasPinned), presentShelf(recheckSystemPriority: true) {
             isShelfPinned = session.wasPinned
+            if session.restoresDashboardEditing { shelfView.restoreDashboardEditing() }
             if session.returnsToShelf {
                 keyboardSession = true
                 applicationBeforeKeyboardShelf = session.previousApplication
@@ -391,7 +395,7 @@ final class NotchDropController {
     @discardableResult
     func showInlineDetail(_ view: NSView, title: String, symbol: String, size requestedSize: NSSize,
                           focusesInput: Bool = false, onDismiss: (() -> Void)? = nil, pushes: Bool = false,
-                          keepsSourceHeight: Bool = true) -> Bool {
+                          keepsSourceHeight: Bool = true, keepsSourceWidth: Bool = true) -> Bool {
         guard isShelfVisible, available, !isNativeToolActive, !dropPanel.isVisible, let geometry else { return false }
         if isCurrentInlineDetail(view) { return true }
         guard !inlineDetails.contains(where: { $0.view === view }), view.superview == nil else { return false }
@@ -399,6 +403,7 @@ final class NotchDropController {
         // page, or its parent detail for a push, contributes a minimum reading size.
         var minimum = inlineDetails.last?.size ?? normalShelfFrame(geometry).size
         if !keepsSourceHeight { minimum.height = 0 }
+        if !keepsSourceWidth { minimum.width = 0 }
         guard let size = roundedInlineDetailSize(requestedSize, minimum: minimum, geometry: geometry) else { return false }
         let frame = geometry.shelfFrame(showsFeedback: false, size: size)
         guard !shelfMustYield(geometry, proposedFrame: frame, recheck: true) else { return false }
@@ -1069,7 +1074,6 @@ final class NotchDropController {
         dropView.setDestinationActive(true)
         let showsGuide = nearNotch && (!reading || geometry.dropFrame.contains(mouse))
         dropView.setGuideVisible(showsGuide)
-        if !showsGuide || dropPanel.ignoresMouseEvents { ShelfHapticFeedback.cancelPendingRepeat(for: .dragTarget) }
         // Keep the registered destination ordered throughout the file drag.
         // Approaching or leaving the notch changes only the contents.
         if !dropPanel.isVisible {
@@ -1104,7 +1108,6 @@ final class NotchDropController {
     }
 
     private func hideDropPanel() {
-        ShelfHapticFeedback.cancelPendingRepeat(for: .dragTarget)
         dragHideTask?.cancel()
         dragHideTask = nil
         if dropPanel.isVisible { dropPanel.orderOut(nil) }
@@ -1232,7 +1235,6 @@ final class NotchDropController {
     }
 
     private func hideShelf(animated: Bool = false) {
-        ShelfHapticFeedback.cancelPendingRepeat(for: .opening)
         isShelfPinned = false
         cancelIslandClick()
         previousPageRegion = nil
@@ -1313,8 +1315,8 @@ final class NotchDropController {
             ignoreTriggerUntilExit = true
             hideShelf()
         case .startScreenshot, .startScreenRecording, .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openWeather, .openReminders,
-             .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .openConnectedUsage, .convertUnits,
-             .openPackingList, .openShelfMap, .openTranslator, .openAskAI, .setWidgets, .setTools:
+             .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .openConnectedUsage, .convertUnits, .setMusicPlayer,
+             .openPackingList, .openShelfMap, .openTranslator, .openAskAI, .chooseWidgetPhoto, .setWidgets, .setTools:
             break
         }
         onShelfAction(action)
@@ -1340,6 +1342,7 @@ final class NotchDropController {
         case .tool(let tool): onShelfAction(.setTools(NotchShelfPreferences.validTools(state.tools + [tool])))
         case .widget(let widget): onShelfAction(.setWidgets(NotchShelfPreferences.validWidgets(state.widgets + [widget])))
         case .worldClock: showWorldClockPicker(clock: nil, pushes: true)
+        case .photo: onShelfAction(.chooseWidgetPhoto(nil))
         }
     }
 

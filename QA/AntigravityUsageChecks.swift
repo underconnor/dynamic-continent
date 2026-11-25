@@ -76,7 +76,7 @@ private enum AntigravityUsageChecks {
 
         if let livePath = livePaths.first {
             let helper = URL(fileURLWithPath: livePath)
-            let bytes = try await UsageUserScript.read(using: helper, maximumBytes: 8_192,
+            let bytes = try await UsageAgent.read(using: helper, maximumBytes: 8_192,
                                                       lifetimeMarker: AntigravityUsageResponse.managedLifetimeMarker)
             let live = try JSONDecoder().decode(AntigravityUsageResponse.self, from: bytes)
             let groups = live.quota?.groups.count ?? 0
@@ -110,7 +110,7 @@ private enum AntigravityUsageChecks {
             script = fixture
         }
         let query = Task {
-            try await UsageUserScript.read(using: script, maximumBytes: 8_192,
+            try await UsageAgent.read(using: script, maximumBytes: 8_192,
                                           lifetimeMarker: AntigravityUsageResponse.managedLifetimeMarker)
         }
         try await waitForFile(started)
@@ -137,7 +137,7 @@ private enum AntigravityUsageChecks {
             guard kill(descendantPID, 0) == -1 && errno == ESRCH else { throw CheckError.descendantSurvived }
             precondition(!FileManager.default.fileExists(atPath: descendantCompleted.path))
             print("Managed helper terminated its isolated CLI group without late completion")
-            let unmanaged = try await UsageUserScript.read(using: script, maximumBytes: 8_192)
+            let unmanaged = try await UsageAgent.read(using: script, maximumBytes: 8_192)
             let response = try JSONDecoder().decode(AntigravityUsageResponse.self, from: unmanaged)
             precondition(response.status == .noQuota && FileManager.default.fileExists(atPath: completed.path))
             print("The same helper completed a standalone invocation without a lifetime marker")

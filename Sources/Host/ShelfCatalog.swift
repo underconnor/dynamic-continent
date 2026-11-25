@@ -10,7 +10,7 @@ enum ShelfCatalogKind: Equatable {
     func entries(in state: NotchShelfState) -> [ShelfCatalogEntry] {
         switch self {
         case .tools: .tools(available: state.availableTools, saved: state.tools)
-        case .widgets: .widgets(available: state.availableWidgets, saved: state.widgets)
+        case .widgets: .widgets(available: state.availableWidgets, saved: state.widgets, showsPhotos: state.showsPhotoWidgets)
         }
     }
 }
@@ -35,12 +35,14 @@ enum ShelfCatalogItem: Equatable {
     case tool(NotchShelfTool)
     case widget(NotchShelfWidget)
     case worldClock
+    case photo
 
     var title: String {
         switch self {
         case .tool(let tool): tool.title
         case .widget(let widget): widget.title
         case .worldClock: DCText("세계 시계")
+        case .photo: DCText("사진")
         }
     }
 
@@ -49,6 +51,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(let tool): tool.symbol
         case .widget(let widget): widget.symbol
         case .worldClock: "globe"
+        case .photo: "photo"
         }
     }
 
@@ -57,6 +60,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(let tool): tool.rawValue
         case .widget(let widget): widget.rawValue
         case .worldClock: "worldClock"
+        case .photo: "photo"
         }
     }
 
@@ -70,7 +74,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(.packingList), .widget(.tray), .widget(.packingList): .files
         case .tool(.shortcuts), .tool(.clock), .tool(.music), .tool(.unitConverter): .utilities
         case .tool(.translator), .tool(.askAI), .tool(.aiUsage): .intelligence
-        case .tool(.map): .labs
+        case .tool(.map), .widget(.photo), .photo: .labs
         }
     }
 
@@ -85,6 +89,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(.shortcuts): "shortcuts automation 단축어 자동화"
         case .tool(.clock), .widget(.clock): "clock time alarm 시계 시간 알람"
         case .worldClock, .widget(.worldClock): "world clock international city region time zone timezone 세계 시각 시계 세계시각 세계시계 도시 지역 시간대"
+        case .photo, .widget(.photo): "photo image picture 사진 이미지 그림"
         case .tool(.music): "music audio 음악 오디오"
         case .tool(.colorPicker): "screen color picker eyedropper rgb hex 화면 색상 스포이드"
         case .tool(.copyLastColor): "copy clipboard color rgb hex 복사 클립보드 색상"
@@ -121,10 +126,11 @@ extension Array where Element == ShelfCatalogEntry {
             .map { .init(item: .tool($0), isAdded: saved.contains($0)) }
     }
 
-    static func widgets(available: [NotchShelfWidget], saved: [NotchShelfWidget]) -> Self {
+    static func widgets(available: [NotchShelfWidget], saved: [NotchShelfWidget], showsPhotos: Bool = false) -> Self {
         NotchShelfWidget.allCases.filter { available.contains($0) || saved.contains($0) }
             .map { .init(item: .widget($0), isAdded: saved.contains($0)) }
             + [.init(item: .worldClock, isAdded: false)]
+            + (showsPhotos ? [.init(item: .photo, isAdded: false)] : [])
     }
 }
 

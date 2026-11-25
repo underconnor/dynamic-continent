@@ -24,21 +24,19 @@ struct ShelfAdvancedSettings: View {
         }
         Section {
             Toggle(DCText("선반 및 파일 드래그 햅틱"), isOn: $openingHaptics)
-            Picker(DCText("진동 횟수"), selection: $hapticResponse) {
+            Picker(DCText("햅틱 패턴"), selection: $hapticResponse) {
                 ForEach(ShelfHapticResponse.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .disabled(!openingHaptics)
-            .onChange(of: hapticResponse) { ShelfHapticFeedback.cancelPendingRepeat() }
             ShelfHapticPreviewControls(enabled: openingHaptics, includesDrag: true)
         } header: {
             Text(DCText("트랙패드 햅틱"))
         } footer: {
-            Text(DCText("진동의 세기는 macOS가 결정합니다. 미리보기 중에는 Force Touch 트랙패드에 손가락을 올려 두세요."))
+            Text(DCText("Force Touch 트랙패드에 손가락을 올리고 두 패턴을 비교해 보세요. 진동 세기는 macOS가 조절합니다."))
         }
         if sensitivity != .defaultValue || closeDelay != .defaultValue || hapticResponse != .defaultValue {
             Section {
                 Button(DCText("고급 설정 기본값 복원")) {
-                    ShelfHapticFeedback.cancelPendingRepeat()
                     ShelfAdvancedPreferences.reset()
                 }
             }
@@ -80,7 +78,7 @@ struct ShelfHapticPreviewControls: View {
             guard let event else { return }
             // Separate the preview from the physical click used to start it.
             do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-            await event.playPreview { requestSent = true }
+            event.playPreview { requestSent = true }
             if !Task.isCancelled { self.event = nil }
         }
         .task(id: requestSent) {

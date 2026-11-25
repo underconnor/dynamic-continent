@@ -54,6 +54,7 @@ final class CodexUsageStore: ObservableObject {
     }
 
     var isSessionsConnected: Bool { bookmark != nil }
+    var needsHelperUpdate: Bool { UsageAgent.needsUpdate(named: "codex-usage") }
     // A helper can be installed while the app is running, even when its shelf tab is hidden.
     var isConnected: Bool { isSessionsConnected || (isLiveEnabled && findHelper() != nil) }
     var isRefreshing: Bool { refreshTask != nil }

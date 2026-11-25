@@ -3,6 +3,7 @@ import Combine
 import IslandCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 @MainActor
@@ -29,9 +30,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var usageTick: Timer?
     private var dashboardRefresh: Task<Void, Never>?
     private var settingsWindow: NSWindow?
+    private var choosingWidgetPhoto = false
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
-    private let screenRecorder = ShelfScreenRecorder()
     private let timerKey = "focusTimerEnd"
     private var focusTimer: Timer?
 
@@ -66,6 +67,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NotchShelfPreferences.reconcilePhotoLibrary()
         FinderInputBridge.activate()
         statusMenu.delegate = self
         updateStatusItem()
@@ -133,7 +135,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let icon = NSImage(systemSymbolName: "tray.and.arrow.up", accessibilityDescription: "Dynamic Continent") {
+        if let url = Bundle.main.url(forResource: "MenuBarMark", withExtension: "svg"),
+           let icon = NSImage(contentsOf: url) {
+            icon.size = NSSize(width: 18, height: 18)
             icon.isTemplate = true
             item.button?.image = icon
         } else {
@@ -322,8 +326,69 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func chooseWidgetPhoto(_ original: ShelfPhotoWidget?, fromSettings: Bool = false) {
+        guard !choosingWidgetPhoto, ShelfPhotoWidgetsPreference.isEnabled() else { return }
+        let sourceWindow = fromSettings ? settingsWindow : nil
+        if fromSettings && sourceWindow == nil { return }
+        let shelf = notch
+        if sourceWindow == nil, !shelf.beginNativeTool(returningToShelf: true) { return }
+        choosingWidgetPhoto = true
+
+        let panel = NSOpenPanel()
+        panel.title = DCText("사진 선택")
+        panel.prompt = original == nil ? DCText("사진 추가") : DCText("사진 변경")
+        panel.allowedContentTypes = [.image]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self, weak shelf, weak sourceWindow] response in
+            let url = response == .OK ? panel.url : nil
+            DispatchQueue.main.async { [weak self, weak shelf, weak sourceWindow] in
+                guard let self else { return }
+                if !fromSettings, let shelf, notch === shelf { shelf.endNativeTool(closingWindow: panel) }
+                guard let url else { choosingWidgetPhoto = false; return }
+                importWidgetPhoto(url, replacing: original, from: sourceWindow)
+            }
+        }
+        NSApp.activate()
+        if let sourceWindow {
+            panel.beginSheetModal(for: sourceWindow, completionHandler: finish)
+        } else {
+            panel.begin(completionHandler: finish)
+        }
+    }
+
+    private func importWidgetPhoto(_ url: URL, replacing original: ShelfPhotoWidget?, from window: NSWindow?) {
+        Task { [weak self, weak window] in
+            defer { self?.choosingWidgetPhoto = false }
+            let library = ShelfPhotoLibrary.current
+            do {
+                let photo = try await Task.detached(priority: .userInitiated) {
+                    try library.importSelectedImage(url, replacing: original)
+                }.value
+                guard let self, ShelfPhotoWidgetsPreference.isEnabled(),
+                      let widgets = ShelfPhotoWidget.setting(photo, replacing: original, in: dashboardWidgets) else {
+                    library.remove(photo)
+                    return
+                }
+                perform(.setWidgets(widgets))
+            } catch {
+                guard let self else { return }
+                let message = DCText("선택한 사진을 저장할 수 없습니다.")
+                if let window, window.isVisible {
+                    let alert = NSAlert()
+                    alert.messageText = message
+                    alert.addButton(withTitle: DCText("닫기"))
+                    alert.beginSheetModal(for: window) { _ in }
+                } else {
+                    notch.showFeedback(message, page: .dashboard)
+                }
+            }
+        }
+    }
+
     private func makeShelfState() -> NotchShelfState {
         var state = NotchShelfState()
+        state.musicPlayer = ShelfMusicPlayer.current()
         state.usageTabOverride = UserDefaults.standard.object(forKey: HostSettingsView.usageTabKey) as? Bool
         state.showsCodexUsage = HostSettingsView.showsCodex(sourceConfigured: usage.isConnected)
         state.showsClaude = HostSettingsView.showsClaude()
@@ -368,6 +433,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.showsPackingList = ShelfPackingListPreference.isEnabled()
         state.showsMap = ShelfMapExperiment.isEnabled(in: defaults)
         state.showsAskAI = defaults.bool(forKey: ShelfLanguageLabs.askAIKey)
+        state.showsPhotoWidgets = ShelfPhotoWidgetsPreference.isEnabled(in: defaults)
         if usage.isConnected { state.connectedProviders.append(.codex) }
         if claude.isEnabled { state.connectedProviders.append(.claude) }
         if antigravity.isEnabled { state.connectedProviders.append(.antigravity) }
@@ -489,7 +555,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }, embedded: true, onEmbeddedSizeChange: session.resize(toPanelSize:))
             }
         case .setWidgets(let widgets):
-            UserDefaults.standard.set(NotchShelfPreferences.encodeWidgets(widgets), forKey: NotchShelfPreferences.widgetsKey)
+            NotchShelfPreferences.saveWidgets(widgets)
             notch.refresh()
             refreshDisplayedWidgets()
         case .setTools(let tools):
@@ -509,6 +575,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showAskAI()
         case .openSettings: showSettings()
         case .chooseFiles: chooseFiles()
+        case .chooseWidgetPhoto(let photo): chooseWidgetPhoto(photo)
         case .openUsageDetails: showUsageDetails(fromTab: true)
         case .openConnectedUsage: showUsageDetails()
         case .convertUnits:
@@ -539,10 +606,20 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openWeather: showWeather()
         case .openReminders: showAgenda(.reminders)
         case .openShortcuts: openCompanion("com.apple.shortcuts", name: DCText("단축어"))
-        case .openMusic: openCompanion("com.apple.Music", name: DCText("음악"))
+        case .openMusic:
+            let player = ShelfMusicPlayer.current()
+            if let identifier = player.applicationIdentifier, NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) != nil {
+                openCompanion(identifier, name: player.title)
+            } else if !NSWorkspace.shared.open(player.webPlayer) {
+                notch.showFeedback(DCText("%@ 앱을 열 수 없습니다.", player.title))
+            }
+        case .setMusicPlayer(let player):
+            UserDefaults.standard.set(player.rawValue, forKey: ShelfMusicPlayer.defaultsKey)
+            notch.refresh()
         case .openMirror:
-            showTool(.mirror, height: 306, focusesInput: true) { session in
-                ShelfMirrorView(embedded: true, onPermissionPrompt: session.holdForPermission)
+            let size = ShelfMirrorView.preferredPanelSize
+            showTool(.mirror, width: size.width, height: size.height, focusesInput: true) { session in
+                ShelfMirrorView(embedded: true, onPermissionPrompt: session.holdForPermission, onResize: session.resize(toPanelSize:))
             }
         case .openCodex: showUsageSettings(.codex)
         case .openClaude: showUsageSettings(.claude)
@@ -555,53 +632,14 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shelf = notch
         guard shelf.beginNativeTool() else { return }
         Task { @MainActor in
-            let panel = mode.destinationPanel()
-            NSApp.activate()
-            guard await panel.begin() == .OK, let destination = panel.url else {
-                shelf.endNativeTool(closingWindow: panel)
-                return
-            }
-            let allowsReplacement = FileManager.default.fileExists(atPath: destination.path)
             do {
-                let output = try ShelfScreenCapture.temporaryOutput(for: mode)
-                let finished: @MainActor @Sendable (ShelfScreenRecorder.Outcome) -> Void = { outcome in
-                    Task { @MainActor in
-                        var failed = outcome == .failed
-                        if outcome == .captured {
-                            let scoped = destination.startAccessingSecurityScopedResource()
-                            defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-                            do {
-                                try await Task.detached(priority: .userInitiated) {
-                                    try ShelfScreenCapture.publish(output, to: destination, allowsReplacement: allowsReplacement)
-                                }.value
-                            } catch { failed = true }
-                        }
-                        try? FileManager.default.removeItem(at: output.deletingLastPathComponent())
-                        guard self.notch === shelf else { return }
-                        shelf.endNativeTool(closingWindow: panel)
-                        if failed { shelf.showFeedback(DCText("화면 캡처를 저장할 수 없습니다."), page: .tools) }
-                    }
-                }
-                if mode == .recording {
-                    screenRecorder.presentPicker(output: output, completion: finished)
-                } else {
-                    let process = ShelfScreenCapture.screenshotProcess(output: output)
-                    process.terminationHandler = { completed in
-                        let outcome: ShelfScreenRecorder.Outcome
-                        if completed.terminationStatus != 0 {
-                            outcome = .failed
-                        } else if let size = try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-                            outcome = size > 0 ? .captured : .failed
-                        } else {
-                            outcome = .cancelled
-                        }
-                        Task { @MainActor in finished(outcome) }
-                    }
-                    do { try process.run() }
-                    catch { finished(.failed) }
-                }
+                let restoresShelf = try await mode.present()
+                guard notch === shelf else { return }
+                // A dismissed toolbar may have started recording. Avoid putting the shelf on-screen.
+                shelf.endNativeTool(restoresShelf: restoresShelf)
             } catch {
-                shelf.endNativeTool(closingWindow: panel)
+                guard notch === shelf else { return }
+                shelf.endNativeTool()
                 shelf.showFeedback(DCText("화면 캡처 도구를 열 수 없습니다."), page: .tools)
             }
         }
@@ -768,7 +806,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showAgenda(_ kind: AgendaKind) {
         let tool: NotchShelfTool = kind == .calendar ? .calendar : .reminders
         let height = 54 + ShelfAgendaView.embeddedContentHeight(for: kind, store: agenda)
-        showTool(tool, width: kind == .calendar ? 520 : 436, height: height) { session in
+        showTool(tool, width: kind == .calendar ? 512 : 436, height: height) { session in
             ShelfAgendaView(store: self.agenda, kind: kind, embedded: true, openConnections: { [weak self] in
                 guard let self else { return }
                 notch.dismissForSettings()
@@ -810,15 +848,16 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showTool<Content: View>(_ tool: NotchShelfTool, width: CGFloat = 436, height: CGFloat,
                                          focusesInput: Bool = false, pushes: Bool = false,
                                          @ViewBuilder content: (ShelfToolSession) -> Content) -> Bool {
-        showTool(title: tool.title, symbol: tool.symbol, size: NSSize(width: width, height: height),
-                 focusesInput: focusesInput, pushes: pushes, keepsSourceHeight: tool != .unitConverter,
+        let fitsContent = tool == .calendar || tool == .mirror
+        return showTool(title: tool.title, symbol: tool.symbol, size: NSSize(width: width, height: height),
+                 focusesInput: focusesInput, pushes: pushes, keepsSourceHeight: !fitsContent && tool != .unitConverter, keepsSourceWidth: !fitsContent,
                  reopenID: tool.reopensInShelf ? tool.rawValue : nil, content: content)
     }
 
     @discardableResult
     private func showTool<Content: View>(title: String, symbol: String, size: NSSize,
                                          focusesInput: Bool = false, pushes: Bool = false, keepsSourceHeight: Bool = true,
-                                         reopenID: String? = nil,
+                                         keepsSourceWidth: Bool = true, reopenID: String? = nil,
                                          @ViewBuilder content: (ShelfToolSession) -> Content) -> Bool {
         let active = NSWorkspace.shared.frontmostApplication
         let previous = active?.processIdentifier == NSRunningApplication.current.processIdentifier
@@ -828,7 +867,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let session = ShelfToolSession(shelf: notch, previousApplication: previous, panelWidth: size.width)
         let host = NSHostingView(rootView: content(session).environment(\.locale, DCLanguage.current.locale))
         guard session.present(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput,
-                              pushes: pushes, keepsSourceHeight: keepsSourceHeight) else { return false }
+                              pushes: pushes, keepsSourceHeight: keepsSourceHeight, keepsSourceWidth: keepsSourceWidth) else { return false }
         notch.rememberDetail(reopenID, for: host)
         return true
     }
@@ -868,7 +907,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                         openAskAI: { [weak self] in
                                             guard let self, showAskAI() else { return }
                                             settingsWindow?.orderOut(nil)
-                                        })
+                                        },
+                                        chooseWidgetPhoto: { [weak self] photo in self?.chooseWidgetPhoto(photo, fromSettings: true) })
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)
             window.title = DCText("Dynamic Continent 설정")

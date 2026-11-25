@@ -21,6 +21,6 @@ PLIST
 binary="$app/MacOS/WorldClockChecks"
 xcrun swiftc -swift-version 6 "$host/DCLocalization.swift" "$host/AIProviderMark.swift" \
     "$host/NotchDropPanels.swift" "$host/NotchShelfView.swift" "$host/NotchShelfDashboard.swift" \
-    "$host/NotchShelfTools.swift" "$host/ShelfCatalog.swift" "$host/ShelfWorldClock.swift" \
+    "$host/NotchShelfTools.swift" "$host/ShelfCatalog.swift" "$host/ShelfWorldClock.swift" "$host/ShelfPhotoWidget.swift" \
     "$host/ShelfWorldClockPicker.swift" "$repo/QA/ShelfWorldClockChecks.swift" -o "$binary"
 "$binary" "$output"

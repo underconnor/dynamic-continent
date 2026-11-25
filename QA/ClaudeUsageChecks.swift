@@ -53,7 +53,7 @@ private enum ClaudeUsageChecks {
             try makeScript(executable, [CommandLine.arguments[0], "--fixture-cli", marker.path, mode])
             try makeScript(wrapper, [helper, executable.path])
             let query = Task {
-                try await UsageUserScript.read(using: wrapper, maximumBytes: 4_096,
+                try await UsageAgent.read(using: wrapper, maximumBytes: 4_096,
                                               lifetimeMarker: ClaudeUsageResponse.managedLifetimeMarker)
             }
             if mode != "cancel" {

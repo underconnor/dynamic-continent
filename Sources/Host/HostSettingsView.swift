@@ -9,7 +9,7 @@ final class HostSettingsSelection: ObservableObject {
 }
 
 enum HostSettingsPane: String, CaseIterable {
-    case general, appearance, dashboard, tools, usage, connections, files, labs, advanced, about
+    case general, appearance, dashboard, files, usage, tools, connections, labs, advanced, about
 
     var title: String {
         switch self {
@@ -82,6 +82,7 @@ struct HostSettingsView: View {
     let openShelf: () -> Void
     let openShelfMap: () -> Void
     let openAskAI: () -> Void
+    let chooseWidgetPhoto: (ShelfPhotoWidget?) -> Void
 
     @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
     @AppStorage(Self.menuBarIconVisibilityKey) private var showsMenuBarIcon = false
@@ -93,6 +94,7 @@ struct HostSettingsView: View {
     @AppStorage(NotchShelfPreferences.densityKey) private var density = NotchShelfDensity.comfortable
     @AppStorage(NotchShelfPreferences.themeKey) private var theme = NotchShelfTheme.island
     @AppStorage(NotchShelfPreferences.accentKey) private var accent = NotchShelfAccent.system
+    @AppStorage(ShelfMusicPlayer.defaultsKey) private var musicPlayer = ShelfMusicPlayer.appleMusic
     @AppStorage(NotchShelfPreferences.toolsKey) private var toolPreference: String?
     @AppStorage(NotchShelfPreferences.favoritesKey) private var legacyTools: String?
     @AppStorage(NotchShelfPreferences.lastColorKey) private var lastSampledColor: String?
@@ -102,6 +104,7 @@ struct HostSettingsView: View {
     @AppStorage(ShelfPackingListPreference.preferenceKey) private var packingListEnabled = false
     @AppStorage(ShelfMapExperiment.preferenceKey) private var mapEnabled = false
     @AppStorage(ShelfLanguageLabs.askAIKey) private var askAIEnabled = false
+    @AppStorage(ShelfPhotoWidgetsPreference.key) private var photoWidgetsEnabled = false
     @AppStorage(Self.usageTabKey) private var usageTabOverride: Bool?
     @AppStorage(Self.codexVisibilityKey) private var codexVisibilityOverride: Bool?
     @AppStorage(Self.claudeVisibilityKey) private var claudeVisibilityOverride: Bool?
@@ -162,13 +165,11 @@ struct HostSettingsView: View {
         }
         .onChange(of: dropEnabled) { refreshDrop() }
         .onChange(of: hoverPlacement) { refreshDrop() }
-        .onChange(of: openingHaptics) {
-            if !openingHaptics { ShelfHapticFeedback.cancelPendingRepeat() }
-            refreshDrop()
-        }
+        .onChange(of: openingHaptics) { refreshDrop() }
         .onChange(of: density) { refreshDrop() }
         .onChange(of: theme) { refreshDrop() }
         .onChange(of: accent) { refreshDrop() }
+        .onChange(of: musicPlayer) { refreshDrop() }
         .onChange(of: toolPreference) { refreshDrop() }
         .onChange(of: widgetPreference) { refreshDrop() }
         .onChange(of: homeColumns) { refreshDrop() }
@@ -179,6 +180,7 @@ struct HostSettingsView: View {
         }
         .onChange(of: mapEnabled) { refreshDrop() }
         .onChange(of: askAIEnabled) { refreshDrop() }
+        .onChange(of: photoWidgetsEnabled) { refreshDrop() }
         .sheet(isPresented: $showsPackingListSheet) {
             VStack(spacing: 0) {
                 ShelfPackingListView(model: model)
@@ -224,8 +226,8 @@ struct HostSettingsView: View {
                 case .general: generalSettings
                 case .appearance: appearanceSettings
                 case .dashboard:
-                    if dashboardWidgets.contains(.weather) { ShelfWeatherSettings(weather: weather) }
                     dashboardSettings
+                    if dashboardWidgets.contains(.weather) { ShelfWeatherSettings(weather: weather) }
                 case .tools: toolsSettings
                 case .connections: connectionSettings
                 case .files: fileSettings
@@ -383,6 +385,15 @@ struct HostSettingsView: View {
                             .help(DCText("시간대 변경"))
                             .accessibilityLabel(DCText("%@ 세계 시계 편집", widget.title))
                         }
+                        if let photo = widget.photo, photoWidgetsEnabled {
+                            Button { chooseWidgetPhoto(photo) } label: {
+                                Image(systemName: "pencil")
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .help(DCText("사진 변경"))
+                            .accessibilityLabel(DCText("%@ 사진 변경", photo.name))
+                        }
                         widgetMoveButton(widget, offset: -1)
                         widgetMoveButton(widget, offset: 1)
                         Button {
@@ -398,21 +409,25 @@ struct HostSettingsView: View {
                     .buttonStyle(.borderless)
                 } label: {
                     arrangementLabel(widget.title, symbol: widget.symbol,
-                                     inactiveReason: widget == .packingList && !packingListEnabled ? DCText("파일 설정에서 꺼짐") : nil)
+                                     inactiveReason: widgetInactiveReason(widget))
                 }
             }
-            catalogButton(.widgets, entries: .widgets(available: availableSettingsWidgets, saved: dashboardWidgets)) { item in
+            catalogButton(.widgets, entries: .widgets(available: availableSettingsWidgets, saved: dashboardWidgets,
+                                                      showsPhotos: photoWidgetsEnabled)) { item in
                 switch item {
                 case .worldClock:
                     presentedCatalog = nil
                     worldClockPicker = WorldClockPickerRequest(clock: nil)
+                case .photo where photoWidgetsEnabled:
+                    presentedCatalog = nil
+                    chooseWidgetPhoto(nil)
                 case .widget(let widget) where availableSettingsWidgets.contains(widget):
                     saveWidgets(dashboardWidgets + [widget])
                 default: break
                 }
             }
             if dashboardWidgets != NotchShelfWidget.defaultWidgets {
-                Button(DCText("기본 위젯 복원")) { widgetPreference = nil }
+                Button(DCText("기본 위젯 복원")) { NotchShelfPreferences.saveWidgets(nil) }
             }
         } header: {
             Text(DCText("고정 위젯"))
@@ -439,7 +454,13 @@ struct HostSettingsView: View {
     }
 
     private func saveWidgets(_ widgets: [NotchShelfWidget]) {
-        widgetPreference = NotchShelfPreferences.encodeWidgets(widgets)
+        NotchShelfPreferences.saveWidgets(widgets)
+    }
+
+    private func widgetInactiveReason(_ widget: NotchShelfWidget) -> String? {
+        if widget == .packingList && !packingListEnabled { return DCText("파일 설정에서 꺼짐") }
+        if widget.photo != nil && !photoWidgetsEnabled { return DCText("실험실에서 꺼짐") }
+        return nil
     }
 
     private func worldClockSettingsPicker(_ request: WorldClockPickerRequest) -> some View {
@@ -493,6 +514,13 @@ struct HostSettingsView: View {
             ShelfAskAILabSettings(askAIEnabled: $askAIEnabled, openAskAI: openAskAI) {
                 selection.pane = .connections
             }
+            Section {
+                Toggle(DCText("사진 위젯 사용"), isOn: $photoWidgetsEnabled)
+            } header: {
+                Label(DCText("사진 위젯"), systemImage: "photo")
+            } footer: {
+                Text(DCText("선택한 사진을 홈에 추가합니다. 이 Mac에 작은 사본을 저장합니다."))
+            }
         }
     }
 
@@ -522,6 +550,13 @@ struct HostSettingsView: View {
             ForEach(boardTools) { tool in
                 LabeledContent {
                     HStack(spacing: 4) {
+                        if tool == .music {
+                            Picker(DCText("음악 서비스"), selection: $musicPlayer) {
+                                ForEach(ShelfMusicPlayer.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                            .labelsHidden()
+                            .accessibilityLabel(DCText("음악 서비스"))
+                        }
                         toolMoveButton(tool, offset: -1)
                         toolMoveButton(tool, offset: 1)
                         Button {

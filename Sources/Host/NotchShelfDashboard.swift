@@ -3,12 +3,14 @@ import AppKit
 enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
     case agenda, tray, quickNote, reminders, aiUsage, packingList, weather, date, clock
     case worldClock(ShelfWorldClock)
+    case photo(ShelfPhotoWidget)
 
     static let defaultWidgets: [Self] = [.agenda, .tray, .quickNote, .reminders]
     static let allCases: [Self] = [.agenda, .tray, .quickNote, .reminders, .aiUsage, .packingList, .weather, .date, .clock]
 
     var id: String {
         if case .worldClock(let clock) = self { return "worldClock|\(clock.id.uuidString)" }
+        if case .photo(let photo) = self { return "photo|\(photo.id.uuidString)" }
         return rawValue
     }
 
@@ -26,6 +28,7 @@ enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
         case .worldClock(let clock):
             (["worldClock", clock.id.uuidString, clock.zoneIdentifier] + [clock.cityIdentifier].compactMap { $0 })
                 .joined(separator: "|")
+        case .photo(let photo): photo.preferenceValue
         }
     }
 
@@ -35,6 +38,10 @@ enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
             return
         }
         let fields = rawValue.split(separator: "|", omittingEmptySubsequences: false)
+        if fields.first == "photo", let photo = ShelfPhotoWidget(fields: fields) {
+            self = .photo(photo)
+            return
+        }
         guard (3...4).contains(fields.count), fields[0] == "worldClock", let id = UUID(uuidString: String(fields[1])),
               let clock = ShelfWorldClock(id: id, zoneIdentifier: String(fields[2]),
                                           cityIdentifier: fields.count == 4 ? String(fields[3]) : nil) else { return nil }
@@ -46,10 +53,16 @@ enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
         return nil
     }
 
+    var photo: ShelfPhotoWidget? {
+        if case .photo(let photo) = self { return photo }
+        return nil
+    }
+
     var tracksTime: Bool { self == .date || self == .clock || worldClock != nil }
 
     var accessibilityTitle: String {
         if let worldClock { return DCText("%@ 세계 시계", worldClock.cityName) }
+        if let photo { return DCText("%@ 사진 위젯", photo.name) }
         return DCText("%@ 위젯", title)
     }
 
@@ -65,6 +78,7 @@ enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
         case .date: DCText("날짜")
         case .clock: DCText("시계")
         case .worldClock(let clock): clock.cityName
+        case .photo(let photo): photo.name
         }
     }
 
@@ -80,6 +94,7 @@ enum NotchShelfWidget: RawRepresentable, CaseIterable, Identifiable, Hashable {
         case .date: "calendar.circle"
         case .clock: "clock"
         case .worldClock: "globe"
+        case .photo: "photo"
         }
     }
 }
@@ -179,6 +194,7 @@ final class NotchShelfDashboard: NSView {
     private static let maximumRows = 5
     private let scroll = ShelfDashboardScrollView()
     private let gridView = NSView()
+    private let photoLoader: ShelfPhotoThumbnailLoader
     private var tiles: [String: ShelfWidgetTile] = [:]
     private var removeButtons: [String: ShelfControl] = [:]
     private let edit = ShelfControl(title: DCText("위젯 편집"), style: .link, trailingSymbol: "slider.horizontal.3")
@@ -186,7 +202,7 @@ final class NotchShelfDashboard: NSView {
     private let empty = NSTextField(labelWithString: DCText("표시할 위젯이 없습니다."))
     private let dragHint = NSTextField(labelWithString: DCText("드래그 · 방향키"))
     private var state = NotchShelfState()
-    private var editing = false
+    private(set) var editing = false
     private var menuTracking = false
     private var dragTracking = false
     private var presented = false
@@ -207,7 +223,8 @@ final class NotchShelfDashboard: NSView {
     var onControlsChanged: (() -> Void)?
     var isTracking: Bool { menuTracking || dragTracking }
 
-    init() {
+    init(photoLoader: ShelfPhotoThumbnailLoader = .shared) {
+        self.photoLoader = photoLoader
         super.init(frame: .zero)
         wantsLayer = true
         setAccessibilityElement(true)
@@ -230,6 +247,9 @@ final class NotchShelfDashboard: NSView {
         scroll.scrollerStyle = .overlay
         scroll.autohidesScrollers = true
         scroll.documentView = gridView
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(updatePhotoTiles),
+                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         gridView.addSubview(empty)
         [scroll, dragHint, add, edit].forEach { addSubview($0) }
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
@@ -291,6 +311,7 @@ final class NotchShelfDashboard: NSView {
         empty.isHidden = !visible.isEmpty
         updateToolbar()
         updateTimeTick()
+        updatePhotoTiles()
         needsLayout = true
     }
 
@@ -326,6 +347,14 @@ final class NotchShelfDashboard: NSView {
         self.presented = presented
         if presented { refreshTimeWidgets() }
         updateTimeTick()
+        updatePhotoTiles()
+    }
+
+    @objc private func updatePhotoTiles() {
+        let viewport = gridView.convert(scroll.contentView.bounds, from: scroll.contentView)
+        for tile in tiles.values where tile.widget.photo != nil {
+            tile.setPhotoVisible(presented && !tile.isHidden && tile.frame.intersects(viewport), loader: photoLoader)
+        }
     }
 
     @objc nonisolated private func systemTimeChanged() {
@@ -371,6 +400,10 @@ final class NotchShelfDashboard: NSView {
 
     func endEditing() {
         if editing { setEditing(false) }
+    }
+
+    func restoreEditing() {
+        if !editing { setEditing(true) }
     }
 
     func applyPalette(accent: NSColor, dark: Bool) {
@@ -425,6 +458,8 @@ final class NotchShelfDashboard: NSView {
             .init(title: DCText("날씨 위치 선택"))
         case .date, .clock, .worldClock:
             timeContent(for: widget, at: .now)
+        case .photo:
+            .init(title: DCText("사진을 확인하는 중…"), caption: DCText("사진"))
         }
     }
 
@@ -460,6 +495,7 @@ final class NotchShelfDashboard: NSView {
         let hintX: CGFloat = add.isHidden ? 3 : 111
         place(dragHint, x: hintX, top: top + 3, width: width - 116 - hintX, height: 16)
         place(edit, x: width - 115, top: top, width: 115, height: 21)
+        updatePhotoTiles()
     }
 
     private func widgetGrid(gutter: CGFloat) -> ShelfBoardGrid {
@@ -473,6 +509,10 @@ final class NotchShelfDashboard: NSView {
         guard let index = state.visibleWidgets.firstIndex(of: tile.widget) else { return }
         if tile.widget.worldClock != nil {
             addCommand(DCText("시간대 변경"), tag: 2, widget: tile.widget, to: menu)
+            menu.addItem(.separator())
+        }
+        if tile.widget.photo != nil {
+            addCommand(DCText("사진 변경"), tag: 3, widget: tile.widget, to: menu)
             menu.addItem(.separator())
         }
         if index > 0 { addCommand(DCText("위젯 앞으로 이동"), tag: -1, widget: tile.widget, to: menu) }
@@ -512,6 +552,8 @@ final class NotchShelfDashboard: NSView {
             removeWidget(widget)
         case 2:
             if let clock = widget.worldClock { onConfigureWorldClock?(clock) }
+        case 3:
+            if widget.photo != nil { onOpen?(widget) }
         default:
             move(widget, by: sender.tag)
         }
@@ -588,6 +630,9 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     private let subtitle = NSTextField(labelWithString: "")
     private let calendarDay: NSTextField?
     private let calendarDivider: NSView?
+    private let photoImage: ShelfPhotoTileImage?
+    private var photoTask: Task<Void, Never>?
+    private var requestedPhoto: ShelfPhotoWidget?
     private var widgetAccent = NSColor.controlAccentColor
     private var calendarInk = NSColor.systemRed
     private var content: NotchShelfWidgetContent?
@@ -598,7 +643,8 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         didSet {
             setAccessibilityRole(editing ? .menuButton : .button)
             allowsReordering = editing
-            setAccessibilityHelp(editing ? DCText("타일을 끌거나 방향키로 이동합니다.") : nil)
+            setAccessibilityHelp(editing ? DCText("타일을 끌거나 방향키로 이동합니다.")
+                                 : widget.photo.map { _ in DCText("사진 변경") })
             value.textColor = editing ? .secondaryLabelColor : .labelColor
             updateBorder()
             needsLayout = true
@@ -609,12 +655,13 @@ private final class ShelfWidgetTile: ShelfBoardTile {
     init(widget: NotchShelfWidget) {
         self.widget = widget
         caption = NSTextField(labelWithString: widget.title)
-        value = widget == .quickNote || widget == .agenda
+        value = widget == .quickNote || widget == .agenda || widget.photo != nil
             ? NSTextField(wrappingLabelWithString: "") : NSTextField(labelWithString: "")
         calendarDay = widget == .agenda ? NSTextField(labelWithString: "") : nil
         calendarDivider = widget == .agenda ? NSView() : nil
+        photoImage = widget.photo == nil ? nil : ShelfPhotoTileImage()
         super.init(label: widget.accessibilityTitle, style: .hero)
-        if widget.worldClock != nil { setAccessibilityIdentifier(widget.id) }
+        if widget.worldClock != nil || widget.photo != nil { setAccessibilityIdentifier(widget.id) }
         symbol.image = NSImage(systemSymbolName: widget.symbol, accessibilityDescription: nil)
         symbol.symbolConfiguration = .init(pointSize: 12, weight: .medium)
         symbol.imageScaling = .scaleProportionallyDown
@@ -634,15 +681,64 @@ private final class ShelfWidgetTile: ShelfBoardTile {
                 addSubview(child)
             }
         }
+        if let photoImage {
+            photoImage.setAccessibilityElement(false)
+            photoImage.isHidden = true
+            addSubview(photoImage, positioned: .below, relativeTo: symbol)
+            setAccessibilityHelp(DCText("사진 변경"))
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     func update(widget: NotchShelfWidget) {
+        resetPhoto()
         self.widget = widget
         content = nil
         setAccessibilityLabel(widget.accessibilityTitle)
+    }
+
+    func setPhotoVisible(_ visible: Bool, loader: ShelfPhotoThumbnailLoader) {
+        guard let photo = widget.photo else { return }
+        guard visible else {
+            if requestedPhoto != nil { resetPhoto() }
+            return
+        }
+        guard requestedPhoto != photo else { return }
+        requestedPhoto = photo
+        photoTask = Task { [weak self] in
+            let image = await loader.thumbnail(for: photo)
+            guard let self, !Task.isCancelled, requestedPhoto == photo else { return }
+            photoTask = nil
+            photoImage?.layer?.contents = image
+            photoImage?.isHidden = image == nil
+            updatePhotoLabels()
+        }
+    }
+
+    private func resetPhoto() {
+        photoTask?.cancel()
+        photoTask = nil
+        requestedPhoto = nil
+        photoImage?.layer?.contents = nil
+        photoImage?.isHidden = true
+        updatePhotoLabels()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, requestedPhoto != nil { resetPhoto() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    private func updatePhotoLabels() {
+        guard widget.photo != nil else { return }
+        let hasImage = photoImage?.isHidden == false
+        let failed = !hasImage && requestedPhoto != nil && photoTask == nil
+        value.stringValue = failed ? DCText("사진을 불러올 수 없음") : DCText("사진을 확인하는 중…")
+        setAccessibilityValue(failed ? value.stringValue : nil)
+        toolTip = widget.title
+        needsLayout = true
     }
 
     func setContent(_ content: NotchShelfWidgetContent) {
@@ -657,21 +753,22 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         calendarDay?.isHidden = date == nil
         calendarDivider?.isHidden = date == nil
         value.stringValue = content.title
-        let labelSize: CGFloat = widget == .quickNote || widget == .agenda ? 13 : 14
+        let labelSize: CGFloat = widget == .quickNote || widget == .agenda || widget.photo != nil ? 13 : 14
         value.font = showsLargeValue ? .monospacedDigitSystemFont(ofSize: 21, weight: .semibold)
             : .systemFont(ofSize: labelSize, weight: .semibold)
         subtitle.stringValue = content.subtitle ?? ""
         subtitle.isHidden = content.subtitle?.isEmpty != false
-        let multiline = date != nil || (widget == .quickNote && subtitle.isHidden)
+        let multiline = widget.photo != nil || date != nil || (widget == .quickNote && subtitle.isHidden)
         value.maximumNumberOfLines = multiline ? 2 : 1
         value.cell?.wraps = multiline
         value.cell?.usesSingleLineMode = !multiline
         value.lineBreakMode = multiline ? .byWordWrapping : .byTruncatingTail
-        value.cell?.truncatesLastVisibleLine = date != nil
+        value.cell?.truncatesLastVisibleLine = date != nil || widget.photo != nil
         let text = [date?.fullDate, content.caption, content.title, content.subtitle].compactMap { $0 }
             .filter { !$0.isEmpty }.joined(separator: " · ")
         setAccessibilityValue(text)
         toolTip = widget.title + " · " + text
+        updatePhotoLabels()
         needsLayout = true
     }
 
@@ -692,6 +789,24 @@ private final class ShelfWidgetTile: ShelfBoardTile {
 
     override func layout() {
         super.layout()
+        if let photoImage, !photoImage.isHidden {
+            symbol.isHidden = true
+            caption.isHidden = true
+            value.isHidden = !editing
+            if editing {
+                place(photoImage, x: 5, top: 5, width: 38, height: bounds.height - 10)
+                value.stringValue = widget.title
+                place(value, x: 49, top: 22, width: bounds.width - 56, height: 36)
+            } else {
+                place(photoImage, x: 2, top: 2, width: bounds.width - 4, height: bounds.height - 4)
+            }
+            return
+        }
+        if photoImage != nil {
+            symbol.isHidden = false
+            caption.isHidden = false
+            value.isHidden = false
+        }
         if let calendarDay, let calendarDivider, !calendarDay.isHidden {
             layoutCalendar(day: calendarDay, divider: calendarDivider)
             return
@@ -739,9 +854,27 @@ private final class ShelfWidgetTile: ShelfBoardTile {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer?.borderWidth = dropTarget ? 2 : editing ? 1 : 0
-        layer?.borderColor = widgetAccent.withAlphaComponent(dropTarget ? 1 : 0.45).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = (dropTarget ? widgetAccent : NSColor.separatorColor).cgColor
+        }
         CATransaction.commit()
     }
+}
+
+@MainActor
+private final class ShelfPhotoTileImage: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspectFill
+        layer?.masksToBounds = true
+        layer?.cornerRadius = 11
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 struct ShelfBoardGrid {

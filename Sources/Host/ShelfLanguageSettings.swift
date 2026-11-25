@@ -115,25 +115,207 @@ struct ShelfTranslationConnectionSettings: View {
     }
 }
 
+struct ShelfAskAIPreferences: DynamicProperty {
+    @AppStorage("shelfAskAIProvider") var provider = ShelfAskAIProvider.apple
+    @AppStorage("shelfAskAIDefaultInstructions") var instructions = ""
+    @AppStorage("shelfAskAIOllamaAddress") private var ollamaAddress = "http://127.0.0.1:11434"
+    @AppStorage("shelfAskAIOllamaModel") private var ollamaModel = ""
+    @AppStorage("shelfAskAICompatibleAddress") private var compatibleAddress = ""
+    @AppStorage("shelfAskAICompatibleModel") private var compatibleModel = ""
+
+    var address: String {
+        get { provider == .ollama ? ollamaAddress : compatibleAddress }
+        nonmutating set {
+            if provider == .ollama { ollamaAddress = newValue } else { compatibleAddress = newValue }
+        }
+    }
+
+    var model: String {
+        get { provider == .ollama ? ollamaModel : compatibleModel }
+        nonmutating set {
+            if provider == .ollama { ollamaModel = newValue } else { compatibleModel = newValue }
+        }
+    }
+
+    var connection: ShelfAskAIConnection? { try? provider.connection(address: address, model: model) }
+
+    var connectionProblem: String? {
+        do {
+            _ = try provider.connection(address: address, model: model)
+            return nil
+        } catch {
+            return ShelfAskAIService.problem(for: error)
+        }
+    }
+}
+
 struct ShelfAskAIConnectionSettings: View {
-    @State private var model = SystemLanguageModel.default
+    private struct Discovery: Equatable {
+        let id = UUID()
+        let endpoint: ShelfAskAIEndpoint
+    }
+
+    @State private var availability = SystemLanguageModel.default.availability
     @State private var systemSettingsFailed = false
+    @State private var discovery: Discovery?
+    @State private var models: [String] = []
+    @State private var connectionMessage: String?
+    @State private var keyDraft = ""
+    private var preferences = ShelfAskAIPreferences()
+
+    private var endpoint: ShelfAskAIEndpoint? { try? ShelfAskAIEndpoint(preferences.address) }
 
     var body: some View {
         Section {
-            LabeledContent("Apple Intelligence", value: model.availability.shelfStatus)
-            if model.availability.shelfCanOpenSystemSettings {
-                Button(DCText("시스템 설정 열기"), action: openSystemSettings)
+            Picker(DCText("모델 제공자"), selection: preferences.$provider) {
+                ForEach(ShelfAskAIProvider.allCases, id: \.self) { provider in
+                    Text(provider.title).tag(provider)
+                }
+            }
+            if preferences.provider == .apple {
+                LabeledContent("Apple Intelligence", value: availability.shelfStatus)
+                if availability.shelfCanOpenSystemSettings {
+                    Button(DCText("시스템 설정 열기"), action: openSystemSettings)
+                }
+            } else {
+                serverSettings
+            }
+            LabeledContent(DCText("기본 지침")) {
+                TextField(DCText("기본 지침"), text: preferences.$instructions,
+                          prompt: Text(DCText("간결하게 사실을 답합니다.")), axis: .vertical)
+                    .lineLimit(2 ... 4)
+                    .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                    .frame(minWidth: 210, maxWidth: 300)
+            }
+            if preferences.instructions.count > ShelfAskAIService.instructionLimit {
+                Text(DCText("기본 지침은 최대 %d자입니다.", ShelfAskAIService.instructionLimit))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         } header: {
             Label(DCText("AI에게 묻기"), systemImage: "questionmark.bubble")
         } footer: {
-            if systemSettingsFailed {
-                Text(DCText("Apple Intelligence를 설정하려면 시스템 설정을 직접 여세요."))
-            } else {
-                Text(DCText("이 Mac의 Apple Intelligence 모델로 답변합니다."))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(connectionDescription)
+                Text(DCText("기본 지침은 선택 사항이며 각 질문에 함께 사용됩니다."))
             }
         }
+        .task(id: discovery) { [discovery] in
+            guard let discovery else { return }
+            await listModels(for: discovery)
+        }
+        .onAppear { availability = SystemLanguageModel.default.availability }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            availability = SystemLanguageModel.default.availability
+        }
+        .onChange(of: preferences.provider) { resetServerState() }
+        .onChange(of: preferences.address) { resetServerState() }
+        .onDisappear(perform: resetServerState)
+    }
+
+    private var connectionDescription: String {
+        switch preferences.provider {
+        case .apple:
+            systemSettingsFailed ? DCText("Apple Intelligence를 설정하려면 시스템 설정을 직접 여세요.")
+                : DCText("이 Mac의 Apple Intelligence 모델로 답변합니다.")
+        case .ollama:
+            DCText("Ollama를 실행한 뒤 설치한 모델을 선택하세요. 질문, 입력한 문맥 및 기본 지침은 지정한 서버에 전송됩니다.")
+        case .compatible:
+            DCText("서버의 API 기본 주소를 입력하세요. 질문, 입력한 문맥 및 기본 지침은 지정한 서버에 전송됩니다. API 키는 키체인에 저장됩니다.")
+        }
+    }
+
+    @ViewBuilder private var serverSettings: some View {
+        LabeledContent(DCText("서버 주소")) {
+            TextField(DCText("서버 주소"), text: Binding(get: { preferences.address }, set: { preferences.address = $0 }),
+                      prompt: Text(preferences.provider == .ollama ? "http://127.0.0.1:11434" : "https://api.example.com/v1"))
+                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                .frame(minWidth: 210, maxWidth: 300)
+        }
+        LabeledContent(DCText("모델 이름")) {
+            TextField(DCText("모델 이름"), text: Binding(get: { preferences.model }, set: { preferences.model = $0 }),
+                      prompt: Text(DCText("모델 이름 입력")))
+                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                .frame(minWidth: 210, maxWidth: 300)
+        }
+        if let problem = preferences.connectionProblem {
+            Text(problem).font(.caption).foregroundStyle(.secondary)
+        }
+        if preferences.provider == .ollama {
+            HStack {
+                Button(DCText("모델 목록 불러오기")) {
+                    guard let endpoint else { return }
+                    connectionMessage = nil
+                    models = []
+                    discovery = Discovery(endpoint: endpoint)
+                }
+                .disabled(endpoint == nil || discovery != nil)
+                if discovery != nil {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(DCText("모델 목록 확인 중"))
+                    Button(DCText("취소")) { discovery = nil }
+                }
+            }
+            if !models.isEmpty {
+                Picker(DCText("서버에 설치된 모델"), selection: Binding(
+                    get: { models.contains(preferences.model) ? preferences.model : "" },
+                    set: { if !$0.isEmpty { preferences.model = $0 } }
+                )) {
+                    Text(DCText("모델 선택")).tag("")
+                    ForEach(models, id: \.self) { Text($0).tag($0) }
+                }
+            }
+        } else {
+            LabeledContent(DCText("API 키 (선택 사항)")) {
+                SecureField(DCText("API 키 (선택 사항)"), text: $keyDraft, prompt: Text(DCText("키 입력")))
+                    .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                    .frame(minWidth: 210, maxWidth: 300)
+            }
+            HStack {
+                Button(DCText("키 저장")) { updateKey(remove: false) }
+                    .disabled(endpoint == nil || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(DCText("저장된 키 삭제")) { updateKey(remove: true) }
+                    .disabled(endpoint == nil)
+            }
+        }
+        if let connectionMessage {
+            Text(connectionMessage).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func listModels(for request: Discovery) async {
+        do {
+            let results = try await ShelfAskAIHTTPClient.ollamaModels(at: request.endpoint)
+            guard !Task.isCancelled, discovery == request else { return }
+            models = results
+            if results.isEmpty { connectionMessage = DCText("Ollama 서버에 설치된 모델이 없습니다.") }
+        } catch {
+            guard !Task.isCancelled, discovery == request else { return }
+            connectionMessage = ShelfAskAIService.problem(for: error)
+        }
+        discovery = nil
+    }
+
+    private func updateKey(remove: Bool) {
+        guard let endpoint else { return }
+        do {
+            if remove {
+                try ShelfAskAIKeychain.shared.remove(for: endpoint)
+                connectionMessage = DCText("저장된 API 키를 삭제했습니다.")
+            } else {
+                try ShelfAskAIKeychain.shared.save(keyDraft, for: endpoint)
+                connectionMessage = DCText("API 키를 키체인에 저장했습니다.")
+            }
+            keyDraft = ""
+        } catch {
+            connectionMessage = ShelfAskAIService.problem(for: error)
+        }
+    }
+
+    private func resetServerState() {
+        discovery = nil
+        models = []
+        connectionMessage = nil
+        keyDraft = ""
     }
 
     private func openSystemSettings() {

@@ -796,7 +796,8 @@ private enum NotchAccessibilityChecks {
         defer { defaults.removeObject(forKey: DCLanguage.defaultsKey) }
         for view in canvas.subviews { view.removeFromSuperview() }
 
-        let shelf = NotchShelfView(onAction: { _ in }, onPage: { _ in })
+        var chosenAction: NotchShelfAction?
+        let shelf = NotchShelfView(onAction: { chosenAction = $0 }, onPage: { _ in })
         let drop = NotchFileDropView(onDrop: { _, _, _ in false }, onDragFinished: {})
         canvas.addSubview(shelf)
         canvas.addSubview(drop)
@@ -808,6 +809,29 @@ private enum NotchAccessibilityChecks {
                                     trayCount: 1, canStoreClipboardFiles: true)
         shelf.update(state: state, page: .tray, feedback: nil, animated: false)
         shelf.setExpanded(true, animated: false)
+        var music = state
+        music.tools = [.music]
+        shelf.update(state: music, page: .tools, feedback: nil, animated: false)
+        button("Edit Tools", in: shelf).performClick(nil)
+        let finishTools = button("Finish Editing Tools", in: shelf)
+        precondition(visibleViews(in: finishTools).compactMap { ($0 as? NSTextField)?.stringValue }.contains("Done"))
+        for player in ShelfMusicPlayer.allCases {
+            chooseMenuItem(player.title, of: button("Edit Music", in: shelf), shelf: shelf)
+            precondition(chosenAction == .setMusicPlayer(player))
+            music.musicPlayer = player
+            shelf.update(state: music, page: .tools, feedback: nil, animated: false)
+            precondition(button("Edit Music", in: shelf).accessibilityValue() as? String == player.title)
+        }
+        finishTools.performClick(nil)
+        button("Open Music", in: shelf).performClick(nil)
+        precondition(chosenAction == .openMusic)
+        shelf.update(state: state, page: .dashboard, feedback: nil, animated: false)
+        button("Edit Widgets", in: shelf).performClick(nil)
+        let finishWidgets = button("Finish Editing Widgets", in: shelf)
+        precondition(visibleViews(in: finishWidgets).compactMap { ($0 as? NSTextField)?.stringValue }.contains("Done"))
+        finishWidgets.performClick(nil)
+        shelf.update(state: state, page: .tray, feedback: nil, animated: false)
+        print("PASS English Done in both editors and checked Music provider selection")
         precondition(button("Open File Tray", in: shelf).accessibilityValue() as? String == "1 file in tray")
         precondition(button("Files", in: shelf).title == "Files" && button("Choose Files", in: shelf).title == "Choose Files…")
         precondition(visibleViews(in: shelf).compactMap { ($0 as? NSTextField)?.stringValue }.contains("Tray"))

@@ -17,6 +17,7 @@ enum NotchShelfAction: Equatable {
     case openShortcuts
     case openClock
     case openMusic
+    case setMusicPlayer(ShelfMusicPlayer)
     case startScreenshot
     case startScreenRecording
     case sampleColor
@@ -31,6 +32,7 @@ enum NotchShelfAction: Equatable {
     case openShelfMap
     case openTranslator
     case openAskAI
+    case chooseWidgetPhoto(ShelfPhotoWidget?)
     case setWidgets([NotchShelfWidget])
     case setTools([NotchShelfTool])
 }
@@ -126,6 +128,39 @@ enum NotchShelfAccent: String, CaseIterable, Identifiable {
         case .teal: .systemTeal
         case .purple: .systemPurple
         case .orange: .systemOrange
+        }
+    }
+}
+
+enum ShelfMusicPlayer: String, CaseIterable {
+    case appleMusic, spotify, youTubeMusic
+
+    static let defaultsKey = "shelfMusicPlayer"
+    static func current(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .appleMusic
+    }
+
+    var title: String {
+        switch self {
+        case .appleMusic: "Apple Music"
+        case .spotify: "Spotify"
+        case .youTubeMusic: "YouTube Music"
+        }
+    }
+
+    var applicationIdentifier: String? {
+        switch self {
+        case .appleMusic: "com.apple.Music"
+        case .spotify: "com.spotify.client"
+        case .youTubeMusic: nil
+        }
+    }
+
+    var webPlayer: URL {
+        switch self {
+        case .appleMusic: URL(string: "https://music.apple.com/")!
+        case .spotify: URL(string: "https://open.spotify.com/")!
+        case .youTubeMusic: URL(string: "https://music.youtube.com/")!
         }
     }
 }
@@ -258,6 +293,35 @@ enum NotchShelfPreferences {
         return validWidgets(stored.split(separator: ",").compactMap { NotchShelfWidget(rawValue: String($0)) })
     }
 
+    static func reconcilePhotoLibrary(in defaults: UserDefaults = .standard, photoLibrary: ShelfPhotoLibrary = .current) {
+        let widgets: [NotchShelfWidget]
+        switch defaults.object(forKey: widgetsKey) {
+        case nil:
+            widgets = NotchShelfWidget.defaultWidgets
+        case let stored as String where stored.isEmpty:
+            widgets = []
+        case let stored as String:
+            // Cleanup requires a complete layout. The display decoder can recover from unknown or damaged entries.
+            let entries = stored.split(separator: ",", omittingEmptySubsequences: false)
+            widgets = entries.compactMap { NotchShelfWidget(rawValue: String($0)) }
+            guard validWidgets(widgets).count == entries.count else { return }
+        default:
+            return
+        }
+        photoLibrary.removeUnreferencedAssets(keeping: Set(widgets.compactMap { $0.photo?.assetID }))
+    }
+
+    static func saveWidgets(_ widgets: [NotchShelfWidget]?, in defaults: UserDefaults = .standard,
+                            photoLibrary: ShelfPhotoLibrary = .current) {
+        let previous = decodeWidgets(defaults.string(forKey: widgetsKey))
+        let persisted = widgets.map(validWidgets)
+        defaults.set(persisted.map(encodeWidgets), forKey: widgetsKey)
+        let retainedAssets = Set((persisted ?? []).compactMap { $0.photo?.assetID })
+        for photo in previous.compactMap(\.photo) where !retainedAssets.contains(photo.assetID) {
+            photoLibrary.remove(photo)
+        }
+    }
+
     static func validWidgets(_ widgets: [NotchShelfWidget]) -> [NotchShelfWidget] {
         var seen = Set<String>()
         return widgets.filter { seen.insert($0.id).inserted }
@@ -313,6 +377,7 @@ enum NotchShelfProviderUsage: Equatable {
 }
 
 struct NotchShelfState: Equatable {
+    var musicPlayer = ShelfMusicPlayer.appleMusic
     var showsCodexUsage = false
     var showsClaude = false
     var showsAntigravity = false
@@ -329,6 +394,7 @@ struct NotchShelfState: Equatable {
     var showsPackingList = false
     var showsMap = false
     var showsAskAI = false
+    var showsPhotoWidgets = false
     var usageTabOverride: Bool?
     var connectedProviders: [ShelfProvider] = []
     var widgets = NotchShelfWidget.defaultWidgets
@@ -367,7 +433,9 @@ struct NotchShelfState: Equatable {
 
     var visibleWidgets: [NotchShelfWidget] {
         let available = Set(availableWidgets)
-        return NotchShelfPreferences.validWidgets(widgets).filter { $0.worldClock != nil || available.contains($0) }
+        return NotchShelfPreferences.validWidgets(widgets).filter { widget in
+            (showsPhotoWidgets && widget.photo != nil) || widget.worldClock != nil || available.contains(widget)
+        }
     }
 
     var hasUsagePage: Bool { usageTabOverride ?? hasSelectedUsageProviders }
@@ -468,7 +536,7 @@ final class NotchShelfView: NSView {
     private let content = NSView()
     private let navigation = NSView()
     private let dashboardPage = ShelfControl(title: NotchShelfPage.dashboard.title, style: .tab)
-    private let dashboardContent = NotchShelfDashboard()
+    private let dashboardContent: NotchShelfDashboard
     private let codexPage = ShelfControl(title: NotchShelfPage.codex.title, style: .tab)
     private let trayPage = ShelfControl(title: NotchShelfPage.tray.title, style: .tab)
     private let toolsPage = ShelfControl(title: NotchShelfPage.tools.title, style: .tab)
@@ -504,6 +572,11 @@ final class NotchShelfView: NSView {
     private var switchedDuringScroll = false
     private var themeIsReady = false
     var tracksToolMenu: Bool { dashboardContent.isTracking || toolsContent.isTracking }
+    var isEditingDashboardWidgets: Bool { page == .dashboard && dashboardContent.editing }
+
+    func restoreDashboardEditing() {
+        if page == .dashboard { dashboardContent.restoreEditing() }
+    }
 
     private var width = ShelfSpring(value: collapsedSize.width)
     private var height = ShelfSpring(value: collapsedSize.height)
@@ -518,7 +591,9 @@ final class NotchShelfView: NSView {
     private var inlineReturnContentOpacity: CGFloat?
 
     init(onAction: @escaping (NotchShelfAction) -> Void, onPage: @escaping (NotchShelfPage) -> Void,
-         onDismiss: @escaping () -> Void = {}, onTogglePin: @escaping () -> Void = {}) {
+         onDismiss: @escaping () -> Void = {}, onTogglePin: @escaping () -> Void = {},
+         photoLoader: ShelfPhotoThumbnailLoader = .shared) {
+        dashboardContent = NotchShelfDashboard(photoLoader: photoLoader)
         self.onAction = onAction
         self.onPage = onPage
         self.onDismiss = onDismiss
@@ -883,6 +958,7 @@ final class NotchShelfView: NSView {
             case .date: onAction(.openCalendar)
             case .clock: onAction(.openClock)
             case .worldClock(let clock): onConfigureWorldClock?(clock)
+            case .photo(let photo): onAction(.chooseWidgetPhoto(photo))
             }
         }
     }

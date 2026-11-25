@@ -6,10 +6,11 @@ trap 'rm -rf "$work"' EXIT
 cd "$project_dir"
 reader=Sources/Host/CodexUsageReader.swift
 app_server=Sources/Host/CodexUsageAppServer.swift
-xcrun swiftc -swift-version 6 -warnings-as-errors "$reader" "$app_server" \
+agent=Sources/Host/UsageAgent.swift
+xcrun swiftc -swift-version 6 -warnings-as-errors -D USAGE_AGENT_QA "$reader" "$app_server" "$agent" \
     QA/CodexUsageChecks.swift -o "$work/reader-checks"
 "$work/reader-checks"
-xcrun swiftc -swift-version 6 -warnings-as-errors "$reader" "$app_server" \
+xcrun swiftc -swift-version 6 -warnings-as-errors -D USAGE_AGENT_QA "$reader" "$app_server" "$agent" \
     Sources/Host/CodexUsageStore.swift Sources/Host/DCLocalization.swift \
     QA/CodexUsageStoreChecks.swift -o "$work/store-checks"
 "$work/store-checks"
@@ -17,9 +18,11 @@ xcrun swiftc -swift-version 6 -warnings-as-errors -D CODEX_USAGE_QA \
     Tools/CodexUsageQuery.swift -o "$work/query"
 python3 - "$work" <<'PY'
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 work = Path(sys.argv[1])
 fixture = work / "fixture-cli"
@@ -58,4 +61,40 @@ for reply, expected in [
         assert payload["weekly"]["usedPercent"] == expected and "requiresSignIn" not in payload
 
 print("PASS helper tolerates unrelated buckets and startup output, preserves a valid weekly limit, and never borrows quota from another bucket")
+started = work / "started"
+fixture.write_text("#!" + sys.executable + "\n" + f"""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = subprocess.Popen(["/bin/sleep", "10"])
+Path({str(started)!r}).write_text(f"{{os.getpid()}} {{child.pid}}")
+while True:
+    time.sleep(1)
+""")
+with subprocess.Popen([work / "query", fixture], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+    worker.stdin.write(b"dynamic-continent-usage-v1\n")
+    worker.stdin.flush()
+    for _ in range(200):
+        if started.exists() and len(started.read_text().split()) == 2:
+            break
+        time.sleep(0.01)
+    assert started.exists()
+    pids = [int(pid) for pid in started.read_text().split()]
+    worker.stdin.close()
+    assert worker.wait(timeout=2) == 0
+    assert worker.stdout.read() == b""
+    for pid in pids:
+        for _ in range(200):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("Codex worker left its CLI process group running")
+print("PASS managed Codex cancellation reaps the app server and its fixture child without publishing quota")
+
 PY

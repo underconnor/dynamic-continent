@@ -234,14 +234,28 @@ private final class ShelfMirrorCamera: ShelfMirrorSource {
 struct ShelfMirrorView: View {
     @StateObject private var model: ShelfMirrorModel
     private let embedded: Bool
+    private let onResize: ((NSSize) -> Void)?
+    @AppStorage("largerShelfMirror") private var larger = false
 
-    init(embedded: Bool = false, onPermissionPrompt: @escaping (Bool) -> Void = { _ in }) {
+    static var preferredPanelSize: NSSize {
+        panelSize(larger: UserDefaults.standard.bool(forKey: "largerShelfMirror"))
+    }
+
+    private static func panelSize(larger: Bool) -> NSSize {
+        // The 4:3 viewport sits inside 12 pt side insets and the shelf navigation area.
+        larger ? NSSize(width: 384, height: 324) : NSSize(width: 344, height: 294)
+    }
+
+    init(embedded: Bool = false, onPermissionPrompt: @escaping (Bool) -> Void = { _ in },
+         onResize: ((NSSize) -> Void)? = nil) {
+        self.onResize = onResize
         self.embedded = embedded
         _model = StateObject(wrappedValue: ShelfMirrorModel(source: ShelfMirrorCamera(),
                                                            onPermissionPrompt: onPermissionPrompt))
     }
 
-    init(model: ShelfMirrorModel, embedded: Bool = false) {
+    init(model: ShelfMirrorModel, embedded: Bool = false, onResize: ((NSSize) -> Void)? = nil) {
+        self.onResize = onResize
         self.embedded = embedded
         _model = StateObject(wrappedValue: model)
     }
@@ -251,6 +265,24 @@ struct ShelfMirrorView: View {
             if embedded {
                 viewport
                     .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let onResize {
+                            Button {
+                                larger.toggle()
+                                onResize(Self.panelSize(larger: larger))
+                            } label: {
+                                Image(systemName: larger ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 26, height: 26)
+                                    .background(.black.opacity(0.72), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(DCText(larger ? "거울 작게 보기" : "거울 크게 보기"))
+                            .help(DCText(larger ? "거울 작게 보기" : "거울 크게 보기"))
+                            .padding(6)
+                        }
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 12) {

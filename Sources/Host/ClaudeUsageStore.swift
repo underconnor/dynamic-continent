@@ -39,7 +39,7 @@ final class ClaudeUsageStore: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var lastAttempt: ContinuousClock.Instant?
 
-    init(defaults: UserDefaults = .standard, findHelper: @escaping () -> URL? = { UsageUserScript.installed(named: "claude-usage") }) {
+    init(defaults: UserDefaults = .standard, findHelper: @escaping () -> URL? = { UsageAgent.installed(named: "claude-usage") }) {
         self.defaults = defaults
         self.findHelper = findHelper
         isEnabled = Self.hasConfiguredSource(in: defaults)
@@ -115,10 +115,10 @@ final class ClaudeUsageStore: ObservableObject {
     }
 
     nonisolated static func read(using script: URL) async throws -> ClaudeUsageResponse {
-        let data = try await UsageUserScript.read(using: script, maximumBytes: 4_096,
+        let data = try await UsageAgent.read(using: script, maximumBytes: 4_096,
                                                   lifetimeMarker: ClaudeUsageResponse.managedLifetimeMarker)
         let response = try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
-        guard response.isValid(at: .now) else { throw UsageUserScript.ReadError.invalidResponse }
+        guard response.isValid(at: .now) else { throw UsageAgent.ReadError.invalidResponse }
         return response
     }
 }

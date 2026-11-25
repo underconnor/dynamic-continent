@@ -182,14 +182,15 @@ private enum InlineEditingChecks {
     }
 
     private static func checkCaptureModes() {
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("fixture.png")
-        let image = ShelfScreenCapture.screenshotProcess(output: destination)
+        precondition(ShelfScreenCapture.screenshot.usesSelectionShortcut(hasScreenAccess: true))
+        precondition(!ShelfScreenCapture.screenshot.usesSelectionShortcut(hasScreenAccess: false))
+        precondition(!ShelfScreenCapture.recording.usesSelectionShortcut(hasScreenAccess: true))
+        let image = ShelfScreenCapture.screenshotProcess()
         precondition(NotchShelfTool.screenshot.action == .startScreenshot)
         precondition(NotchShelfTool.screenRecording.action == .startScreenRecording)
         precondition(image.executableURL?.path == "/usr/sbin/screencapture")
-        precondition(image.arguments == ["-i", "-J", "selection", "-t", "png", destination.path])
-        precondition(ShelfScreenCapture.screenshot.fileExtension == "png")
-        precondition(ShelfScreenCapture.recording.fileExtension == "mp4")
-        print("PASS capture tools have independent routes and formats; screenshot requests interactive selection")
+        precondition(image.arguments == ["-i", "-p", "-J", "selection"])
+        precondition(ShelfScreenCapture.screenshotApp.lastPathComponent == "Screenshot.app")
+        print("PASS capture actions use the native toolbar without capture permission and never ask for a save location")
     }
 }

@@ -496,9 +496,7 @@ struct ShelfAgendaView: View {
     @State private var openFailed = false
     @State private var selectedDate: ShelfCalendarDay?
     @State private var visibleMonth: ShelfCalendarDay?
-    @State private var pendingDayFocus: ShelfCalendarDay?
     @State private var completedReminders: [ShelfAgendaReminder.ID: ShelfAgendaReminder] = [:]
-    @FocusState private var focusedDay: ShelfCalendarDay?
     @FocusState private var focusedReminderControl: ReminderControl?
 
     private static let todayRed = Color(red: 0.80, green: 0.14, blue: 0.20)
@@ -506,6 +504,14 @@ struct ShelfAgendaView: View {
 
     private enum ReminderControl: Hashable {
         case item(ShelfAgendaReminder.ID), refresh
+    }
+
+    private struct CalendarKeyboardCell: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = nextValue() ?? value
+        }
     }
 
     static func embeddedContentHeight(for kind: AgendaKind, store: ShelfAgendaStore? = nil) -> CGFloat {
@@ -828,13 +834,32 @@ struct ShelfAgendaView: View {
                     GridRow {
                         ForEach(0..<7) { column in
                             if let date = month.weeks[row][column] {
-                                dateButton(date, isInMonth: month.contains(date),
-                                           isToday: today.start == date, isSelected: selected.start == date,
-                                           isKeyboardEntry: date == keyboardDay, calendar: calendar)
+                                if embedded && date == keyboardDay {
+                                    Color.clear.frame(height: dayCellHeight)
+                                        .anchorPreference(key: CalendarKeyboardCell.self, value: .bounds) { $0 }
+                                        .accessibilityHidden(true)
+                                } else {
+                                    dateButton(date, isInMonth: month.contains(date),
+                                               isToday: today.start == date, isSelected: selected.start == date,
+                                               isKeyboardEntry: false, calendar: calendar)
+                                        .id(date)
+                                }
                             } else {
                                 Color.clear.frame(height: dayCellHeight).accessibilityHidden(true)
                             }
                         }
+                    }
+                }
+            }
+            .overlayPreferenceValue(CalendarKeyboardCell.self) { anchor in
+                GeometryReader { geometry in
+                    if let anchor {
+                        let cell = geometry[anchor]
+                        // Keep the focusable AppKit control mounted while the selected date moves to another row or month.
+                        dateButton(keyboardDay, isInMonth: true, isToday: today.start == keyboardDay,
+                                   isSelected: selected.start == keyboardDay, isKeyboardEntry: true, calendar: calendar)
+                            .frame(width: cell.width, height: cell.height)
+                            .position(x: cell.midX, y: cell.midY)
                     }
                 }
             }
@@ -898,15 +923,6 @@ struct ShelfAgendaView: View {
         .accessibilityLabel(formattedDate(date, calendar: calendar, date: .complete))
         .accessibilityValue(isToday ? DCText("오늘") : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .focused($focusedDay, equals: day)
-        .onChange(of: isKeyboardEntry && pendingDayFocus == day, initial: true) { _, shouldFocus in
-            guard shouldFocus else { return }
-            Task { @MainActor in
-                guard pendingDayFocus == day else { return }
-                focusedDay = day
-                pendingDayFocus = nil
-            }
-        }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             guard embedded, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
             let offset: Int
@@ -921,11 +937,8 @@ struct ShelfAgendaView: View {
             let targetDay = ShelfCalendarDay(target, calendar: calendar)
             selectedDate = targetDay
             visibleMonth = targetDay
-            // Let the destination cell become the tab stop before asking SwiftUI to focus it.
-            pendingDayFocus = targetDay
             return .handled
         }
-        .id(day)
     }
 
     @ViewBuilder

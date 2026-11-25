@@ -192,6 +192,6 @@ xcrun swiftc -swift-version 6 "$repo/Sources/Host/DCLocalization.swift" "$work/A
     "$work/NotchShelfView.swift" "$work/NotchShelfDashboard.swift" "$work/NotchShelfTools.swift" "$repo/Sources/Host/ShelfCatalog.swift" "$work/NotchDropPanels.swift" \
     "$work/NotchDropController.swift" "$repo/Sources/Host/ShelfToolSession.swift" "$repo/Sources/Host/ShelfInteractionPreferences.swift" \
     "$repo/Sources/Host/ShelfAgenda.swift" "$repo/Sources/Host/ShelfWritingTools.swift" \
-    "$repo/Sources/Host/ShelfWorldClock.swift" "$repo/Sources/Host/ShelfWorldClockPicker.swift" \
+    "$repo/Sources/Host/ShelfWorldClock.swift" "$repo/Sources/Host/ShelfWorldClockPicker.swift" "$repo/Sources/Host/ShelfPhotoWidget.swift" \
     "$repo/QA/NotchPickerChecks.swift" -o "$binary"
 "$binary" "$@"

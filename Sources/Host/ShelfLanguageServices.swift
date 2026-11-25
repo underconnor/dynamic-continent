@@ -69,17 +69,68 @@ enum ShelfTranslationReadiness: Equatable, Sendable {
 }
 
 enum ShelfAskAIService {
-    @MainActor static func answer(_ question: String, using model: SystemLanguageModel) async throws -> String {
+    static let responseTokenLimit = 256
+    static let questionLimit = 3_000
+    static let contextLimit = 1_200
+    static let instructionLimit = 1_000
+    static let defaultInstructions = """
+        Answer directly, usually in two to four short sentences and in the language of the question. \
+        Use plain text and say when you are unsure. Use any supplied context as reference material.
+        """
+
+    struct Prompt: Equatable, Sendable {
+        let question: String
+        let context: String
+        let customInstructions: String
+
+        var instructions: String {
+            let custom = customInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !custom.isEmpty else { return ShelfAskAIService.defaultInstructions }
+            return ShelfAskAIService.defaultInstructions + "\n\nUser's default instructions:\n" + custom
+        }
+
+        var input: String {
+            let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedContext = context.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedContext.isEmpty else { return trimmedQuestion }
+            return "Reference context:\n\(trimmedContext)\n\nQuestion:\n\(trimmedQuestion)"
+        }
+
+        func validate() throws {
+            guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  question.count <= ShelfAskAIService.questionLimit,
+                  context.count <= ShelfAskAIService.contextLimit,
+                  customInstructions.count <= ShelfAskAIService.instructionLimit else {
+                throw ShelfAskAIProblem.invalidPrompt
+            }
+        }
+    }
+
+    @MainActor static func answer(_ prompt: Prompt, using connection: ShelfAskAIConnection,
+                                  appleModel: SystemLanguageModel = .default) async throws -> String {
         try Task.checkCancellation()
-        let session = LanguageModelSession(model: model, instructions: """
-            Answer the question directly and concisely, using the language of the question.
-            Use plain text. If you are unsure about a fact, say so.
-            """)
-        return try await session.respond(to: question, options: .init(maximumResponseTokens: 480)).content
+        try prompt.validate()
+        switch connection {
+        case .apple:
+            let session = LanguageModelSession(model: appleModel, instructions: prompt.instructions)
+            let result = try await session.respond(to: prompt.input, options: .init(maximumResponseTokens: responseTokenLimit))
+            return try checkedAnswer(result.content)
+        case .server(let server):
+            let key = server.provider == .compatible ? try ShelfAskAIKeychain.shared.read(for: server.endpoint) : nil
+            return try await ShelfAskAIHTTPClient.answer(prompt, server: server, key: key)
+        }
+    }
+
+    static func checkedAnswer(_ text: String) throws -> String {
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { throw ShelfAskAIProblem.emptyAnswer }
+        return answer
     }
 
     static func problem(for error: any Error) -> String {
         switch error {
+        case let problem as ShelfAskAIProblem:
+            problem.message
         case SystemLanguageModel.Error.assetsUnavailable:
             DCText("이 Mac의 언어 모델이 아직 준비되지 않았습니다.")
         case LanguageModelError.unsupportedLanguageOrLocale:
@@ -87,7 +138,7 @@ enum ShelfAskAIService {
         case LanguageModelError.guardrailViolation, LanguageModelError.refusal:
             DCText("Apple Intelligence가 이 질문에 답변할 수 없습니다.")
         case LanguageModelError.contextSizeExceeded:
-            DCText("질문을 줄여서 다시 시도해 주세요.")
+            DCText("질문이나 문맥을 줄여서 다시 시도해 주세요.")
         default:
             DCText("답변을 생성하지 못했습니다. 다시 시도해 주세요.")
         }
@@ -119,6 +170,12 @@ final class ShelfLanguageRequest {
     struct Submission: Equatable {
         let id = UUID()
         let text: String
+        let askAI: AskAI?
+
+        struct AskAI: Equatable {
+            let prompt: ShelfAskAIService.Prompt
+            let connection: ShelfAskAIConnection
+        }
     }
 
     enum Outcome: Equatable {
@@ -132,17 +189,21 @@ final class ShelfLanguageRequest {
     }
 
     var draft = ""
+    var context = ""
     private(set) var submission: Submission?
     private(set) var completion: Completion?
     private(set) var copied = false
 
     var canSubmit: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && submission == nil }
-    var isPreviousResult: Bool { completion.map { $0.submission.text != draft } ?? false }
+    var isPreviousResult: Bool {
+        guard let submission = completion?.submission else { return false }
+        return submission.text != draft || (submission.askAI?.prompt.context ?? "") != context
+    }
 
-    func submit() {
+    func submit(askAI: Submission.AskAI? = nil) {
         guard canSubmit else { return }
         reset()
-        submission = Submission(text: draft)
+        submission = Submission(text: askAI?.prompt.question ?? draft, askAI: askAI)
     }
 
     func finish(_ submission: Submission, with outcome: Outcome) {
@@ -159,6 +220,7 @@ final class ShelfLanguageRequest {
 
     func clear() {
         draft = ""
+        context = ""
         reset()
     }
 

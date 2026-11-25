@@ -1,4 +1,7 @@
 {
+  "거울 작게 보기": "Make Mirror Smaller",
+  "거울 크게 보기": "Make Mirror Larger",
+  "음악 서비스": "Music Service",
   "도구 편집": "Edit Tools",
   "도구 편집 완료": "Finish Editing Tools",
   "표시할 도구가 없습니다.": "No tools to show.",
@@ -15,5 +18,7 @@
   "%@ 도구 뒤로 이동": "Move %@ Later",
   "기본 도구 복원": "Restore Default Tools",
   "최근 색상 없음": "No recent color",
-  "선반의 도구 탭에 이 순서로 표시합니다.": "Tools appear in this order on the shelf."
+  "선반의 도구 탭에 이 순서로 표시합니다.": "Tools appear in this order on the shelf.",
+  "캡처할 영역이나 윈도우를 선택하세요.": "Choose the area or window to capture.",
+  "macOS 스크린샷 도구에서 녹화 옵션을 선택하세요.": "Choose a recording option in the macOS Screenshot toolbar."
 }

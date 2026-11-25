@@ -4,9 +4,9 @@ Finder 파일을 노치에 놓으면 시스템 AirDrop이 열린다. ⌥를 누�
 
 아일랜드 중앙을 클릭하면 선반이 열린다. 포인터를 옮겨도 열어 두려면 오른쪽 위 핀을 누른다. 캘린더나 미리 알림을 누르면 같은 아일랜드가 넓어지고, 왼쪽 위 뒤로가기로 이전 탭에 돌아간다. **도구 → 편집**에서 표시할 도구와 순서를 고른다. 음량·밝기 표시가 뜨면 선반은 닫힌다. **홈 → 위젯 편집**에서 날씨, 날짜, 시계, 달력, 보관함 등 필요한 위젯을 추가하고 위치를 바꾼다. **설정 → 실험실**에서 지도를 켜면 아일랜드에서 장소를 검색할 수 있다. **설정 → 파일**에서 보관함의 Markdown 체크리스트를 열 수 있다.
 
-**설정 → 일반 → 열 때 표시할 화면**에서 홈이나 마지막 화면을 고른다. **도구 추가**와 **위젯 추가**에서 이름을 검색하거나 분류별로 둘러본다. 홈은 2·3열, 도구는 3·4열로 배치할 수 있다. 번역기는 **도구 추가**, Apple Intelligence를 이용한 짧은 질문은 **설정 → 실험실 → AI에게 묻기**에서 연다.
+**설정 → 일반 → 열 때 표시할 화면**에서 홈이나 마지막 화면을 고른다. **도구 추가**와 **위젯 추가**에서 이름을 검색하거나 분류별로 둘러본다. 홈은 2·3열, 도구는 3·4열로 배치할 수 있다. 번역기는 **도구 추가**, 짧은 질문은 **설정 → 실험실 → AI에게 묻기**에서 연다.
 
-[0.3.5 변경 사항과 검증](docs/dashboard.md) · [AI 사용량 화면](docs/media/dashboard-usage-ko.png) · [이전 호버 실기 영상](docs/media/shelf-v4-hover.mp4)
+[0.3.6 변경 사항과 검증](docs/dashboard.md) · [AI 사용량 화면](docs/media/dashboard-usage-ko.png) · [이전 호버 실기 영상](docs/media/shelf-v4-hover.mp4)
 
 ## 실행
 
@@ -25,26 +25,28 @@ open "build/DerivedData/Build/Products/Debug/Dynamic Continent.app"
 1. **AirDrop** — Finder 파일을 하나 이상 노치 정중앙이나 아래 캡슐에 놓고 macOS 수신자 선택창에서 기기를 선택한다.
 2. **보관함** — 파일을 모아 빠른 보기로 확인하고 Finder로 끌어 사본을 내보낼 수 있다. Finder에서 복사한 파일 담기, 원본 위치 열기, 개별 파일명·이름 목록 복사, 일괄 AirDrop도 제공한다. 단일 정지 이미지를 미리 본 뒤 **이미지 변환**에서 PNG·JPEG 사본을 새 이름으로 저장할 수 있다.
 3. **AI 사용량**을 열면 표시하기로 한 Codex, Claude, Antigravity의 남은 한도를 한 번에 볼 수 있다. 계정에서 제공하는 기간만 표시한다. 세부 한도와 초기화 시각은 **상세 보기**에서 확인한다. **설정 → AI 사용량**에서 탭을 숨겨도 홈 위젯과 도구는 연결한 서비스의 사용량을 열 수 있다.
-4. **도구**는 빠른 메모·프롬프터·체크리스트로 시작한다. **도구 편집**에서 캘린더·미리 알림·카메라 거울·단위 변환 등을 추가하고 빼거나 순서를 바꾼다. 음악·시계·단축어는 Mac의 해당 앱을 연다. 프롬프터의 읽기 모드는 다른 앱을 작업하는 동안에도 카메라 아래에서 계속 재생한다.
+4. **도구**는 빠른 메모·프롬프터·체크리스트로 시작한다. **도구 편집**에서 캘린더·미리 알림·카메라 거울·단위 변환 등을 추가하고 빼거나 순서를 바꾼다. 음악·시계·단축어는 Mac의 해당 앱을 연다. 스크린샷과 화면 녹화는 ⌘⇧5와 같은 macOS 캡처 도구를 연다. 이미 화면 기록 권한이 있으면 스크린샷은 바로 영역을 선택하고 스페이스로 윈도우를 고를 수 있다. 저장 위치와 파일 이름은 macOS에서 관리한다. 프롬프터의 읽기 모드는 다른 앱을 작업하는 동안에도 카메라 아래에서 계속 재생한다.
 5. **설정 → 모양**에서 선반 색상 모드, 강조 색상과 크기를 고른다. **설정 → 도구**에서도 선반의 도구 배치를 편집할 수 있다. **일반**에서 한국어·English·시스템 언어를 선택하거나, 선반을 여는 포인터 위치와 트랙패드 햅틱을 조절하고 시험할 수 있다.
 
 파일을 드래그하기 어려운 경우 키보드로 선반의 **파일 선택**을 열거나 Finder의 **서비스 → Dynamic Continent에 파일 추가**를 사용할 수 있다. 파일을 보내기 전 접근 권한과 파일의 동일성을 확인한다. 원본이 다른 파일로 교체됐다면 보관함에서 제거한 뒤 다시 담아야 한다. AirDrop 수신자 선택과 전송 상태는 macOS에서 확인한다. 공유 창을 닫거나 전송을 취소하면 선반은 조용히 대기 상태로 돌아간다.
 
 ## Codex 연결
 
-Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실행하면 이 앱 전용 Application Scripts 폴더에 조회 도구를 설치한다. 노치나 설정을 열 때 도구가 공식 App Server의 `account/rateLimits/read`를 호출한다. 반환값에는 한도와 시각만 담는다. 주간 한도만 제공하는 계정도 있다. 설치한 스크립트는 로그인 항목이나 상주 서비스가 아니다. 설정에서 **연결 해제**를 누르면 이후 조회를 중단한다. 실행 중인 도우미는 제한 시간 안에서 조회를 마칠 수 있으며 앱은 그 결과를 버린다. [Codex App Server](https://developers.openai.com/codex/app-server/) · [Apple 사용자 스크립트](https://developer.apple.com/documentation/foundation/nsuserunixtask)
+Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실행한다. 설치한 도우미는 필요한 때에만 공식 App Server의 `account/rateLimits/read`를 호출하고, 앱에 한도와 관측 시각을 전달한다. 주간 한도만 제공하는 계정도 있다. 설정에서 **연결 해제**를 누르면 이후 조회를 중단한다. 진행 중인 Codex 조회도 중지한다. [Codex App Server](https://developers.openai.com/codex/app-server/)
 
-사용자 스크립트를 설치하지 않은 경우 설정에서 Codex의 `sessions` 폴더를 직접 선택할 수 있다. 앱은 로컬 한도 이벤트의 관측 시각을 사용한다. 현재 값을 읽지 못한 경우 마지막 조회 시각과 갱신 필요 상태를 표시한다.
+도우미를 설치하지 않은 경우 설정에서 Codex의 `sessions` 폴더를 직접 선택할 수 있다. 앱은 로컬 한도 이벤트의 관측 시각을 사용한다. 현재 값을 읽지 못한 경우 마지막 조회 시각과 갱신 필요 상태를 표시한다.
 
 ## Antigravity와 Claude
 
 로그인한 Mac에서 `./scripts/install-agy-usage-helper.sh` 또는 `./scripts/install-claude-usage-helper.sh`를 실행한다. **설정 → AI 사용량**에서 서비스를 선택해 연결한다. Antigravity는 터미널 `agy`의 공식 `/usage`에서 모델 그룹별 잔여량을 가져온다. Claude는 Claude Code의 대화형 `/usage`가 표시하는 세션·주간 사용률을 잔여율로 바꿔 표시한다. 계정이 제공하지 않는 기간에는 수치를 만들지 않는다. 두 조회는 모델에 프롬프트를 보내지 않는다. [Antigravity CLI](https://antigravity.google/docs/cli/headless/) · [Claude Code 명령](https://code.claude.com/docs/en/commands)
 
-이미 Antigravity 도우미를 설치한 경우 같은 설치 명령으로 업데이트할 수 있다. 최신판은 연결을 끊으면 진행 중인 로컬 CLI 조회도 중지한다. 이전 도우미에서 이미 시작된 요청은 끝까지 실행될 수 있고 앱은 그 결과를 버린다.
+기존 Codex·Claude·Antigravity 도우미는 같은 설치 명령을 다시 실행해 업데이트한다. 연결 설정은 유지된다. 새 버전은 macOS의 사용자별 백그라운드 서비스를 통해 조회를 요청하므로 이전의 스크립트 실행 상태가 메뉴 막대에 표시되지 않는다. macOS가 차단하면 **시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램**에서 도우미를 허용한 뒤 설치 명령을 다시 실행한다. 이 조회 경로는 배포용 Dynamic Continent의 서명을 확인한다. Claude와 Antigravity는 앱에서 연결을 해제하면 진행 중인 CLI 조회도 중지한다.
 
 ## 위젯과 고급 설정
 
-홈에 날씨 위젯을 추가하고 **설정 → 대시보드 → 날씨 위치 → 내 위치 사용**을 누르면 현재 위치의 날씨를 본다. **위젯 추가 → 세계 시계**에서는 원하는 도시의 시계를 같은 지역까지 여러 개 배치할 수 있다. **설정 → 고급**에서 열기 민감도, 닫기 지연, 햅틱 횟수를 조절한다.
+**설정 → 실험실 → 사진 위젯**을 켜면 홈의 **위젯 추가 → 사진**에서 여러 장을 각각 배치할 수 있다. 파일을 고르면 앱이 축소 사본을 보관한다. **도구 → 도구 편집 → 음악**에서는 Apple Music, Spotify, YouTube Music을 선택한다. **설정 → 연결**에서는 AI에게 묻기의 모델과 기본 지침을 정하고, 질문마다 참고할 문맥을 입력할 수 있다.
+
+홈에 날씨 위젯을 추가하고 **설정 → 대시보드 → 날씨 위치 → 내 위치 사용**을 누르면 현재 위치의 날씨를 본다. **위젯 추가 → 세계 시계**에서는 원하는 도시의 시계를 같은 지역까지 여러 개 배치할 수 있다. **설정 → 고급**에서 열기 민감도, 닫기 지연, 트랙패드의 한 번짜리 햅틱 패턴을 고른다.
 
 ## 빌드와 검증
 
@@ -54,7 +56,8 @@ Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실�
 | 시스템 Dynamic Island용 WidgetKit 확장 포함 | Xcode 27.3 beta 2(27C5035i)에서 `./scripts/build.sh native` 빌드 확인. 실행 기기는 macOS 27.3 이상 필요 |
 | 날씨 위치 전환·세계 시계 및 고급 설정 | `bash QA/check-weather.sh` · `bash QA/check-world-clock.sh build/world-clock-qa` · `bash QA/check-notch-picker.sh --advanced` |
 | 파일·세션 회귀 검사 | `swift test` |
-| Codex 한도·초기화·로그아웃 검사 | `xcrun swiftc -swift-version 6 -warnings-as-errors -parse-as-library Sources/Host/CodexUsageReader.swift Sources/Host/CodexUsageAppServer.swift QA/CodexUsageChecks.swift -o /tmp/dc-usage-checks && /tmp/dc-usage-checks` |
+| Codex 한도·초기화·로그아웃 검사 | `bash QA/check-codex-usage.sh` |
+| 사용량 백그라운드 서비스 연결·인증·취소와 설치 복구 | `bash QA/check-usage-agent.sh` · `bash QA/check-usage-installation.sh` |
 | 노치·캡슐 간격 및 드롭 판정 | `xcrun swiftc -parse-as-library Sources/Host/DCLocalization.swift Sources/Host/NotchDropPanels.swift QA/NotchLayoutChecks.swift -o /tmp/dc-notch-layout && /tmp/dc-notch-layout` |
 | AirDrop 창과 겹침·드롭 직전 좌표·피드백 복원 | `bash QA/check-notch-picker.sh` |
 | 네이티브 공유·재시도 액션 검사 | `bash QA/NativeShareActionChecks.sh` |
@@ -62,7 +65,7 @@ Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실�
 | Finder 서비스의 복수 선택·오류 반환 검사 | `xcrun swiftc Sources/Host/DCLocalization.swift Sources/Integration/FinderInputBridge.swift QA/FinderInputChecks.swift -o /tmp/dynamic-continent-finder-checks && /tmp/dynamic-continent-finder-checks` |
 | 일정, 미리 알림, 카메라 | `xcrun swiftc -swift-version 6 Sources/Host/DCLocalization.swift Sources/Host/ShelfAgenda.swift QA/AgendaChecks.swift -o /tmp/dc-agenda && /tmp/dc-agenda` · `bash QA/MirrorChecks.sh` |
 | 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |
-| 프롬프터의 편집 단축키, 합성 윈도우 녹화·저장 | `bash QA/check-inline-editing.sh` · `bash QA/check-screen-recording.sh` |
+| 프롬프터의 편집 단축키, 시스템 캡처 실행 방식 | `bash QA/check-inline-editing.sh` |
 | 프롬프터를 다시 읽을 때 최근 사용한 앱으로 복귀 | `python3 QA/check-host-reading-memory.py` |
 | 이미지 변환·원본 보존 | `bash QA/check-image-conversion.sh` |
 | 노치 직접 드롭 및 AirDrop 실기 | [카메라 중앙·보관함·시스템 선택창 QA](docs/notch-qa.md) |

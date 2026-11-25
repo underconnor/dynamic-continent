@@ -337,6 +337,25 @@ enum NotchPickerChecks {
         let edited = state.widgets.compactMap(\.worldClock)
         check(!controller.isInlineDetailVisible && edited[0].id == clocks[0].id && edited[0].cityName == "Beijing"
               && edited[1] == clocks[1], "editing a clock retains its identity, placement, and other clocks")
+
+        state.showsPhotoWidgets = true
+        controller.refresh()
+        button(in: widgetRoot, labeled: "Edit Widgets")!.performClick(nil)
+        addWidget.performClick(nil)
+        let photoCatalog = descendants(widgetRoot).compactMap { $0 as? ShelfCatalogView }.first!
+        let photoButton = button(in: photoCatalog, labeled: "Add Photo")!
+        photoButton.performClick(nil)
+        let beforeCancel = state.widgets
+        check(actions.last == .chooseWidgetPhoto(nil) && controller.beginNativeTool(returningToShelf: true),
+              "Labs enables a repeatable Photo entry that requests the native picker")
+        let photoPanel = NSOpenPanel()
+        keyWindow = photoPanel
+        controller.endNativeTool(closingWindow: photoPanel)
+        keyWindow = nil
+        controller.settleForCheck()
+        check(button(in: widgetRoot, labeled: "Finish Editing Widgets") != nil &&
+              widgetWindow.firstResponder === addWidget && state.widgets == beforeCancel,
+              "canceling from the Photo picker restores the Home edit controls with unchanged widgets")
     }
 
     private static func checkColdInlineSizes(_ geometry: NotchDropGeometry) async {
@@ -608,7 +627,6 @@ enum NotchPickerChecks {
         defaults.removeObject(forKey: haptics)
         defaults.removeObject(forKey: response)
         defer {
-            ShelfHapticFeedback.cancelPendingRepeat()
             method_setImplementation(method, implementation)
             imp_removeBlock(proxy)
             defaults.removeObject(forKey: haptics)
@@ -666,54 +684,22 @@ enum NotchPickerChecks {
               "disabled feedback is quiet and all enabled requests use immediate timing")
 
         defaults.set(true, forKey: haptics)
-        defaults.set(ShelfHapticResponse.doublePulse.rawValue, forKey: response)
-        var countsAtPreviewConfirmation: [Int] = []
-        await ShelfHapticFeedback.opening.playPreview { countsAtPreviewConfirmation.append(patterns.count) }
-        await ShelfHapticFeedback.dragTarget.playPreview { countsAtPreviewConfirmation.append(patterns.count) }
-        check(Array(patterns.suffix(4)) == [.generic, .generic, .alignment, .alignment] && patterns.count == 8,
-              "double-pulse previews retain both event-specific AppKit patterns")
-        defaults.set(false, forKey: haptics)
-        await ShelfHapticFeedback.opening.playPreview { countsAtPreviewConfirmation.append(patterns.count) }
-        check(countsAtPreviewConfirmation == [5, 7] && patterns.count == 8,
-              "the preview confirms the initial AppKit request once and shows no confirmation when disabled")
-        defaults.set(true, forKey: haptics)
-
-        fixtureMouse = .zero
-        controller.recheckForCheck()
-        fixtureMouse = hover
-        let start = ProcessInfo.processInfo.systemUptime
-        controller.sampleHoverForCheck(at: start)
-        controller.sampleHoverForCheck(at: start + 0.1)
-        try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 10 && Array(patterns.suffix(2)) == [.generic, .generic],
-              "opt-in hover requests one extra pulse during the same opening")
-        controller.dismissForSettings()
-        fixtureMouse = .zero
-        controller.recheckForCheck()
-        fixtureMouse = hover
-        controller.sampleHoverForCheck(at: start + 0.2)
-        controller.sampleHoverForCheck(at: start + 0.3)
-        controller.dismissForSettings()
-        try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 11 && patterns.last == .generic,
-              "dismissing a shelf cancels its trailing pulse")
-
-        controller.beginSyntheticDrop(file, at: drag)
-        controller.resetDragForCheck()
-        try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 12 && patterns.last == .alignment,
-              "ending a drag cancels its trailing pulse")
-        ShelfHapticFeedback.dragTarget.play()
-        defaults.set(false, forKey: haptics)
-        try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 13 && times.allSatisfy { $0 == .now },
-              "disabling feedback suppresses pending pulses and production uses immediate AppKit timing")
-        defaults.set(true, forKey: haptics)
+        defaults.set("doublePulse", forKey: "shelfHapticResponse")
+        defer { defaults.removeObject(forKey: "shelfHapticResponse") }
         ShelfHapticFeedback.opening.play()
-        ShelfHapticFeedback.dragTarget.play()
         try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 16 && Array(patterns.suffix(3)) == [.generic, .alignment, .alignment],
-              "a new haptic replaces the pending repeat from an older event")
+        check(patterns.count == 5 && patterns.last == .generic, "legacy repeat settings produce a single native haptic")
+        defaults.set(ShelfHapticResponse.levelChange.rawValue, forKey: response)
+        var confirmations = 0
+        ShelfHapticFeedback.opening.playPreview { confirmations += 1 }
+        ShelfHapticFeedback.dragTarget.playPreview { confirmations += 1 }
+        try? await Task.sleep(for: .milliseconds(150))
+        check(confirmations == 2 && patterns.count == 7 && Array(patterns.suffix(2)) == [.levelChange, .levelChange],
+              "level-change previews each request one native haptic and one confirmation")
+        defaults.set(false, forKey: haptics)
+        ShelfHapticFeedback.opening.playPreview { confirmations += 1 }
+        check(confirmations == 2 && patterns.count == 7, "disabled haptics suppress the preview and its confirmation")
+
     }
 
     private static func checkAdvancedInteraction(_ geometry: NotchDropGeometry) {
@@ -735,14 +721,14 @@ enum NotchPickerChecks {
         defaults.set(false, forKey: hapticsKey)
         defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: placementKey)
         check(ShelfHoverSensitivity.current().dwell == 0.08 && ShelfCloseDelay.current().duration(nearShelf: false) == 0.15 &&
-              ShelfCloseDelay.current().duration(nearShelf: true) == 0.32 && ShelfHapticResponse.current() == .singlePulse,
+              ShelfCloseDelay.current().duration(nearShelf: true) == 0.32 && ShelfHapticResponse.current() == .standard,
               "an existing installation gets the same default hover, close and haptic behavior")
         let sensitivity = ShelfHoverSensitivity.defaultsKey
         let delay = ShelfCloseDelay.defaultsKey
         let response = ShelfHapticResponse.defaultsKey
         for key in [sensitivity, delay, response] { defaults.set("unknown", forKey: key) }
         check(ShelfHoverSensitivity.current() == .standard && ShelfCloseDelay.current() == .standard &&
-              ShelfHapticResponse.current() == .singlePulse, "unknown settings fall back to the original defaults")
+              ShelfHapticResponse.current() == .standard, "unknown settings fall back to the original defaults")
 
         reducesMotion = true
         let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
@@ -820,7 +806,7 @@ enum NotchPickerChecks {
         check(!controller.isShelfVisible && controller.isNativeToolActive, "dwell cannot reopen the shelf during a native handoff")
         controller.endNativeTool()
 
-        defaults.set(ShelfHapticResponse.doublePulse.rawValue, forKey: response)
+        defaults.set(ShelfHapticResponse.levelChange.rawValue, forKey: response)
         ShelfAdvancedPreferences.reset()
         check([sensitivity, delay, response].allSatisfy { defaults.object(forKey: $0) == nil } &&
               defaults.object(forKey: hapticsKey) as? Bool == false && ShelfHoverPlacement.current() == .notch,
@@ -1439,6 +1425,18 @@ enum NotchPickerChecks {
               "compact converter opens from the taller dashboard")
         check(window.frame.height == 124 && window.frame.width >= origin.width && window.frame.maxY == geometry.shelfTop,
               "compact converter uses its own height while retaining the island width and top")
+        controller.hideInlineDetail()
+        let mirror = NSView()
+        let mirrorSize = NSSize(width: 344, height: 294)
+        check(controller.showInlineDetail(mirror, title: "Mirror", symbol: "camera", size: mirrorSize,
+                                          keepsSourceHeight: false, keepsSourceWidth: false),
+              "mirror opens with its own size from a populated shelf")
+        check(window.frame.size == mirrorSize && window.frame.maxY == geometry.shelfTop,
+              "mirror discards the source page width and height and stays below the notch")
+        controller.resizeInlineDetail(mirror, to: NSSize(width: 384, height: 324))
+        check(window.frame.size == NSSize(width: 384, height: 324), "mirror preview can expand slightly in place")
+        controller.resizeInlineDetail(mirror, to: mirrorSize)
+        check(window.frame.size == mirrorSize, "mirror can return to its smaller size")
         controller.hideInlineDetail()
         controller.dismissForSettings()
     }

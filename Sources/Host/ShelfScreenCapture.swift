@@ -1,56 +1,82 @@
 import AppKit
-import UniformTypeIdentifiers
 
 enum ShelfScreenCapture {
     case screenshot
     case recording
 
-    var fileExtension: String { self == .screenshot ? "png" : "mp4" }
+    private enum PresentationError: Error { case unexpectedExit }
 
-    @MainActor func destinationPanel() -> NSSavePanel {
-        let panel = NSSavePanel()
-        panel.title = self == .screenshot ? DCText("스크린샷 저장") : DCText("화면 녹화 저장")
-        panel.message = self == .screenshot
-            ? DCText("저장 위치를 정한 뒤 영역을 드래그하거나 스페이스 키로 윈도우를 선택하세요.")
-            : DCText("저장 위치를 정한 뒤 윈도우나 화면을 공유하면 녹화가 시작됩니다.")
-        panel.prompt = DCText("계속")
-        panel.allowedContentTypes = [self == .screenshot ? .png : .mpeg4Movie]
-        panel.isExtensionHidden = false
-        panel.canCreateDirectories = true
-        let title = self == .screenshot ? DCText("스크린샷") : DCText("화면 녹화")
-        let timestamp = Date.now.formatted(.iso8601).replacingOccurrences(of: ":", with: "-")
-        panel.nameFieldStringValue = "\(title) \(timestamp).\(fileExtension)"
-        return panel
-    }
+    static let screenshotApp = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app", isDirectory: true)
 
-    static func screenshotProcess(output: URL) -> Process {
+    static func screenshotProcess() -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        // The selection tool allows window selection with Space and cancellation with Esc.
-        // The toolbar remembers its last mode, which can be video.
-        process.arguments = ["-i", "-J", "selection", "-t", "png", output.path]
+        // Selection allows Space to switch to a window and Esc to cancel.
+        // -p uses the system's configured destination and capture preferences.
+        process.arguments = ["-i", "-p", "-J", "selection"]
+        process.standardError = FileHandle.nullDevice
         return process
     }
 
-    static func temporaryOutput(for mode: Self) throws -> URL {
-        let files = FileManager.default
-        let directory = files.temporaryDirectory.appendingPathComponent("DynamicContinentCapture-" + UUID().uuidString,
-                                                                        isDirectory: true)
-        try files.createDirectory(at: directory, withIntermediateDirectories: false)
-        return directory.appendingPathComponent("capture.\(mode.fileExtension)", isDirectory: false)
+    func usesSelectionShortcut(hasScreenAccess: Bool) -> Bool {
+        self == .screenshot && hasScreenAccess
     }
 
-    static func publish(_ output: URL, to destination: URL, allowsReplacement: Bool) throws {
-        let files = FileManager.default
-        let directory = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                      appropriateFor: destination, create: true)
-        defer { try? files.removeItem(at: directory) }
-        let staging = directory.appendingPathComponent(output.lastPathComponent)
-        try files.copyItem(at: output, to: staging)
-        if allowsReplacement && files.fileExists(atPath: destination.path) {
-            _ = try files.replaceItemAt(destination, withItemAt: staging)
-        } else if renamex_np(staging.path, destination.path, UInt32(RENAME_EXCL)) != 0 {
-            throw POSIXError(POSIXError.Code(rawValue: errno) ?? .EIO)
+    /// Return whether the shelf can reopen immediately. A toolbar action may start a recording.
+    @MainActor
+    func present() async throws -> Bool {
+        if usesSelectionShortcut(hasScreenAccess: CGPreflightScreenCaptureAccess()) {
+            let process = Self.screenshotProcess()
+            try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+                process.terminationHandler = { terminated in
+                    if terminated.terminationReason == .exit, terminated.terminationStatus == 0 {
+                        completion.resume()
+                    } else {
+                        completion.resume(throwing: PresentationError.unexpectedExit)
+                    }
+                }
+                do { try process.run() }
+                catch { completion.resume(throwing: error) }
+            }
+            return true
+        }
+
+        let workspace = NSWorkspace.shared
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.addsToRecentItems = false
+        configuration.promptsUserIfNeeded = false
+        // Screenshot owns the toolbar, recording, Stop control and destination.
+        try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+            workspace.openApplication(at: Self.screenshotApp, configuration: configuration) { _, error in
+                if let error { completion.resume(throwing: error) }
+                else { completion.resume() }
+            }
+        }
+        await Self.waitForToolbarDismissal()
+        return false
+    }
+
+    private static func waitForToolbarDismissal() async {
+        // The Screenshot launcher exits before the system toolbar appears.
+        // It can also dismiss immediately if the user presses Esc.
+        let clock = ContinuousClock()
+        let launchDeadline = clock.now.advanced(by: .seconds(2))
+        while clock.now < launchDeadline, !toolbarIsVisible {
+            guard (try? await clock.sleep(for: .milliseconds(80))) != nil else { return }
+        }
+        while toolbarIsVisible {
+            guard (try? await clock.sleep(for: .milliseconds(160))) != nil else { return }
+        }
+    }
+
+    private static var toolbarIsVisible: Bool {
+        guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        let overlayLevel = Int(CGWindowLevelForKey(.screenSaverWindow))
+        return windows.contains { window in
+            window[kCGWindowOwnerName as String] as? String == "Screenshot"
+                && (window[kCGWindowLayer as String] as? Int ?? 0) >= overlayLevel
         }
     }
 }
