@@ -1,46 +1,10 @@
 import AppKit
 
 enum ShelfScreenCapture {
-    case screenshot
-    case recording
-
-    private enum PresentationError: Error { case unexpectedExit }
-
     static let screenshotApp = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app", isDirectory: true)
 
-    static func screenshotProcess() -> Process {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        // Selection allows Space to switch to a window and Esc to cancel.
-        // -p uses the system's configured destination and capture preferences.
-        process.arguments = ["-i", "-p", "-J", "selection"]
-        process.standardError = FileHandle.nullDevice
-        return process
-    }
-
-    func usesSelectionShortcut(hasScreenAccess: Bool) -> Bool {
-        self == .screenshot && hasScreenAccess
-    }
-
-    /// Return whether the shelf can reopen immediately. A toolbar action may start a recording.
     @MainActor
-    func present() async throws -> Bool {
-        if usesSelectionShortcut(hasScreenAccess: CGPreflightScreenCaptureAccess()) {
-            let process = Self.screenshotProcess()
-            try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
-                process.terminationHandler = { terminated in
-                    if terminated.terminationReason == .exit, terminated.terminationStatus == 0 {
-                        completion.resume()
-                    } else {
-                        completion.resume(throwing: PresentationError.unexpectedExit)
-                    }
-                }
-                do { try process.run() }
-                catch { completion.resume(throwing: error) }
-            }
-            return true
-        }
-
+    static func present() async throws {
         let workspace = NSWorkspace.shared
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -54,7 +18,6 @@ enum ShelfScreenCapture {
             }
         }
         await Self.waitForToolbarDismissal()
-        return false
     }
 
     private static func waitForToolbarDismissal() async {

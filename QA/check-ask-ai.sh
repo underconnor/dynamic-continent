@@ -40,6 +40,37 @@ class Fixture(BaseHTTPRequestHandler):
     def do_POST(self):
         assert self.headers.get('Content-Type') == 'application/json'
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        expected_input = 'Reference context:\nFixture material: paper.\n\nQuestion:\nWhat is the fixture material?'
+        if self.path == '/openai/v1/chat/completions':
+            assert self.headers['Authorization'] == 'Bearer synthetic-openai-key'
+            assert self.headers.get('x-goog-api-key') is None
+            developer, user = body['messages']
+            assert developer['role'] == 'developer' and developer['content'].endswith('Use one sentence.')
+            assert user == {'role': 'user', 'content': expected_input}
+            assert body['model'] == 'gpt-5.4-mini' and body['reasoning_effort'] == 'none'
+            assert body['store'] is False and body['stream'] is False
+            assert body['max_completion_tokens'] == 256 and 'max_tokens' not in body
+            self.reply({'choices': [{'message': {'content': 'OpenAI answer.'}}]})
+            return
+        if self.path == '/claude/v1/messages':
+            assert self.headers['Authorization'] == 'Bearer synthetic-claude-key'
+            assert self.headers['anthropic-version'] == '2026-10-21'
+            assert body['model'] == 'claude-haiku-5-5' and body['max_tokens'] == 256
+            assert body['system'].endswith('Use one sentence.')
+            assert body['thinking'] == {'type': 'disabled'}
+            assert body['messages'] == [{'role': 'user', 'content': expected_input}]
+            self.reply({'content': [{'type': 'text', 'text': 'Claude answer.'}, {'type': 'thinking', 'thinking': 'Fixture'},
+                                    {'type': 'text', 'text': 'Second text block.'}]})
+            return
+        if self.path == '/gemini/v1beta/models/gemini-3.5-flash-lite:generateContent':
+            assert self.headers['x-goog-api-key'] == 'synthetic-gemini-key'
+            assert self.headers.get('Authorization') is None
+            assert body['systemInstruction']['parts'][0]['text'].endswith('Use one sentence.')
+            assert body['contents'] == [{'role': 'user', 'parts': [{'text': expected_input}]}]
+            assert body['generationConfig'] == {'maxOutputTokens': 256, 'thinkingConfig': {'thinkingLevel': 'MINIMAL'}}
+            self.reply({'candidates': [{'content': {'role': 'model', 'parts': [{'text': 'Hidden', 'thought': True},
+                                                                                {'text': 'Gemini answer.'}]}}]})
+            return
         assert body['stream'] is False
         system, question = body['messages']
         assert system['role'] == 'system' and 'two to four short sentences' in system['content']
@@ -86,7 +117,7 @@ class Fixture(BaseHTTPRequestHandler):
             answer = {'message': {'content': '  Paper.  '}, 'done': True}
 
         assert system['content'].endswith('Use one sentence.')
-        assert question['content'] == 'Reference context:\nFixture material: paper.\n\nQuestion:\nWhat is the fixture material?'
+        assert question['content'] == expected_input
         self.reply(answer)
 
 

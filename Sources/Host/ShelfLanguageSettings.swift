@@ -118,10 +118,28 @@ struct ShelfTranslationConnectionSettings: View {
 struct ShelfAskAIPreferences: DynamicProperty {
     @AppStorage("shelfAskAIProvider") var provider = ShelfAskAIProvider.apple
     @AppStorage("shelfAskAIDefaultInstructions") var instructions = ""
+    @AppStorage("shelfAskAIDefaultContext") var context = ""
     @AppStorage("shelfAskAIOllamaAddress") private var ollamaAddress = "http://127.0.0.1:11434"
     @AppStorage("shelfAskAIOllamaModel") private var ollamaModel = ""
     @AppStorage("shelfAskAICompatibleAddress") private var compatibleAddress = ""
     @AppStorage("shelfAskAICompatibleModel") private var compatibleModel = ""
+    @AppStorage("shelfAskAICustomUsesOllama") private var customUsesOllama = false
+
+    var displayedProvider: ShelfAskAIProvider {
+        get { provider == .ollama ? .compatible : provider }
+        nonmutating set {
+            if provider == .ollama { customUsesOllama = true }
+            provider = newValue == .compatible && customUsesOllama ? .ollama : newValue
+        }
+    }
+
+    var customFormat: ShelfAskAIProvider {
+        get { provider == .ollama ? .ollama : .compatible }
+        nonmutating set {
+            customUsesOllama = newValue == .ollama
+            provider = newValue
+        }
+    }
 
     var address: String {
         get { provider == .ollama ? ollamaAddress : compatibleAddress }
@@ -164,39 +182,54 @@ struct ShelfAskAIConnectionSettings: View {
     private var preferences = ShelfAskAIPreferences()
 
     private var endpoint: ShelfAskAIEndpoint? { try? ShelfAskAIEndpoint(preferences.address) }
+    private var credential: ShelfAskAICredential? { preferences.provider.credential(at: endpoint) }
 
     var body: some View {
         Section {
-            Picker(DCText("모델 제공자"), selection: preferences.$provider) {
-                ForEach(ShelfAskAIProvider.allCases, id: \.self) { provider in
+            Picker(DCText("모델 제공자"), selection: Binding(get: { preferences.displayedProvider },
+                                                              set: { preferences.displayedProvider = $0 })) {
+                ForEach(ShelfAskAIProvider.settingsChoices, id: \.self) { provider in
                     Text(provider.title).tag(provider)
                 }
             }
-            if preferences.provider == .apple {
+            if let preset = preferences.provider.preset {
+                LabeledContent(DCText("기본 모델"), value: preset.model)
+                keySettings(required: true)
+            } else if preferences.provider == .apple {
                 LabeledContent("Apple Intelligence", value: availability.shelfStatus)
                 if availability.shelfCanOpenSystemSettings {
                     Button(DCText("시스템 설정 열기"), action: openSystemSettings)
                 }
             } else {
+                Picker(DCText("API 형식"), selection: Binding(get: { preferences.customFormat }, set: { preferences.customFormat = $0 })) {
+                    Text(DCText("OpenAI 호환")).tag(ShelfAskAIProvider.compatible)
+                    Text(ShelfAskAIProvider.ollama.title).tag(ShelfAskAIProvider.ollama)
+                }
                 serverSettings
             }
-            LabeledContent(DCText("기본 지침")) {
-                TextField(DCText("기본 지침"), text: preferences.$instructions,
-                          prompt: Text(DCText("간결하게 사실을 답합니다.")), axis: .vertical)
-                    .lineLimit(2 ... 4)
-                    .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
-                    .frame(minWidth: 210, maxWidth: 300)
+            if let connectionMessage {
+                Text(connectionMessage).font(.caption).foregroundStyle(.secondary)
             }
-            if preferences.instructions.count > ShelfAskAIService.instructionLimit {
-                Text(DCText("기본 지침은 최대 %d자입니다.", ShelfAskAIService.instructionLimit))
-                    .font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup(DCText("답변 맞춤 설정")) {
+                personalizationField(DCText("기본 문맥"), text: preferences.$context,
+                                     placeholder: DCText("예: 자주 사용하는 용어나 배경 정보"))
+                if preferences.context.count > ShelfAskAIService.contextLimit {
+                    Text(DCText("기본 문맥은 최대 %d자입니다.", ShelfAskAIService.contextLimit))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                personalizationField(DCText("기본 지침"), text: preferences.$instructions,
+                                     placeholder: DCText("간결하게 사실을 답합니다."))
+                if preferences.instructions.count > ShelfAskAIService.instructionLimit {
+                    Text(DCText("기본 지침은 최대 %d자입니다.", ShelfAskAIService.instructionLimit))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         } header: {
             Label(DCText("AI에게 묻기"), systemImage: "questionmark.bubble")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(connectionDescription)
-                Text(DCText("기본 지침은 선택 사항이며 각 질문에 함께 사용됩니다."))
+                Text(DCText("기본 문맥과 지침은 선택 사항이며 각 질문에 함께 사용됩니다."))
             }
         }
         .task(id: discovery) { [discovery] in
@@ -217,10 +250,22 @@ struct ShelfAskAIConnectionSettings: View {
         case .apple:
             systemSettingsFailed ? DCText("Apple Intelligence를 설정하려면 시스템 설정을 직접 여세요.")
                 : DCText("이 Mac의 Apple Intelligence 모델로 답변합니다.")
+        case .openai, .claude, .gemini:
+            DCText("질문과 입력한 기본 문맥 및 지침은 %@ API로 전송됩니다. 사용 요금이 발생할 수 있으며 API 키는 키체인에 저장됩니다.",
+                   preferences.provider.title)
         case .ollama:
             DCText("Ollama를 실행한 뒤 설치한 모델을 선택하세요. 질문, 입력한 문맥 및 기본 지침은 지정한 서버에 전송됩니다.")
         case .compatible:
             DCText("서버의 API 기본 주소를 입력하세요. 질문, 입력한 문맥 및 기본 지침은 지정한 서버에 전송됩니다. API 키는 키체인에 저장됩니다.")
+        }
+    }
+
+    private func personalizationField(_ title: String, text: Binding<String>, placeholder: String) -> some View {
+        LabeledContent(title) {
+            TextField(title, text: text, prompt: Text(placeholder), axis: .vertical)
+                .lineLimit(2 ... 4)
+                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                .frame(minWidth: 210, maxWidth: 300)
         }
     }
 
@@ -265,20 +310,22 @@ struct ShelfAskAIConnectionSettings: View {
                 }
             }
         } else {
-            LabeledContent(DCText("API 키 (선택 사항)")) {
-                SecureField(DCText("API 키 (선택 사항)"), text: $keyDraft, prompt: Text(DCText("키 입력")))
-                    .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
-                    .frame(minWidth: 210, maxWidth: 300)
-            }
-            HStack {
-                Button(DCText("키 저장")) { updateKey(remove: false) }
-                    .disabled(endpoint == nil || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(DCText("저장된 키 삭제")) { updateKey(remove: true) }
-                    .disabled(endpoint == nil)
-            }
+            keySettings(required: false)
         }
-        if let connectionMessage {
-            Text(connectionMessage).font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private func keySettings(required: Bool) -> some View {
+        let title = required ? DCText("API 키") : DCText("API 키 (선택 사항)")
+        LabeledContent(title) {
+            SecureField(title, text: $keyDraft, prompt: Text(DCText("키 입력")))
+                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                .frame(minWidth: 210, maxWidth: 300)
+        }
+        HStack {
+            Button(DCText("키 저장")) { updateKey(remove: false) }
+                .disabled(credential == nil || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(DCText("저장된 키 삭제")) { updateKey(remove: true) }
+                .disabled(credential == nil)
         }
     }
 
@@ -296,13 +343,13 @@ struct ShelfAskAIConnectionSettings: View {
     }
 
     private func updateKey(remove: Bool) {
-        guard let endpoint else { return }
+        guard let credential else { return }
         do {
             if remove {
-                try ShelfAskAIKeychain.shared.remove(for: endpoint)
+                try ShelfAskAIKeychain.shared.remove(for: credential)
                 connectionMessage = DCText("저장된 API 키를 삭제했습니다.")
             } else {
-                try ShelfAskAIKeychain.shared.save(keyDraft, for: endpoint)
+                try ShelfAskAIKeychain.shared.save(keyDraft, for: credential)
                 connectionMessage = DCText("API 키를 키체인에 저장했습니다.")
             }
             keyDraft = ""

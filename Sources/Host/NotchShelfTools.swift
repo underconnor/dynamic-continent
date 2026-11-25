@@ -344,8 +344,7 @@ private final class ShelfToolTile: ShelfBoardTile {
             : sampledColor.map { DCText("최근 색상 %@ 복사", $0) } ?? DCText("%@ 열기", tool.title)
         setAccessibilityLabel(label)
         let hint: String? = switch (editing, tool) {
-        case (false, .screenRecording): DCText("macOS 스크린샷 도구에서 녹화 옵션을 선택하세요.")
-        case (false, .screenshot): DCText("캡처할 영역이나 윈도우를 선택하세요.")
+        case (false, .screenCapture): DCText("macOS 스크린샷 및 화면 녹화 도구를 엽니다(⇧⌘5). 영역 스크린샷 단축키는 ⇧⌘4입니다.")
         default: nil
         }
         toolTip = hint ?? label

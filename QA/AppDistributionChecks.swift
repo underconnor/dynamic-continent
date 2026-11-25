@@ -1,0 +1,120 @@
+import Foundation
+import CryptoKit
+
+@main struct AppDistributionChecks {
+    actor Fixture {
+        var release: (Data,Int)
+        var requests = [URLRequest]()
+        var activityStatus = 204
+        func setActivityStatus(_ code: Int) { activityStatus = code }
+        init(_ data: Data) { release = (data,200) }
+        func respond(_ data: Data, status: Int) { release = (data,status) }
+        func call(_ r: URLRequest, _ limit: Int) -> (Data,HTTPURLResponse) {
+            requests.append(r)
+            let (data,code) = r.url == AppDistributionAPI.activityURL ? (Data(),activityStatus) : release
+            return (data, HTTPURLResponse(url: r.url!,statusCode: code,httpVersion: nil,headerFields: nil)!)
+        }
+        func count(_ url: URL) -> Int { requests.filter { $0.url == url }.count }
+        func bodies() -> [[String:String]] {
+            requests.compactMap { r in
+                guard let body = r.httpBody else { return nil }
+                return try? JSONDecoder().decode([String:String].self, from:body)
+            }
+        }
+    }
+    @MainActor static func main() async throws {
+        let signer = Curve25519.Signing.PrivateKey()
+        let publicKey = signer.publicKey.rawRepresentation
+        func envelope(_ fields: [String:Any]) throws -> Data {
+            let raw = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+            return try JSONEncoder().encode(["payload":raw.base64EncodedString(),"signature":try signer.signature(for:raw).base64EncodedString()])
+        }
+        let fields: [String:Any] = ["schema":1, "version":"0.3.8","build":12,"minimumSystemVersion":"27.2",
+                                  "packagePath":"/releases/dynamic-continent/Dynamic-Continent-0.3.8.zip",
+                                  "sha256":AppDistributionAPI.digest(Data([1,2,3]))]
+        let data = try envelope(fields)
+        let verified = try AppDistributionAPI.verify(data,key:publicKey)
+        precondition(verified.version == "0.3.8")
+        precondition((try? AppDistributionAPI.verify(data)) == nil)
+        for (name,value) in [("packagePath","/releases/other.zip"),("sha256","short"),("version","v.8")] {
+            var invalid = fields; invalid[name]=value
+            let bad = try envelope(invalid)
+            precondition((try? AppDistributionAPI.verify(bad,key: publicKey)) == nil)
+        }
+        precondition(!AppDistributionAPI.isCompatible(verified, with: .init(majorVersion:27,minorVersion:1,patchVersion:9)))
+        let content = try await AppDistributionAPI.download(verified) { request, limit in
+            precondition(request.url?.host == "apps.flyjung.kr" && request.url?.path == verified.packagePath && limit > 1024)
+            return (Data([1,2,3]), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        precondition(content == Data([1,2,3]))
+        do {
+            _ = try await AppDistributionAPI.download(verified) { request, _ in
+                (Data([1,2,0]), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+            fatalError("Mismatched archive was accepted")
+        } catch DistributionError.authentication {}
+        print("PASS archive retrieval uses the fixed release origin and checks its digest before publishing any file")
+        let suite = "kr.flyjung.DynamicContinent.test.update." + UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        defer { prefs.removePersistentDomain(forName:suite) }
+        let fixture = Fixture(data)
+        var date = Date(timeIntervalSince1970: 1_790_000_000), offers = [SignedAppRelease]()
+        let client = AppDistribution(defaults:prefs, now:{date}, verificationKey:publicKey,
+                                     installedBuild:11, installedVersion:"0.3.7",system:.init(majorVersion:27,minorVersion:2,patchVersion:0),
+                                     fetch: { r, limit in await fixture.call(r,limit) }, offer: { offers.append($0) })
+        func settle() async throws {
+            for _ in 0..<100 {
+                if !client.checking { return }
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            fatalError("Update did not finish")
+        }
+        client.tick(); try await settle()
+        client.tick(); try await settle()
+        let initial = await fixture.count(AppDistributionAPI.manifestURL)
+        let noTracking = await fixture.count(AppDistributionAPI.activityURL)
+        precondition(initial == 1 && noTracking == 0 && offers == [verified])
+        client.check(manual:true); try await settle()
+        precondition(offers.count == 2)
+        prefs.set(false,forKey:AppDistribution.automaticKey)
+        date.addTimeInterval(86400); client.tick(); try await settle()
+        let checks = await fixture.count(AppDistributionAPI.manifestURL)
+        precondition(checks == 2)
+        var old = fields; old["build"] = 10
+        await fixture.respond(try envelope(old),status:200)
+        client.check(manual:true); try await settle()
+        precondition(offers.count == 2 && client.status == DCText("업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요."))
+        await fixture.respond(Data(),status:204)
+        client.check(manual:true); try await settle()
+        precondition(client.status == DCText("게시된 업데이트가 없습니다."))
+        client.setStatistics(true)
+        for _ in 0..<100 where !prefs.bool(forKey:"distributionInstallAcknowledged") { try await Task.sleep(for:.milliseconds(5)) }
+        client.tick()
+        date.addTimeInterval(86400)
+        client.tick()
+        for _ in 0..<100 where prefs.string(forKey:"distributionActivityDay") != AppDistributionAPI.day(date) { try await Task.sleep(for:.milliseconds(5)) }
+        let payloads = await fixture.bodies()
+        precondition(payloads.count == 2 && payloads[0].count == 3 && payloads[1].count == 2)
+        precondition(payloads[0]["install"] != nil && payloads[1]["install"] == nil)
+        precondition(payloads[0]["activity"] != payloads[1]["activity"] && payloads[0]["activity"] != payloads[0]["install"])
+        client.setStatistics(false)
+        precondition(prefs.data(forKey:"distributionActivitySecret") == nil)
+        date.addTimeInterval(86400); client.tick()
+        let ended = await fixture.count(AppDistributionAPI.activityURL)
+        precondition(ended == 2)
+        await fixture.setActivityStatus(429)
+        client.setStatistics(true)
+        for _ in 0..<100 where await fixture.count(AppDistributionAPI.activityURL) < 3 { try await Task.sleep(for:.milliseconds(5)) }
+        date.addTimeInterval(3601)
+        client.tick()
+        client.setStatistics(false); client.setStatistics(true)
+        client.tick()
+        let attemptsAfterThrottle = await fixture.count(AppDistributionAPI.activityURL)
+        precondition(attemptsAfterThrottle == 3)
+        client.setStatistics(false)
+        print("PASS failed submission and consent changes cannot cause another attempt on the same UTC date")
+        print("PASS signed release, pinned signer, constrained archive path and digest, platform minimum and anti-rollback")
+        print("PASS launch check, daily throttling, manual offer, disable, authenticated-new-version prompting and unpublished release")
+        print("PASS statistics off by default; opt-in install, separate rotating activity, daily deduplication and withdrawal")
+    }
+}

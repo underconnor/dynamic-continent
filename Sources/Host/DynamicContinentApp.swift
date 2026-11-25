@@ -67,6 +67,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleIdentifier == "kr.flyjung.DynamicContinent" {
+            AppDistribution.shared.start()
+        }
         NotchShelfPreferences.reconcilePhotoLibrary()
         FinderInputBridge.activate()
         statusMenu.delegate = self
@@ -580,8 +583,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openConnectedUsage: showUsageDetails()
         case .convertUnits:
             showTool(.unitConverter, width: 350, height: 124, focusesInput: true) { _ in ShelfUnitConverter() }
-        case .startScreenshot: startScreenCapture(.screenshot)
-        case .startScreenRecording: startScreenCapture(.recording)
+        case .openSystemCapture: openSystemCapture()
         case .sampleColor:
             let shelf = notch
             guard shelf.beginNativeTool() else { return }
@@ -628,15 +630,15 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func startScreenCapture(_ mode: ShelfScreenCapture) {
+    private func openSystemCapture() {
         let shelf = notch
         guard shelf.beginNativeTool() else { return }
         Task { @MainActor in
             do {
-                let restoresShelf = try await mode.present()
+                try await ShelfScreenCapture.present()
                 guard notch === shelf else { return }
                 // A dismissed toolbar may have started recording. Avoid putting the shelf on-screen.
-                shelf.endNativeTool(restoresShelf: restoresShelf)
+                shelf.endNativeTool(restoresShelf: false)
             } catch {
                 guard notch === shelf else { return }
                 shelf.endNativeTool()

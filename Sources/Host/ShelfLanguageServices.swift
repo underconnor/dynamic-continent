@@ -107,7 +107,8 @@ enum ShelfAskAIService {
     }
 
     @MainActor static func answer(_ prompt: Prompt, using connection: ShelfAskAIConnection,
-                                  appleModel: SystemLanguageModel = .default) async throws -> String {
+                                  appleModel: SystemLanguageModel = .default,
+                                  keychain: ShelfAskAIKeychain = .shared) async throws -> String {
         try Task.checkCancellation()
         try prompt.validate()
         switch connection {
@@ -116,7 +117,7 @@ enum ShelfAskAIService {
             let result = try await session.respond(to: prompt.input, options: .init(maximumResponseTokens: responseTokenLimit))
             return try checkedAnswer(result.content)
         case .server(let server):
-            let key = server.provider == .compatible ? try ShelfAskAIKeychain.shared.read(for: server.endpoint) : nil
+            let key = try server.credential.flatMap { try keychain.read(for: $0) }
             return try await ShelfAskAIHTTPClient.answer(prompt, server: server, key: key)
         }
     }
@@ -189,16 +190,12 @@ final class ShelfLanguageRequest {
     }
 
     var draft = ""
-    var context = ""
     private(set) var submission: Submission?
     private(set) var completion: Completion?
     private(set) var copied = false
 
     var canSubmit: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && submission == nil }
-    var isPreviousResult: Bool {
-        guard let submission = completion?.submission else { return false }
-        return submission.text != draft || (submission.askAI?.prompt.context ?? "") != context
-    }
+    var isPreviousResult: Bool { completion.map { $0.submission.text != draft } ?? false }
 
     func submit(askAI: Submission.AskAI? = nil) {
         guard canSubmit else { return }
@@ -220,7 +217,6 @@ final class ShelfLanguageRequest {
 
     func clear() {
         draft = ""
-        context = ""
         reset()
     }
 

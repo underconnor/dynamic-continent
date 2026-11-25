@@ -69,7 +69,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(.quickNote), .tool(.prompter), .tool(.checklist), .tool(.calendar), .tool(.reminders),
              .widget(.agenda), .widget(.quickNote), .widget(.reminders): .productivity
         case .tool(.mirror), .tool(.colorPicker), .tool(.copyLastColor),
-             .tool(.screenshot), .tool(.screenRecording): .capture
+             .tool(.screenCapture): .capture
         case .widget(.date), .widget(.clock), .widget(.weather), .widget(.aiUsage), .widget(.worldClock), .worldClock: .glance
         case .tool(.packingList), .widget(.tray), .widget(.packingList): .files
         case .tool(.shortcuts), .tool(.clock), .tool(.music), .tool(.unitConverter): .utilities
@@ -94,8 +94,7 @@ enum ShelfCatalogItem: Equatable {
         case .tool(.colorPicker): "screen color picker eyedropper rgb hex 화면 색상 스포이드"
         case .tool(.copyLastColor): "copy clipboard color rgb hex 복사 클립보드 색상"
         case .tool(.unitConverter): "unit convert measurement 단위 변환"
-        case .tool(.screenshot): "screenshot screen capture 스크린샷 화면 캡처"
-        case .tool(.screenRecording): "screen record video 화면 녹화 동영상"
+        case .tool(.screenCapture): "screenshot screen capture screen recording record video 스크린샷 화면 캡처 화면 녹화 동영상"
         case .tool(.translator): "translate translation language 번역 언어"
         case .tool(.askAI): "question answer Apple Intelligence on-device 질문 답변 애플 인텔리전스"
         case .tool(.packingList), .widget(.packingList): "packing file checklist 보관함 파일 체크리스트"

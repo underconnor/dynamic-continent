@@ -1,4 +1,6 @@
-# Dynamic Continent 0.3.6
+# Dynamic Continent 0.3.7 준비본
+
+[한국어 사용 매뉴얼](manual-ko.md) · [소개 페이지 초안](promo-ko.html) · [미디어](media/v037/README.md)
 
 아일랜드 안에 포인터를 두거나 클릭하면 선반이 열린다. 다시 클릭해도 현재 화면과 핀 상태를 유지한다. 선반을 열어 두려면 핀 버튼을 누른다. 핀을 해제하면 다시 일반 호버 동작으로 돌아간다. 키보드로 연 선반은 Esc로 닫는다. 음량과 밝기 표시가 뜨면 고정을 풀고 선반을 닫는다. 포인터가 같은 자리에 있는 동안에는 다시 열리지 않는다.
 
@@ -20,7 +22,7 @@
 
 ### 번역과 AI에게 묻기
 
-**도구 편집 → 도구 추가 → 번역기**에서 원문 언어와 번역할 언어를 고르고 텍스트를 입력한다. **설정 → 연결**에서 선택한 언어 조합의 설치 상태를 확인하고 필요한 언어를 내려받을 수 있다. **설정 → 실험실 → AI에게 묻기**를 켜면 실험실에서 바로 열거나 도구판에 추가할 수 있다. **설정 → 연결**에 Apple Intelligence의 준비 상태가 표시된다. 번역과 Apple 모델 답변은 Mac에서 처리한다. **설정 → 연결**에서 Ollama 또는 OpenAI 호환 서버를 선택하면 질문·직접 입력한 문맥·지침이 지정한 서버로 전송된다. [Apple 번역](https://developer.apple.com/documentation/translation/translationsession) · [Apple 온디바이스 언어 모델](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)
+**도구 편집 → 도구 추가 → 번역기**에서 원문 언어와 번역할 언어를 고르고 텍스트를 입력한다. **설정 → 연결**에서 선택한 언어 조합의 설치 상태를 확인하고 필요한 언어를 내려받을 수 있다. **설정 → 실험실 → AI에게 묻기**를 켜면 실험실에서 바로 열거나 도구판에 추가할 수 있다. **설정 → 연결 → AI에게 묻기**에서 Apple Intelligence, OpenAI (ChatGPT)·Claude·Gemini API 또는 사용자 지정 서버를 선택한다. 사용자 지정에서 OpenAI 호환 형식과 Ollama 중 하나를 고른다. **답변 맞춤 설정**의 기본 문맥과 지침은 보내는 질문마다 적용된다. 번역과 Apple Intelligence 답변은 Mac에서 처리한다. 서버 방식의 질문·기본 문맥·지침은 선택한 API에 전송되며 API 키는 키체인에 저장된다. [Apple 번역](https://developer.apple.com/documentation/translation/translationsession) · [Apple 온디바이스 언어 모델](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)
 
 ### 사진, 음악, 거울
 
@@ -30,15 +32,19 @@
 
 ### 고급 설정
 
-**설정 → 고급**에서 노치 위에 포인터를 얼마나 오래 두면 열리는지, 포인터가 벗어난 뒤 얼마나 기다렸다 닫을지 조절한다. 트랙패드 햅틱은 끄거나 기본·단계 변화 패턴을 고르고 열기와 파일 드래그 반응을 미리 느껴 볼 수 있다. 진동의 물리적 세기는 macOS가 결정한다.
+**설정 → 고급**에서 노치 위에 포인터를 얼마나 오래 두면 열리는지, 포인터가 벗어난 뒤 얼마나 기다렸다 닫을지 조절한다. 트랙패드 햅틱은 선반을 열 때와 파일을 아일랜드로 끌 때를 따로 켜고 끌 수 있다. 지원되는 Force Touch 트랙패드에 손가락을 올리고 **햅틱 테스트**를 누른다.
 
 ### 앱 정보
 
 **설정 → 앱 정보**에서 버전·빌드, 개발자 사이트, 날씨·도시·지도 데이터의 출처와 라이선스, 서비스 로고의 소유자를 확인한다.
 
-### 스크린샷과 화면 녹화
+### 스크린샷 및 화면 녹화
 
-**도구 추가 → 캡처 및 색상**에서 스크린샷과 화면 녹화를 추가한다. 두 도구는 ⌘⇧5와 같은 macOS 도구막대에서 동작한다. 캡처 또는 녹화 방식을 선택하고 시작한다. 앱에 이미 화면 기록 권한이 있으면 스크린샷은 ⌘⇧4처럼 바로 영역을 선택한다. 저장 위치는 macOS 스크린샷의 **옵션 → 저장 위치**를 따른다. Esc로 취소할 수 있다.
+**도구 추가 → 캡처 및 색상 → 화면 캡처**에서 타일 하나를 추가한다. 타일을 누르면 macOS 스크린샷 도구막대(⌘⇧5)가 열린다. 캡처 또는 녹화 모드를 선택하고 macOS에서 범위와 시작·중지를 조작한다. 영역 스크린샷을 바로 찍으려면 macOS의 ⌘⇧4를 누른다. 기본 저장 위치는 데스크탑이며, 다른 위치를 지정했다면 도구막대의 **옵션**에서 확인할 수 있다. [Apple의 Mac 화면 캡처 안내](https://support.apple.com/ko-kr/guide/mac-help/mh26782/27/mac/27)
+
+### 업데이트와 종료
+
+**설정 → 일반 → 소프트웨어 업데이트 → 지금 업데이트 확인**에서 apps.flyjung.kr의 게시 정보를 조회한다. 2026년 11월 25일 HTTPS 검사에서 앱 ZIP이 게시되지 않은 상태(HTTP 204)를 확인했다. 새 버전이 보이면 **업데이트 받기…** 또는 **나중에**를 선택한다. 일반 설정에서 **자동으로 업데이트 확인**, 기본으로 꺼진 **사용 통계 공유**, **Dynamic Continent 종료**를 사용할 수 있다. 버전과 빌드는 **설정 → 앱 정보**에서 확인한다. 이 문서는 0.3.7 빌드 11의 준비 범위를 설명한다.
 
 ## AI 사용량
 
@@ -55,6 +61,10 @@ Codex 단색 마스크는 공식 Mac 앱의 `icon-codex-light.png`에서 구름 
 [0.3.2에서 홈과 캘린더를 오가는 영상 · 5초](media/island-inline-navigation.mp4). macOS 27.2.1에서 최종 호스트와 같은 코드의 격리 앱 창만 녹화했다. 이 영상에서는 캘린더를 연결하기 전의 화면이 보인다.
 
 아래 화면의 일정·파일·한도 수치는 합성 데이터다. [오늘 일정 위젯](media/dashboard-calendar-home-ko.png) · [AI 사용량](media/dashboard-usage-ko.png) · [아일랜드 안의 월간 캘린더](media/island-calendar-inline-ko.png) · [방금 완료한 미리 알림](media/island-reminders-inline-ko.png) · [도구 판](media/island-tools-ko.png)
+
+## 0.3.7에서 확인한 AI 화면과 요청
+
+격리된 앱 창에서 한국어 질문과 답변 배치, Gemini 연결 설정의 빈 API 키 입력란을 캡처했다. Apple 온디바이스 모델은 합성 질문에 답했고, OpenAI·Claude·Gemini의 요청 형식과 키체인 연동은 합성 테스트로 확인했다. [AI에게 묻기](media/v037/ask-ai-answer-ko.png) · [AI 연결 설정](media/v037/ai-settings-ko.png)
 
 ## 0.3.6 동작 검증
 

@@ -18,6 +18,7 @@ struct ShelfAboutSettings: View {
                 Link("flyjung.kr", destination: URL(string: "https://flyjung.kr")!)
             }
         }
+        AppUpdateSettings()
         Section(DCText("데이터 출처 및 라이선스")) {
             LabeledContent(DCText("날씨 데이터")) {
                 Link("Open-Meteo", destination: ShelfWeatherAPI.license)

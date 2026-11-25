@@ -1314,7 +1314,7 @@ final class NotchDropController {
         case .openSettings, .openClock, .openShortcuts, .openMusic:
             ignoreTriggerUntilExit = true
             hideShelf()
-        case .startScreenshot, .startScreenRecording, .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openWeather, .openReminders,
+        case .openSystemCapture, .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openWeather, .openReminders,
              .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .openConnectedUsage, .convertUnits, .setMusicPlayer,
              .openPackingList, .openShelfMap, .openTranslator, .openAskAI, .chooseWidgetPhoto, .setWidgets, .setTools:
             break

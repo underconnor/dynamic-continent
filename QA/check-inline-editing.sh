@@ -22,4 +22,6 @@ xcrun swiftc -swift-version 6 \
     "$host/ShelfWritingTools.swift" "$host/ShelfEditCommands.swift" "$host/ShelfScreenCapture.swift" \
     "$host/DCLocalization.swift" "$host/AIProviderMark.swift" "$repo/QA/InlineEditingChecks.swift" \
     -o "$app/MacOS/InlineEditingChecks"
+# Keep the unhandled legacy test events and their input-method callbacks out of the current panel process.
+"$app/MacOS/InlineEditingChecks" --legacy-panel
 "$app/MacOS/InlineEditingChecks"

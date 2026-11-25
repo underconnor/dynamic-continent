@@ -46,6 +46,8 @@ struct ShelfAskAIChecks {
 
         let models = try await ShelfAskAIHTTPClient.ollamaModels(at: endpoint)
         try check(models == ["a:latest", "fixture:latest"], "Model discovery did not sort and de-duplicate")
+        try check(ShelfAskAIProvider(rawValue: "ollama") == .ollama && !ShelfAskAIProvider.settingsChoices.contains(.ollama),
+                  "The legacy Ollama value lost compatibility or became a prominent choice")
         let ollama = try ShelfAskAIProvider.ollama.connection(address: address, model: " fixture:latest ")
         let ollamaAnswer = try await ShelfAskAIService.answer(prompt, using: ollama)
         try check(ollamaAnswer == "Paper.", "Unexpected Ollama answer")
@@ -65,16 +67,16 @@ struct ShelfAskAIChecks {
             let message = ShelfAskAIService.problem(for: ShelfAskAIProblem.unauthorized)
             try check(!message.contains("synthetic-refused-key"), "Auth error exposed the credential")
         }
+        try await verifyPresets(address: address, prompt: prompt)
 
         let request = ShelfLanguageRequest()
         request.draft = prompt.question
-        request.context = prompt.context
         request.submit(askAI: .init(prompt: prompt, connection: ollama))
         guard let submission = request.submission else { throw AskAICheckFailure(message: "Request did not submit") }
-        request.context = "Edited while generating"
+        request.draft = "Edited while generating"
         request.finish(submission, with: .text(ollamaAnswer))
         try check(submission.askAI?.prompt.context == prompt.context, "The submitted context was not captured")
-        try check(request.isPreviousResult, "Edited context did not mark the answer as previous")
+        try check(request.isPreviousResult, "An edited question did not mark the answer as previous")
         request.submit(askAI: .init(prompt: prompt, connection: ollama))
         guard let cancelled = request.submission else { throw AskAICheckFailure(message: "Request did not submit again") }
         request.reset()
@@ -113,7 +115,9 @@ struct ShelfAskAIChecks {
 
     private static func verifyKeychain(bare: ShelfAskAIEndpoint, versioned: ShelfAskAIEndpoint, address: String) throws -> String {
         let service = ShelfAskAIKeychain(service: "kr.flyjung.DynamicContinent.QA.AskAI.\(UUID().uuidString)")
-        let other = try ShelfAskAIEndpoint(address + "/tenant/v1/")
+        let other = ShelfAskAICredential.custom(try ShelfAskAIEndpoint(address + "/tenant/v1/"))
+        let bare = ShelfAskAICredential.custom(bare)
+        let versioned = ShelfAskAICredential.custom(versioned)
         defer {
             try? service.remove(for: bare)
             try? service.remove(for: other)
@@ -132,5 +136,38 @@ struct ShelfAskAIChecks {
         try check(try service.read(for: other) == nil, "The separate QA key was not deleted")
         print("Ask AI macOS Keychain: create, read, update and delete passed in a unique synthetic namespace")
         return key
+    }
+
+    @MainActor private static func verifyPresets(address: String, prompt: ShelfAskAIService.Prompt) async throws {
+        let service = ShelfAskAIKeychain(service: "kr.flyjung.DynamicContinent.QA.AskAI.Presets.\(UUID().uuidString)")
+        let expected = [
+            (ShelfAskAIProvider.openai, "https://api.openai.com/v1", "gpt-5.4-mini", "OpenAI answer."),
+            (.claude, "https://api.anthropic.com/v1", "claude-haiku-5-5", "Claude answer.\nSecond text block."),
+            (.gemini, "https://generativelanguage.googleapis.com/v1beta", "gemini-3.5-flash-lite", "Gemini answer.")
+        ]
+        defer {
+            for (provider, _, _, _) in expected { try? service.remove(for: .provider(provider)) }
+        }
+        for (provider, _, _, _) in expected {
+            try check(try service.read(for: .provider(provider)) == nil, "The isolated provider already has a key")
+            try service.save("synthetic-\(provider.rawValue)-key", for: .provider(provider))
+        }
+        for (provider, publicEndpoint, model, expectedAnswer) in expected {
+            guard case .server(let configured) = try provider.connection(address: "", model: "") else {
+                throw AskAICheckFailure(message: "The preset requires a manually entered endpoint")
+            }
+            try check(configured.endpoint.url.absoluteString == publicEndpoint && configured.model == model,
+                      "The preset endpoint or default model changed unexpectedly")
+            let testEndpoint = try ShelfAskAIEndpoint(address + "/\(provider.rawValue)" + configured.endpoint.url.path)
+            let mock = ShelfAskAIConnection.Server(provider: provider, endpoint: testEndpoint, model: configured.model)
+            let answer = try await ShelfAskAIService.answer(prompt, using: .server(mock), keychain: service)
+            try check(answer == expectedAnswer, "The parser returned unexpected provider content")
+            try service.remove(for: .provider(provider))
+            do {
+                _ = try await ShelfAskAIService.answer(prompt, using: .server(mock), keychain: service)
+                throw AskAICheckFailure(message: "A preset sent a request without its provider-specific key")
+            } catch ShelfAskAIProblem.missingKey {}
+        }
+        print("OpenAI, Claude and Gemini request formats and provider-scoped Keychain items passed against loopback fixtures")
     }
 }

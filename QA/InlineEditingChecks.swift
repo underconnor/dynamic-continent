@@ -17,14 +17,15 @@ private enum InlineEditingChecks {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         Task { @MainActor in
-            await checkAppKitCommands()
-            checkCaptureModes()
+            let legacyOnly = CommandLine.arguments.contains("--legacy-panel")
+            await checkAppKitCommands(legacyOnly: legacyOnly)
+            if !legacyOnly { checkCaptureModes() }
             exit(EXIT_SUCCESS)
         }
         app.run()
     }
 
-    private static func checkAppKitCommands() async {
+    private static func checkAppKitCommands(legacyOnly: Bool) async {
         let general = NSPasteboard.general
         let generalChangeCount = general.changeCount
         let board = NSPasteboard.withUniqueName()
@@ -39,17 +40,23 @@ private enum InlineEditingChecks {
             imp_removeBlock(implementation)
             board.releaseGlobally()
         }
-        let suite = "kr.flyjung.DynamicContinent.QA.InlineEditing." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let script = "QA 프롬프터\nCafé 🌱"
-        defaults.set(script, forKey: "shelfPrompterScript")
         let root = NSMenu()
         root.addItem(withTitle: "Fixture", action: nil, keyEquivalent: "").submenu = NSMenu(title: "Fixture")
         NSApp.mainMenu = root
         let right = NSScreen.screens.map { $0.frame.maxX }.max() ?? 0
         let frame = NSRect(x: right + 1024, y: 20, width: 500, height: 300)
-        await checkPreviousPanel(frame: frame, board: board)
+        if legacyOnly {
+            await checkPreviousPanel(frame: frame, board: board)
+            precondition(general.changeCount == generalChangeCount)
+            return
+        }
+
+        let suite = "kr.flyjung.DynamicContinent.QA.InlineEditing." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let script = "QA 프롬프터\nCafé 🌱"
+        let pastedScript = "QA paste ⭐\n두 번째 줄"
+        defaults.set(script, forKey: "shelfPrompterScript")
 
         let surface = NotchInlineDetailView(onBack: {})
         let panel = NotchPanel(content: surface, level: .floating, acceptsKeyboard: true)
@@ -65,6 +72,11 @@ private enum InlineEditingChecks {
         panel.makeKey()
         precondition(NSApp.keyWindow === panel && panel.makeFirstResponder(text))
         text.setSelectedRange(NSRange(location: 0, length: 0))
+        guard let undo = text.undoManager else { preconditionFailure("The native editor has no undo manager") }
+        let groupsByEvent = undo.groupsByEvent
+        // The explicit grouping gives each in-process edit its own native undo step.
+        // Direct dispatch does not advance AppKit's outer event loop between these key events.
+        undo.groupsByEvent = false
 
         let edit = ShelfEditCommands.makeMenu()
         root.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
@@ -72,17 +84,23 @@ private enum InlineEditingChecks {
         precondition(text.selectedRange() == NSRange(location: 0, length: script.utf16.count))
         await send("c", code: 8, to: panel, focused: text)
         precondition(board.string(forType: .string) == script && text.string == script)
-        await send("x", code: 7, to: panel, focused: text)
+        await send("x", code: 7, to: panel, focused: text, undoGroup: undo)
         precondition(board.string(forType: .string) == script && text.string.isEmpty)
         await wait("Cut updates the SwiftUI binding") { defaults.string(forKey: "shelfPrompterScript") == "" }
         board.clearContents()
-        precondition(board.setString("QA paste ⭐\n두 번째 줄", forType: .string))
-        await send("v", code: 9, to: panel, focused: text)
-        await wait("Paste updates the SwiftUI binding") { defaults.string(forKey: "shelfPrompterScript") == "QA paste ⭐\n두 번째 줄" }
+        precondition(board.setString(pastedScript, forType: .string))
+        await send("v", code: 9, to: panel, focused: text, undoGroup: undo)
+        await wait("Paste updates the native editor and SwiftUI binding") {
+            text.string == pastedScript && defaults.string(forKey: "shelfPrompterScript") == pastedScript
+        }
         await send("z", code: 6, to: panel, focused: text)
-        await wait("Undo updates the SwiftUI binding") { defaults.string(forKey: "shelfPrompterScript") == "" }
+        await wait("Undo updates the native editor and SwiftUI binding") {
+            text.string.isEmpty && defaults.string(forKey: "shelfPrompterScript") == "" && undo.canRedo
+        }
         await send("Z", code: 6, shift: true, to: panel, focused: text)
-        await wait("Redo updates the SwiftUI binding") { defaults.string(forKey: "shelfPrompterScript") == "QA paste ⭐\n두 번째 줄" }
+        await wait("Redo updates the native editor and SwiftUI binding") {
+            text.string == pastedScript && defaults.string(forKey: "shelfPrompterScript") == pastedScript
+        }
         print("PASS Select All, Copy, Cut, Paste, Undo and Redo on actual Prompter with Unicode and multiline text")
 
         let previousValue = text.string
@@ -90,10 +108,19 @@ private enum InlineEditingChecks {
         precondition(text.selectedRange().length == previousValue.utf16.count)
         await send("c", code: 8, to: panel, focused: text, directlyToWindow: true)
         precondition(board.string(forType: .string) == previousValue)
-        await send("x", code: 7, to: panel, focused: text, directlyToWindow: true)
+        await send("x", code: 7, to: panel, focused: text, directlyToWindow: true, undoGroup: undo)
         await wait("panel-dispatched Cut updates the stored script") { defaults.string(forKey: "shelfPrompterScript") == "" }
-        await send("v", code: 9, to: panel, focused: text, directlyToWindow: true)
+        await send("v", code: 9, to: panel, focused: text, directlyToWindow: true, undoGroup: undo)
         await wait("panel-dispatched Paste updates the stored script") { defaults.string(forKey: "shelfPrompterScript") == previousValue }
+        await send("z", code: 6, to: panel, focused: text, directlyToWindow: true)
+        await wait("panel-dispatched Undo updates the native editor and SwiftUI binding") {
+            text.string.isEmpty && defaults.string(forKey: "shelfPrompterScript") == "" && undo.canRedo
+        }
+        await send("Z", code: 6, shift: true, to: panel, focused: text, directlyToWindow: true)
+        await wait("panel-dispatched Redo updates the native editor and SwiftUI binding") {
+            text.string == previousValue && defaults.string(forKey: "shelfPrompterScript") == previousValue
+        }
+        undo.groupsByEvent = groupsByEvent
         print("PASS physical-style Command events work through the key panel when the application menu is bypassed")
 
         let field = NSTextField(string: "inline field")
@@ -148,7 +175,7 @@ private enum InlineEditingChecks {
     }
 
     private static func send(_ letter: String, code: UInt16, shift: Bool = false, to window: NSWindow,
-                             focused: NSView? = nil, directlyToWindow: Bool = false) async {
+                             focused: NSView? = nil, directlyToWindow: Bool = false, undoGroup: UndoManager? = nil) async {
         if let focused {
             // The nonactivating fixture can lose its local key window if another
             // app launches between commands. Re-establish focus without activating.
@@ -158,18 +185,22 @@ private enum InlineEditingChecks {
                 precondition(window.makeFirstResponder(focused), "The intended test editor did not get focus")
             }
         }
+        undoGroup?.beginUndoGrouping()
         if directlyToWindow {
-            let key = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: true)!
+            let key = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: true)!
             key.flags = shift ? [.maskCommand, .maskShift] : .maskCommand
+            let characters = Array(letter.utf16)
+            key.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
             window.sendEvent(NSEvent(cgEvent: key)!)
         } else {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command,
                                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                          context: nil, characters: letter, charactersIgnoringModifiers: letter,
                                          isARepeat: false, keyCode: code)!
-            // Post to this application's queue so SwiftUI and AppKit process the normal event cycle.
-            NSApp.postEvent(event, atStart: false)
+            // Dispatch through the actual application responder chain while this offscreen panel is key.
+            NSApp.sendEvent(event)
         }
+        undoGroup?.endUndoGrouping()
         try? await Task.sleep(for: .milliseconds(40))
     }
 
@@ -182,15 +213,15 @@ private enum InlineEditingChecks {
     }
 
     private static func checkCaptureModes() {
-        precondition(ShelfScreenCapture.screenshot.usesSelectionShortcut(hasScreenAccess: true))
-        precondition(!ShelfScreenCapture.screenshot.usesSelectionShortcut(hasScreenAccess: false))
-        precondition(!ShelfScreenCapture.recording.usesSelectionShortcut(hasScreenAccess: true))
-        let image = ShelfScreenCapture.screenshotProcess()
-        precondition(NotchShelfTool.screenshot.action == .startScreenshot)
-        precondition(NotchShelfTool.screenRecording.action == .startScreenRecording)
-        precondition(image.executableURL?.path == "/usr/sbin/screencapture")
-        precondition(image.arguments == ["-i", "-p", "-J", "selection"])
+        precondition(NotchShelfTool.screenCapture.action == .openSystemCapture)
         precondition(ShelfScreenCapture.screenshotApp.lastPathComponent == "Screenshot.app")
-        print("PASS capture actions use the native toolbar without capture permission and never ask for a save location")
+        precondition(NotchShelfPreferences.decodeTools("calendar,screenRecording,music,screenshot,clock") ==
+                     [.calendar, .screenCapture, .music, .clock])
+        precondition(NotchShelfPreferences.decodeTools("screenshot,mirror") == [.screenCapture, .mirror])
+        precondition(NotchShelfPreferences.decodeTools("mirror,screenRecording") == [.mirror, .screenCapture])
+        precondition(NotchShelfPreferences.decodeTools("mirror,clock") == [.mirror, .clock])
+        precondition(NotchShelfPreferences.decodeTools(nil, legacy: "reminders,screenshot") == [.reminders, .screenCapture])
+        precondition(NotchShelfPreferences.encodeTools([.screenCapture]) == "screenCapture")
+        print("PASS unified system capture and all legacy tile positions migrate in place")
     }
 }

@@ -61,7 +61,7 @@ enum ShelfCloseDelay: String, CaseIterable {
     }
 }
 
-enum ShelfHapticResponse: String, CaseIterable {
+enum ShelfHapticResponse: String {
     case standard, levelChange
 
     static let defaultsKey = "shelfHapticPattern"
@@ -70,40 +70,41 @@ enum ShelfHapticResponse: String, CaseIterable {
     static func current(in defaults: UserDefaults = .standard) -> Self {
         defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? defaultValue
     }
-
-    var title: String {
-        switch self {
-        case .standard: DCText("기본")
-        case .levelChange: DCText("단계 변화")
-        }
-    }
 }
 
 enum ShelfAdvancedPreferences {
     static func reset(in defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: ShelfHoverSensitivity.defaultsKey)
         defaults.removeObject(forKey: ShelfCloseDelay.defaultsKey)
-        defaults.removeObject(forKey: ShelfHapticResponse.defaultsKey)
     }
 }
 
 @MainActor
-enum ShelfHapticFeedback {
+enum ShelfHapticFeedback: CaseIterable {
     case opening, dragTarget
 
     private static let log = Logger(subsystem: "kr.flyjung.DynamicContinent", category: "Haptics")
-    private static var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: NotchShelfPreferences.openingHapticsKey) as? Bool ?? true
+    var defaultsKey: String {
+        switch self {
+        case .opening: "shelfOpeningHapticEnabled"
+        case .dragTarget: "shelfFileDragHapticEnabled"
+        }
+    }
+
+    private var isEnabled: Bool {
+        let defaults = UserDefaults.standard
+        return (defaults.object(forKey: NotchShelfPreferences.openingHapticsKey) as? Bool ?? true) &&
+               (defaults.object(forKey: defaultsKey) as? Bool ?? true)
     }
 
     func play(using request: @MainActor (Self) -> Void = Self.request) {
-        guard Self.isEnabled else { return }
+        guard isEnabled else { return }
         request(self)
     }
 
-    func playPreview(onRequest: () -> Void = {}) {
-        guard !Task.isCancelled, Self.isEnabled else { return }
-        perform()
+    static func playPreview(onRequest: () -> Void = {}) {
+        guard !Task.isCancelled, let event = allCases.first(where: \.isEnabled) else { return }
+        event.perform()
         onRequest()
     }
 

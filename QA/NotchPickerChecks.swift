@@ -213,7 +213,7 @@ enum NotchPickerChecks {
         }
         let top = window.frame.maxY
         search("Screen Capture", field: toolSearch)
-        check(button(in: tools, labeled: "스크린샷 추가")?.isEnabled == true && button(in: tools, labeled: "캘린더 추가") == nil,
+        check(button(in: tools, labeled: "화면 캡처 추가")?.isEnabled == true && button(in: tools, labeled: "캘린더 추가") == nil,
               "search filters grouped tools across the active display language")
         search("화면", field: toolSearch)
         let filteredHeight = window.frame.height
@@ -224,18 +224,19 @@ enum NotchPickerChecks {
         window.sendEvent(key("\u{F701}", code: 125, to: window))
         check(window.firstResponder === button(in: tools, labeled: "화면 색상 추출 추가"),
               "Down moves from search to the first addable result")
-        window.sendEvent(key("\u{F701}", code: 125, to: window))
-        check(window.firstResponder === button(in: tools, labeled: "스크린샷 추가"), "Down advances to the next addable result")
-        window.sendEvent(key("\r", code: 36, to: window))
-        check(window.firstResponder === button(in: tools, labeled: "화면 녹화 추가"),
-              "Return adds the focused row and advances to the next addable result")
-        window.sendEvent(key("\r", code: 36, to: window))
-        check(controller.isCurrentInlineDetail(tools) && state.tools == originalTools + [.screenshot, .screenRecording] &&
-              button(in: tools, labeled: "스크린샷")?.isEnabled == false && toolSearch.stringValue == "화면" &&
-              actions.count == 2 && window.frame.height == filteredHeight,
-              "adding tools appends them once and keeps the same catalog, search and size")
         window.sendEvent(key("\u{F700}", code: 126, to: window))
         check(hasSearchFocus(toolSearch, in: window), "Up on the first addable result returns to search")
+        window.sendEvent(key("\u{F701}", code: 125, to: window))
+        window.sendEvent(key("\u{F701}", code: 125, to: window))
+        check(window.firstResponder === button(in: tools, labeled: "화면 캡처 추가"), "Down advances to the next addable result")
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(controller.isCurrentInlineDetail(tools) && state.tools == originalTools + [.screenCapture] &&
+              button(in: tools, labeled: "화면 캡처")?.isEnabled == false && toolSearch.stringValue == "화면" &&
+              actions.count == 1 && window.frame.height == filteredHeight,
+              "Return adds the unified tool once and preserves the catalog, search and size")
+        search("recording", field: toolSearch)
+        check(button(in: tools, labeled: "화면 캡처")?.isEnabled == false,
+              "recording also locates the already added native capture tool")
         search("queryinvalid123", field: toolSearch)
         check(descendants(tools).compactMap { $0 as? NSTextField }.contains {
             !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == "일치하는 항목이 없습니다."
@@ -247,7 +248,7 @@ enum NotchPickerChecks {
         try capture(root, name: "notch-add-tools-no-results-ko")
         window.sendEvent(key("\u{1B}", code: 53, to: window))
         check(!controller.isInlineDetailVisible && window.firstResponder === addTool &&
-              button(in: root, labeled: "화면 녹화 편집") != nil, "Escape returns to the edited board and restores the Add Tool control")
+              button(in: root, labeled: "화면 캡처 편집") != nil, "Escape returns to the edited board and restores the Add Tool control")
 
         controller.dismissForSettings()
         controller = makeController()
@@ -623,14 +624,15 @@ enum NotchPickerChecks {
         let defaults = UserDefaults.standard
         let haptics = NotchShelfPreferences.openingHapticsKey
         let response = ShelfHapticResponse.defaultsKey
+        let opening = ShelfHapticFeedback.opening.defaultsKey
+        let dragging = ShelfHapticFeedback.dragTarget.defaultsKey
         let previousActive = keyboardAppIsActive
-        defaults.removeObject(forKey: haptics)
-        defaults.removeObject(forKey: response)
+        let preferenceKeys = [haptics, response, opening, dragging]
+        for key in preferenceKeys { defaults.removeObject(forKey: key) }
         defer {
             method_setImplementation(method, implementation)
             imp_removeBlock(proxy)
-            defaults.removeObject(forKey: haptics)
-            defaults.removeObject(forKey: response)
+            for key in preferenceKeys { defaults.removeObject(forKey: key) }
             keyboardAppIsActive = previousActive
             defersActivationForHaptics = false
             fixtureMouse = .zero
@@ -674,31 +676,55 @@ enum NotchPickerChecks {
         check(patterns == [.generic, .generic, .alignment] && active == [false, true, false],
               "visible file guide reaches the AppKit alignment performer once")
 
+        var confirmations = 0
+        ShelfHapticFeedback.playPreview { confirmations += 1 }
+        check(patterns.last == .generic && patterns.count == 4 && confirmations == 1,
+              "one preview uses the native opening pattern when both events are enabled")
+
+        defaults.set(false, forKey: opening)
         ShelfHapticFeedback.opening.play()
-        check(patterns.last == .generic && patterns.count == 4, "settings preview uses the native opening pattern")
+        controller.beginSyntheticDrop(file, at: drag)
+        controller.resetDragForCheck()
+        ShelfHapticFeedback.playPreview { confirmations += 1 }
+        check(patterns.count == 6 && Array(patterns.suffix(2)) == [.alignment, .alignment] && confirmations == 2,
+              "disabling opening preserves file feedback and the single preview uses the remaining event")
+
+        defaults.set(false, forKey: dragging)
+        controller.beginSyntheticDrop(file, at: drag)
+        controller.resetDragForCheck()
+        ShelfHapticFeedback.playPreview { confirmations += 1 }
+        check(patterns.count == 6 && confirmations == 2, "both events off suppress their feedback and the preview")
+
+        defaults.set(true, forKey: opening)
+        ShelfHapticFeedback.opening.play()
+        controller.beginSyntheticDrop(file, at: drag)
+        controller.resetDragForCheck()
+        check(patterns.count == 7 && patterns.last == .generic, "disabling file feedback leaves opening feedback enabled")
+
+        defaults.set(true, forKey: dragging)
         defaults.set(false, forKey: haptics)
         ShelfHapticFeedback.opening.play()
         controller.beginSyntheticDrop(file, at: drag)
         controller.resetDragForCheck()
-        check(patterns.count == 4 && times == [.now, .now, .now, .now],
-              "disabled feedback is quiet and all enabled requests use immediate timing")
+        ShelfHapticFeedback.playPreview { confirmations += 1 }
+        check(patterns.count == 7 && confirmations == 2 && times.allSatisfy { $0 == .now },
+              "the master off state suppresses events and previews, and enabled requests use immediate timing")
 
         defaults.set(true, forKey: haptics)
         defaults.set("doublePulse", forKey: "shelfHapticResponse")
         defer { defaults.removeObject(forKey: "shelfHapticResponse") }
         ShelfHapticFeedback.opening.play()
         try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 5 && patterns.last == .generic, "legacy repeat settings produce a single native haptic")
+        check(patterns.count == 8 && patterns.last == .generic, "legacy repeat settings produce a single native haptic")
         defaults.set(ShelfHapticResponse.levelChange.rawValue, forKey: response)
-        var confirmations = 0
-        ShelfHapticFeedback.opening.playPreview { confirmations += 1 }
-        ShelfHapticFeedback.dragTarget.playPreview { confirmations += 1 }
+        ShelfHapticFeedback.playPreview { confirmations += 1 }
+        ShelfHapticFeedback.dragTarget.play()
         try? await Task.sleep(for: .milliseconds(150))
-        check(confirmations == 2 && patterns.count == 7 && Array(patterns.suffix(2)) == [.levelChange, .levelChange],
-              "level-change previews each request one native haptic and one confirmation")
+        check(confirmations == 3 && patterns.count == 10 && Array(patterns.suffix(2)) == [.levelChange, .levelChange],
+              "the supported previously selected feel applies to both the single preview and event feedback")
         defaults.set(false, forKey: haptics)
-        ShelfHapticFeedback.opening.playPreview { confirmations += 1 }
-        check(confirmations == 2 && patterns.count == 7, "disabled haptics suppress the preview and its confirmation")
+        ShelfHapticFeedback.playPreview { confirmations += 1 }
+        check(confirmations == 3 && patterns.count == 10, "disabled haptics suppress the preview and its confirmation")
 
     }
 
@@ -706,18 +732,28 @@ enum NotchPickerChecks {
         let defaults = UserDefaults.standard
         let placementKey = ShelfHoverPlacement.defaultsKey
         let hapticsKey = NotchShelfPreferences.openingHapticsKey
+        let opening = ShelfHapticFeedback.opening.defaultsKey
+        let dragging = ShelfHapticFeedback.dragTarget.defaultsKey
+        let response = ShelfHapticResponse.defaultsKey
         let previousPlacement = defaults.object(forKey: placementKey)
         let previousHaptics = defaults.object(forKey: hapticsKey)
+        let previousOpening = defaults.object(forKey: opening)
+        let previousDragging = defaults.object(forKey: dragging)
+        let previousResponse = defaults.object(forKey: response)
         let previousMotion = reducesMotion
         defer {
             ShelfAdvancedPreferences.reset()
             defaults.set(previousPlacement, forKey: placementKey)
             defaults.set(previousHaptics, forKey: hapticsKey)
+            defaults.set(previousOpening, forKey: opening)
+            defaults.set(previousDragging, forKey: dragging)
+            defaults.set(previousResponse, forKey: response)
             fixtureMouse = .zero
             reducesMotion = previousMotion
             systemIndicatorVisible = false
         }
         ShelfAdvancedPreferences.reset()
+        defaults.removeObject(forKey: response)
         defaults.set(false, forKey: hapticsKey)
         defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: placementKey)
         check(ShelfHoverSensitivity.current().dwell == 0.08 && ShelfCloseDelay.current().duration(nearShelf: false) == 0.15 &&
@@ -725,7 +761,6 @@ enum NotchPickerChecks {
               "an existing installation gets the same default hover, close and haptic behavior")
         let sensitivity = ShelfHoverSensitivity.defaultsKey
         let delay = ShelfCloseDelay.defaultsKey
-        let response = ShelfHapticResponse.defaultsKey
         for key in [sensitivity, delay, response] { defaults.set("unknown", forKey: key) }
         check(ShelfHoverSensitivity.current() == .standard && ShelfCloseDelay.current() == .standard &&
               ShelfHapticResponse.current() == .standard, "unknown settings fall back to the original defaults")
@@ -807,10 +842,13 @@ enum NotchPickerChecks {
         controller.endNativeTool()
 
         defaults.set(ShelfHapticResponse.levelChange.rawValue, forKey: response)
+        defaults.set(false, forKey: opening)
+        defaults.set(false, forKey: dragging)
         ShelfAdvancedPreferences.reset()
-        check([sensitivity, delay, response].allSatisfy { defaults.object(forKey: $0) == nil } &&
-              defaults.object(forKey: hapticsKey) as? Bool == false && ShelfHoverPlacement.current() == .notch,
-              "reset removes only advanced overrides and preserves the existing haptics toggle and hover placement")
+        check([sensitivity, delay].allSatisfy { defaults.object(forKey: $0) == nil } &&
+              [hapticsKey, opening, dragging].allSatisfy { defaults.object(forKey: $0) as? Bool == false } &&
+              ShelfHapticResponse.current() == .levelChange && ShelfHoverPlacement.current() == .notch,
+              "restoring shelf behavior preserves haptic off states, the saved feel and hover placement")
     }
 
     private static func checkDefaultHoverEntry(_ geometry: NotchDropGeometry) async {

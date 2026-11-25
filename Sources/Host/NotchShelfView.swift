@@ -18,8 +18,7 @@ enum NotchShelfAction: Equatable {
     case openClock
     case openMusic
     case setMusicPlayer(ShelfMusicPlayer)
-    case startScreenshot
-    case startScreenRecording
+    case openSystemCapture
     case sampleColor
     case copyLastColor
     case convertUnits
@@ -168,7 +167,7 @@ enum ShelfMusicPlayer: String, CaseIterable {
 enum NotchShelfTool: String, CaseIterable, Identifiable {
     case quickNote, prompter, checklist, mirror, calendar, reminders, shortcuts, clock, music, colorPicker, copyLastColor
     case unitConverter, packingList, map, translator, askAI
-    case screenshot, screenRecording, aiUsage
+    case screenCapture, aiUsage
 
     // Only views that open without performing an external or device action may resume on hover.
     var reopensInShelf: Bool {
@@ -194,8 +193,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .shortcuts: DCText("단축어")
         case .clock: DCText("시계")
         case .music: DCText("음악")
-        case .screenshot: DCText("스크린샷")
-        case .screenRecording: DCText("화면 녹화")
+        case .screenCapture: DCText("화면 캡처")
         case .colorPicker: DCText("화면 색상 추출")
         case .copyLastColor: DCText("색상 복사")
         case .unitConverter: DCText("단위 변환")
@@ -218,8 +216,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .shortcuts: "square.on.square"
         case .clock: "clock"
         case .music: "music.note"
-        case .screenshot: "rectangle.dashed"
-        case .screenRecording: "record.circle"
+        case .screenCapture: "camera.viewfinder"
         case .colorPicker: "eyedropper"
         case .copyLastColor: "document.on.document"
         case .unitConverter: "ruler"
@@ -242,8 +239,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .shortcuts: .openShortcuts
         case .clock: .openClock
         case .music: .openMusic
-        case .screenshot: .startScreenshot
-        case .screenRecording: .startScreenRecording
+        case .screenCapture: .openSystemCapture
         case .colorPicker: .sampleColor
         case .copyLastColor: .copyLastColor
         case .unitConverter: .convertUnits
@@ -337,7 +333,13 @@ enum NotchShelfPreferences {
 
     static func decodeTools(_ stored: String?, legacy: String? = nil) -> [NotchShelfTool] {
         guard let stored = stored ?? legacy else { return NotchShelfTool.defaultTools }
-        return validTools(stored.split(separator: ",").compactMap { NotchShelfTool(rawValue: String($0)) })
+        return validTools(stored.split(separator: ",").compactMap { key in
+            // Keep the first existing capture position when reading a board saved before 0.3.7.
+            switch key {
+            case "screenshot", "screenRecording": .screenCapture
+            default: NotchShelfTool(rawValue: String(key))
+            }
+        })
     }
 
     static func validTools(_ tools: [NotchShelfTool]) -> [NotchShelfTool] {

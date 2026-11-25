@@ -1,0 +1,14 @@
+/v1/apps/*/release.json
+  ! Cache-Control
+  Cache-Control: public, max-age=300, must-revalidate
+  X-Content-Type-Options: nosniff
+
+/releases/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Disposition: attachment
+  X-Content-Type-Options: nosniff
+
+/*
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY

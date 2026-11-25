@@ -1,19 +1,41 @@
 import Foundation
 import Security
 
-enum ShelfAskAIProvider: String, CaseIterable, Sendable {
-    case apple, ollama, compatible
+enum ShelfAskAIProvider: String, Sendable {
+    case apple, openai, claude, gemini, ollama, compatible
+
+    static let settingsChoices: [Self] = [.openai, .claude, .gemini, .compatible, .apple]
+
+    struct Preset {
+        let address: String
+        let model: String
+    }
+
+    var preset: Preset? {
+        switch self {
+        case .openai: Preset(address: "https://api.openai.com/v1", model: "gpt-5.4-mini")
+        case .claude: Preset(address: "https://api.anthropic.com/v1", model: "claude-haiku-5-5")
+        case .gemini: Preset(address: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-3.5-flash-lite")
+        case .apple, .ollama, .compatible: nil
+        }
+    }
 
     var title: String {
         switch self {
         case .apple: "Apple Intelligence"
+        case .openai: "OpenAI (ChatGPT)"
+        case .claude: "Claude"
+        case .gemini: "Gemini"
         case .ollama: "Ollama"
-        case .compatible: DCText("OpenAI 호환 서버")
+        case .compatible: DCText("사용자 지정")
         }
     }
 
     func connection(address: String, model: String) throws -> ShelfAskAIConnection {
         guard self != .apple else { return .apple }
+        if let preset {
+            return .server(.init(provider: self, endpoint: try ShelfAskAIEndpoint(preset.address), model: preset.model))
+        }
         let endpoint = try ShelfAskAIEndpoint(address)
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.utf8.count <= 256,
@@ -21,6 +43,12 @@ enum ShelfAskAIProvider: String, CaseIterable, Sendable {
             throw ShelfAskAIProblem.invalidModel
         }
         return .server(.init(provider: self, endpoint: endpoint, model: name))
+    }
+
+    func credential(at endpoint: ShelfAskAIEndpoint?) -> ShelfAskAICredential? {
+        if preset != nil { return .provider(self) }
+        if self == .compatible, let endpoint { return .custom(endpoint) }
+        return nil
     }
 }
 
@@ -32,13 +60,8 @@ enum ShelfAskAIConnection: Equatable, Sendable {
         let provider: ShelfAskAIProvider
         let endpoint: ShelfAskAIEndpoint
         let model: String
-    }
 
-    var title: String {
-        switch self {
-        case .apple: ShelfAskAIProvider.apple.title
-        case .server(let server): "\(server.provider.title) · \(server.model)"
-        }
+        var credential: ShelfAskAICredential? { provider.credential(at: endpoint) }
     }
 }
 
@@ -77,7 +100,7 @@ struct ShelfAskAIEndpoint: Equatable, Sendable {
             url.lastPathComponent == "api" ? url : url.appending(path: "api")
         case .compatible:
             url.path.isEmpty ? url.appending(path: "v1") : url
-        case .apple:
+        case .apple, .openai, .claude, .gemini:
             url
         }
     }
@@ -88,7 +111,7 @@ struct ShelfAskAIEndpoint: Equatable, Sendable {
 }
 
 enum ShelfAskAIProblem: Error, Equatable {
-    case invalidAddress, invalidModel, invalidPrompt, invalidKey, keychain
+    case invalidAddress, invalidModel, invalidPrompt, invalidKey, missingKey, keychain
     case unreachable, rejected, modelNotFound, unauthorized, rateLimited, invalidResponse, emptyAnswer
 
     var message: String {
@@ -97,6 +120,7 @@ enum ShelfAskAIProblem: Error, Equatable {
         case .invalidModel: DCText("유효한 모델 이름을 입력하세요.")
         case .invalidPrompt: DCText("질문, 문맥 또는 기본 지침을 줄여서 다시 시도해 주세요.")
         case .invalidKey: DCText("올바른 API 키를 입력하세요.")
+        case .missingKey: DCText("AI 설정에서 선택한 제공자의 API 키를 저장하세요.")
         case .keychain: DCText("키체인의 API 키에 접근하지 못했습니다.")
         case .unreachable: DCText("AI 서버에 연결할 수 없습니다. 서버 상태와 주소를 확인하세요.")
         case .rejected: DCText("AI 서버가 요청을 거절했습니다. 모델과 서버 설정을 확인하세요.")
@@ -109,19 +133,31 @@ enum ShelfAskAIProblem: Error, Equatable {
     }
 }
 
+enum ShelfAskAICredential: Sendable {
+    case provider(ShelfAskAIProvider)
+    case custom(ShelfAskAIEndpoint)
+
+    var account: String {
+        switch self {
+        case .provider(let provider): "provider:\(provider.rawValue)"
+        case .custom(let endpoint): endpoint.baseURL(for: .compatible).absoluteString
+        }
+    }
+}
+
 struct ShelfAskAIKeychain: Sendable {
     static let shared = Self(service: "kr.flyjung.DynamicContinent.ask-ai")
 
     let service: String
 
-    private func query(for endpoint: ShelfAskAIEndpoint) -> [String: Any] {
+    private func query(for credential: ShelfAskAICredential) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
-         kSecAttrAccount as String: endpoint.baseURL(for: .compatible).absoluteString]
+         kSecAttrAccount as String: credential.account]
     }
 
-    func read(for endpoint: ShelfAskAIEndpoint) throws -> String? {
-        var request = query(for: endpoint)
+    func read(for credential: ShelfAskAICredential) throws -> String? {
+        var request = query(for: credential)
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -132,11 +168,11 @@ struct ShelfAskAIKeychain: Sendable {
         return key
     }
 
-    func save(_ input: String, for endpoint: ShelfAskAIEndpoint) throws {
+    func save(_ input: String, for credential: ShelfAskAICredential) throws {
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.count <= 4_096,
               key.utf8.allSatisfy({ (33 ... 126).contains($0) }) else { throw ShelfAskAIProblem.invalidKey }
-        let request = query(for: endpoint)
+        let request = query(for: credential)
         let data = Data(key.utf8)
         var status = SecItemUpdate(request as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
@@ -147,8 +183,8 @@ struct ShelfAskAIKeychain: Sendable {
         guard status == errSecSuccess else { throw ShelfAskAIProblem.keychain }
     }
 
-    func remove(for endpoint: ShelfAskAIEndpoint) throws {
-        let status = SecItemDelete(query(for: endpoint) as CFDictionary)
+    func remove(for credential: ShelfAskAICredential) throws {
+        let status = SecItemDelete(query(for: credential) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw ShelfAskAIProblem.keychain }
     }
 }
@@ -172,12 +208,60 @@ enum ShelfAskAIHTTPClient {
         let stream = false
         let maxTokens: Int?
         let maxCompletionTokens: Int?
+        let reasoningEffort: String?
+        let store: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case model, messages, stream
+            case model, messages, stream, store
             case maxTokens = "max_tokens"
             case maxCompletionTokens = "max_completion_tokens"
+            case reasoningEffort = "reasoning_effort"
         }
+    }
+
+    private struct ClaudeRequest: Encodable {
+        let model: String
+        let messages: [Message]
+        let system: String
+        let maxTokens = ShelfAskAIService.responseTokenLimit
+        let thinking = ["type": "disabled"]
+
+        enum CodingKeys: String, CodingKey {
+            case model, messages, system, thinking
+            case maxTokens = "max_tokens"
+        }
+    }
+
+    private struct ClaudeResponse: Decodable {
+        struct Block: Decodable {
+            let type: String
+            let text: String?
+        }
+        let content: [Block]
+    }
+
+    private struct GeminiContent: Codable {
+        struct Part: Codable {
+            let text: String?
+            let thought: Bool?
+        }
+        let role: String?
+        let parts: [Part]
+    }
+
+    private struct GeminiRequest: Encodable {
+        struct Generation: Encodable {
+            let maxOutputTokens = ShelfAskAIService.responseTokenLimit
+            let thinkingConfig = ["thinkingLevel": "MINIMAL"]
+        }
+        let systemInstruction: GeminiContent
+        let contents: [GeminiContent]
+        let generationConfig = Generation()
+    }
+
+    private struct GeminiResponse: Decodable {
+        struct Candidate: Decodable { let content: GeminiContent? }
+        let candidates: [Candidate]?
     }
 
     private struct OllamaResponse: Decodable {
@@ -223,26 +307,61 @@ enum ShelfAskAIHTTPClient {
 
     static func answer(_ prompt: ShelfAskAIService.Prompt, server: ShelfAskAIConnection.Server,
                        key: String?) async throws -> String {
-        let messages = [Message(role: "system", content: prompt.instructions), Message(role: "user", content: prompt.input)]
-        let usesOllama = server.provider == .ollama
-        let url = server.endpoint.url(for: server.provider, resource: usesOllama ? "chat" : "chat/completions")
+        if server.provider.preset != nil && key == nil { throw ShelfAskAIProblem.missingKey }
+        let resource: String
+        switch server.provider {
+        case .openai, .compatible: resource = "chat/completions"
+        case .claude: resource = "messages"
+        case .gemini: resource = "models/\(server.model):generateContent"
+        case .ollama: resource = "chat"
+        case .apple: throw ShelfAskAIProblem.invalidAddress
+        }
+        let url = server.endpoint.url(for: server.provider, resource: resource)
         var request = URLRequest(url: url, timeoutInterval: 90)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        let encoder = JSONEncoder()
-        if usesOllama {
-            request.httpBody = try encoder.encode(OllamaRequest(model: server.model, messages: messages))
-            let reply = try await decode(OllamaResponse.self, for: request)
-            return try ShelfAskAIService.checkedAnswer(reply.message.content)
+        if let key {
+            if server.provider == .gemini {
+                request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            } else {
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            }
         }
-        let usesOpenAI = url.host == "api.openai.com"
-        let limit = ShelfAskAIService.responseTokenLimit
-        request.httpBody = try encoder.encode(CompatibleRequest(model: server.model, messages: messages,
-                                                                 maxTokens: usesOpenAI ? nil : limit,
-                                                                 maxCompletionTokens: usesOpenAI ? limit : nil))
-        let reply = try await decode(CompatibleResponse.self, for: request)
-        return try ShelfAskAIService.checkedAnswer(reply.choices.first?.message.content ?? "")
+        let encoder = JSONEncoder()
+        let userMessage = Message(role: "user", content: prompt.input)
+        let answer: String
+        switch server.provider {
+        case .ollama:
+            let messages = [Message(role: "system", content: prompt.instructions), userMessage]
+            request.httpBody = try encoder.encode(OllamaRequest(model: server.model, messages: messages))
+            answer = try await decode(OllamaResponse.self, for: request).message.content
+        case .openai, .compatible:
+            let isPreset = server.provider == .openai
+            let usesModernLimit = isPreset || url.host == "api.openai.com"
+            let instructionRole = isPreset ? "developer" : "system"
+            let messages = [Message(role: instructionRole, content: prompt.instructions), userMessage]
+            let limit = ShelfAskAIService.responseTokenLimit
+            request.httpBody = try encoder.encode(CompatibleRequest(model: server.model, messages: messages,
+                                                                     maxTokens: usesModernLimit ? nil : limit,
+                                                                     maxCompletionTokens: usesModernLimit ? limit : nil,
+                                                                     reasoningEffort: isPreset ? "none" : nil,
+                                                                     store: isPreset ? false : nil))
+            answer = try await decode(CompatibleResponse.self, for: request).choices.first?.message.content ?? ""
+        case .claude:
+            request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
+            request.httpBody = try encoder.encode(ClaudeRequest(model: server.model, messages: [userMessage], system: prompt.instructions))
+            let reply = try await decode(ClaudeResponse.self, for: request)
+            answer = reply.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n")
+        case .gemini:
+            let instructions = GeminiContent(role: nil, parts: [.init(text: prompt.instructions, thought: nil)])
+            let input = GeminiContent(role: "user", parts: [.init(text: prompt.input, thought: nil)])
+            request.httpBody = try encoder.encode(GeminiRequest(systemInstruction: instructions, contents: [input]))
+            let reply = try await decode(GeminiResponse.self, for: request)
+            answer = reply.candidates?.first?.content?.parts.filter { $0.thought != true }.compactMap(\.text).joined(separator: "\n") ?? ""
+        case .apple:
+            throw ShelfAskAIProblem.invalidAddress
+        }
+        return try ShelfAskAIService.checkedAnswer(answer)
     }
 
     private static func decode<Response: Decodable>(_ type: Response.Type, for request: URLRequest) async throws -> Response {

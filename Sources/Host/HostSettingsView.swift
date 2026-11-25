@@ -289,13 +289,18 @@ struct HostSettingsView: View {
                 LabeledContent {
                     HStack {
                         ShelfHapticPreviewControls(enabled: openingHaptics)
-                        Toggle(DCText("선반 및 파일 드래그 햅틱"), isOn: $openingHaptics)
+                        Toggle(DCText("트랙패드 햅틱"), isOn: $openingHaptics)
                             .toggleStyle(.switch)
                             .labelsHidden()
                     }
                 } label: {
-                    Text(DCText("선반 및 파일 드래그 햅틱")).accessibilityHidden(true)
+                    Text(DCText("트랙패드 햅틱")).accessibilityHidden(true)
                 }
+            }
+            AppUpdateSettings()
+            AppStatisticsSettings()
+            Section {
+                Button(DCText("Dynamic Continent 종료")) { NSApp.terminate(nil) }
             }
         }
     }
