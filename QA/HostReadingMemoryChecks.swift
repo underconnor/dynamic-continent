@@ -55,6 +55,7 @@ final class FixtureNotch {
     var current: FixtureHostedView?
     var reading = false
     var held = false
+    var keepsWorkVisible = false
     var size = NSSize.zero
 
     func isCurrentInlineDetail(_ view: FixtureHostedView) -> Bool { current === view }
@@ -66,6 +67,7 @@ final class FixtureNotch {
     }
     func setInlineReading(_ flag: Bool, for view: FixtureHostedView) { reading = flag }
     func setInlineInteractionHeld(_ flag: Bool, for view: FixtureHostedView) { held = flag }
+    func setInlineWorkVisible(_ flag: Bool, for view: FixtureHostedView) { keepsWorkVisible = flag }
     func resizeInlineDetail(_ view: FixtureHostedView, to size: NSSize) { self.size = size }
 }
 
@@ -100,15 +102,18 @@ enum HostReadingMemoryChecks {
         session.setReading(true)
         check(FixtureWorkspace.frontmost === editor, "system callbacks do not replace a valid reading target with a stale one")
         session.holdForPermission(true)
+        session.keepWorkVisible(true)
         session.resize(toContentHeight: 180)
-        check(shelf.held && shelf.size == NSSize(width: 436, height: 234), "current detail can hold and resize its own panel")
+        check(shelf.held && shelf.keepsWorkVisible && shelf.size == NSSize(width: 436, height: 234),
+              "current detail can hold and resize its own panel")
 
         let activations = FixtureWorkspace.activations.count
         shelf.current = FixtureHostedView()
         session.setReading(false)
         session.holdForPermission(false)
+        session.keepWorkVisible(false)
         session.resize(toPanelSize: .zero)
-        check(FixtureWorkspace.activations.count == activations && shelf.held && shelf.size.height == 234,
+        check(FixtureWorkspace.activations.count == activations && shelf.held && shelf.keepsWorkVisible && shelf.size.height == 234,
               "callbacks from replaced views cannot change the current screen or steal keyboard focus")
         session.end()
         FixtureWorkspace.postActivation(finder)
