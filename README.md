@@ -4,9 +4,9 @@ Finder 파일을 노치에 놓으면 시스템 AirDrop이 열린다. ⌥를 누�
 
 아일랜드 중앙을 클릭하면 선반이 열린다. 포인터를 옮겨도 열어 두려면 오른쪽 위 핀을 누른다. 캘린더나 미리 알림을 누르면 같은 아일랜드가 넓어지고, 왼쪽 위 뒤로가기로 이전 탭에 돌아간다. **도구 → 편집**에서 표시할 도구와 순서를 고른다. 음량·밝기 표시가 뜨면 선반은 닫힌다. **홈 → 위젯 편집**에서 날씨, 날짜, 시계, 달력, 보관함 등 필요한 위젯을 추가하고 위치를 바꾼다. **설정 → 실험실**에서 지도를 켜면 아일랜드에서 장소를 검색할 수 있다. **설정 → 파일**에서 보관함의 Markdown 체크리스트를 열 수 있다.
 
-**설정 → 일반 → 열 때 표시할 화면**에서 홈이나 마지막 화면을 고른다. **도구 추가**와 **위젯 추가**에서 이름을 검색하거나 분류별로 둘러본다. 홈은 2·3열, 도구는 3·4열로 배치할 수 있다. 번역기는 **도구 추가**, 짧은 질문은 **설정 → 실험실 → AI에게 묻기**에서 연다.
+**설정 → 일반 → 열 때 표시할 화면**에서 홈이나 마지막 탭을 고른다. 도구 탭에서 AI에게 묻기를 열고 선반을 닫으면 다음에는 도구 탭부터 시작한다. **도구 추가**와 **위젯 추가**에서 이름을 검색하거나 분류별로 둘러본다. 홈은 2·3열, 도구는 3·4열로 배치할 수 있다. 번역기는 **도구 추가**, 짧은 질문은 **설정 → 실험실 → AI에게 묻기**에서 연다.
 
-[한국어 사용 매뉴얼](docs/manual-ko.md) · [0.3.7 소개 페이지 초안](docs/promo-ko.html) · [변경 사항과 검증](docs/dashboard.md) · [데모 영상과 스틸](docs/media/v037/README.md)
+[한국어 소개](docs/promo-ko.html) · [English overview](docs/promo-en.html) · [한국어 매뉴얼](docs/manual-ko.html) · [English guide](docs/manual-en.html) · [동작 예시 영상](docs/media/v038/README.md) · [변경 사항과 검증](docs/dashboard.md)
 
 ## 실행
 
@@ -68,8 +68,8 @@ Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실�
 | 일정, 미리 알림, 카메라 | `xcrun swiftc -swift-version 6 Sources/Host/DCLocalization.swift Sources/Host/ShelfAgenda.swift QA/AgendaChecks.swift -o /tmp/dc-agenda && /tmp/dc-agenda` · `bash QA/MirrorChecks.sh` |
 | 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |
 | 프롬프터의 편집 단축키, 시스템 캡처 실행 방식 | `bash QA/check-inline-editing.sh` |
-| 업데이트 서명·새 버전 안내·통계 동의 및 철회 | `bash QA/check-app-distribution.sh` |
-| 앱별 통계·관리자 접근·라이선스 발급과 폐기 | `npm --prefix server ci` 후 `npm --prefix server test` · [서버 운영 안내](server/README.md) · [독립 보안 검토](docs/security-review.md) |
+| 업데이트 서명·새 버전 안내·통계 설정 및 철회 | `bash QA/check-app-distribution.sh` |
+| 앱별 통계·관리자 접근·라이선스 발급과 폐기 | `npm --prefix server ci` 후 `npm --prefix server test` · [서버 운영 안내](server/README.md) · [배포·라이선스 검토](docs/security-review.md) · [0.3.8 통계·운영 검토](docs/security-review-038.md) |
 | 프롬프터를 다시 읽을 때 최근 사용한 앱으로 복귀 | `python3 QA/check-host-reading-memory.py` |
 | 이미지 변환·원본 보존 | `bash QA/check-image-conversion.sh` |
 | 노치 직접 드롭 및 AirDrop 실기 | [카메라 중앙·보관함·시스템 선택창 QA](docs/notch-qa.md) |
@@ -90,3 +90,15 @@ DEVELOPER_DIR=/Applications/Xcode-27.3-beta-2.app/Contents/Developer CONFIGURATI
 Apple의 Mac 시연 영상은 0:54부터 시스템 Live Activity의 모습, 5:38부터 버튼 동작을 보여준다. 앱 소유 드롭 영역에서 받은 파일을 macOS AirDrop에 넘기는 경로는 27.2.1에서도 실행할 수 있다. [Apple 영상 0:54](https://developer.apple.com/videos/play/tech-talks/111467/?time=54) · [Apple 영상 5:38](https://developer.apple.com/videos/play/tech-talks/111467/?time=338) · [NotchNook 공식 데모](https://getnotchnook.com/)
 
 [구현 방식 비교](docs/plan-review.md) · [Live Activity 검증 범위](docs/native.md)
+
+
+## 소개 페이지와 매뉴얼 빌드
+
+소개 페이지와 매뉴얼은 브라우저에서 바로 열 수 있다. 매뉴얼을 수정하면 다음 명령으로 한국어와 영어 HTML 및 배포용 사이트를 만든다. 마지막 명령에는 빈 출력 디렉터리를 지정한다.
+
+```sh
+python3 -m venv build/promo-env
+build/promo-env/bin/pip install Markdown==3.7
+build/promo-env/bin/python scripts/render-manuals.py
+python3 scripts/package-promo.py build/promo-dist
+```

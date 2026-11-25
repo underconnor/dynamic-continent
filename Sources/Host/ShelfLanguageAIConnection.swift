@@ -112,7 +112,7 @@ struct ShelfAskAIEndpoint: Equatable, Sendable {
 
 enum ShelfAskAIProblem: Error, Equatable {
     case invalidAddress, invalidModel, invalidPrompt, invalidKey, missingKey, keychain
-    case unreachable, rejected, modelNotFound, unauthorized, rateLimited, invalidResponse, emptyAnswer
+    case unreachable, rejected, modelNotFound, unauthorized, rateLimited, serverUnavailable, invalidResponse, emptyAnswer
 
     var message: String {
         switch self {
@@ -125,8 +125,9 @@ enum ShelfAskAIProblem: Error, Equatable {
         case .unreachable: DCText("AI 서버에 연결할 수 없습니다. 서버 상태와 주소를 확인하세요.")
         case .rejected: DCText("AI 서버가 요청을 거절했습니다. 모델과 서버 설정을 확인하세요.")
         case .modelNotFound: DCText("AI 서버에서 모델이나 요청 경로를 찾을 수 없습니다.")
-        case .unauthorized: DCText("AI 서버 인증에 실패했습니다. 연결 설정에서 API 키를 확인하세요.")
+        case .unauthorized: DCText("AI 서버 인증에 실패했습니다. AI 설정에서 API 키를 확인하세요.")
         case .rateLimited: DCText("AI 서버의 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.")
+        case .serverUnavailable: DCText("AI 서버가 일시적으로 응답하지 않습니다. 잠시 후 다시 시도하세요.")
         case .invalidResponse: DCText("AI 서버가 읽을 수 없는 응답을 반환했습니다.")
         case .emptyAnswer: DCText("모델이 빈 답변을 반환했습니다.")
         }
@@ -380,6 +381,7 @@ enum ShelfAskAIHTTPClient {
         case 401, 403: throw ShelfAskAIProblem.unauthorized
         case 404: throw ShelfAskAIProblem.modelNotFound
         case 429: throw ShelfAskAIProblem.rateLimited
+        case 408, 500 ... 599: throw ShelfAskAIProblem.serverUnavailable
         default: throw ShelfAskAIProblem.rejected
         }
         guard response.expectedContentLength <= maximumBytes else { throw ShelfAskAIProblem.invalidResponse }

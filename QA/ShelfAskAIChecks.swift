@@ -66,6 +66,8 @@ struct ShelfAskAIChecks {
         } catch ShelfAskAIProblem.unauthorized {
             let message = ShelfAskAIService.problem(for: ShelfAskAIProblem.unauthorized)
             try check(!message.contains("synthetic-refused-key"), "Auth error exposed the credential")
+            try check(ShelfAskAIService.recovery(for: ShelfAskAIProblem.unauthorized) == .settings,
+                      "Authentication error suggested retry")
         }
         try await verifyPresets(address: address, prompt: prompt)
 
@@ -84,6 +86,7 @@ struct ShelfAskAIChecks {
         try check(request.completion == nil, "Cancelled work replaced the current state")
 
         for (model, expected): (String, ShelfAskAIProblem) in [("redirect", .rejected), ("absent", .modelNotFound),
+                                                               ("overloaded", .serverUnavailable),
                                                                ("corrupt", .invalidResponse), ("blank", .emptyAnswer)] {
             let connection = try ShelfAskAIProvider.ollama.connection(address: address, model: model)
             do {
@@ -93,6 +96,11 @@ struct ShelfAskAIChecks {
                 try check(error == expected, "Incorrect server error classification")
             }
         }
+
+        try check(ShelfAskAIService.recovery(for: ShelfAskAIProblem.serverUnavailable) == .retry,
+                  "A temporary service failure suggested settings")
+        try check(ShelfAskAIService.recovery(for: ShelfAskAIProblem.modelNotFound) == .settings,
+                  "A missing model suggested retry")
 
         let slow = try ShelfAskAIProvider.ollama.connection(address: address, model: "slow")
         let pending = Task { try await ShelfAskAIService.answer(barePrompt, using: slow) }

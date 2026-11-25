@@ -9,6 +9,11 @@ final class AppDistribution: ObservableObject {
     static let shared = AppDistribution()
     static let automaticKey = "distributionAutomaticChecks"
     static let statisticsKey = "distributionShareStatistics"
+    static let statisticsDefault = true
+    private static let lastCheckKey = "distributionLastCheck"
+    private static let priorDistributionKeys = [automaticKey, lastCheckKey, "distributionHighestBuild",
+        "distributionOfferedBuild", "distributionOfferedAt", "distributionActivityDay",
+        "distributionActivityAttemptDay", "distributionInstallAcknowledged", "distributionActivitySecret"]
     private let defaults: UserDefaults
     private let now: () -> Date
     private let fetch: @Sendable (URLRequest, Int) async throws -> (Data, HTTPURLResponse)
@@ -49,6 +54,11 @@ final class AppDistribution: ObservableObject {
         self.installedVersion = installedVersion
         self.system = system
         self.offer = offer
+        // Preserve the old off-by-default behavior for installations with prior distribution settings.
+        if defaults.object(forKey: Self.statisticsKey) == nil {
+            let existing = Self.priorDistributionKeys.contains { defaults.object(forKey: $0) != nil }
+            defaults.set(Self.statisticsDefault && !existing, forKey: Self.statisticsKey)
+        }
     }
 
     func start() {
@@ -75,12 +85,12 @@ final class AppDistribution: ObservableObject {
 
     func check(manual: Bool) {
         guard manual || (defaults.object(forKey: Self.automaticKey) as? Bool != false
-                         && due("distributionLastCheck", interval: 86400)) else { return }
+                         && due(Self.lastCheckKey, interval: 86400)) else { return }
         if manual { userRequested = true }
         guard !checking else { return }
         checking = true
         showStatus("업데이트 확인 중…")
-        defaults.set(now(), forKey: "distributionLastCheck")
+        defaults.set(now(), forKey: Self.lastCheckKey)
         Task {
             defer { checking = false; userRequested = false }
             do {
@@ -126,9 +136,13 @@ final class AppDistribution: ObservableObject {
         defaults.removeObject(forKey: "distributionActivitySecret")
     }
 
+    private var sharesStatistics: Bool {
+        defaults.object(forKey: Self.statisticsKey) as? Bool ?? Self.statisticsDefault
+    }
+
     private func sendActivityIfDue() {
         let day = AppDistributionAPI.day(now())
-        guard defaults.bool(forKey: Self.statisticsKey), activity == nil,
+        guard sharesStatistics, activity == nil,
               defaults.string(forKey: "distributionActivityDay") != day,
               defaults.string(forKey: "distributionActivityAttemptDay") != day else { return }
         let secret: Data
@@ -149,7 +163,7 @@ final class AppDistribution: ObservableObject {
             defer { if generation == activityGeneration { activity = nil } }
             guard !Task.isCancelled, let (_, response) = try? await fetch(request, 1024),
                   response.statusCode == 204, !Task.isCancelled,
-                  generation == activityGeneration, defaults.bool(forKey: Self.statisticsKey) else { return }
+                  generation == activityGeneration, sharesStatistics else { return }
             defaults.set(day, forKey: "distributionActivityDay")
             if includeInstall { defaults.set(true, forKey: "distributionInstallAcknowledged") }
         }
@@ -205,21 +219,25 @@ struct AppUpdateSettings: View {
 }
 
 struct AppStatisticsSettings: View {
-    @AppStorage(AppDistribution.statisticsKey) private var enabled = false
+    @ObservedObject private var service = AppDistribution.shared
+    @AppStorage(AppDistribution.statisticsKey) private var enabled = AppDistribution.statisticsDefault
     var body: some View {
         Section {
             Toggle(DCText("사용 통계 공유"), isOn: Binding(get: { enabled }, set: {
-                AppDistribution.shared.setStatistics($0)
+                service.setStatistics($0)
             }))
-            DisclosureGroup(DCText("전송하는 정보")) {
-                Text(DCText("앱은 apps.flyjung.kr(Cloudflare)에 첫 참여를 나타내는 값과 날짜별로 바뀌는 값을 보냅니다. 운영 서버는 원문 대신 합계를 보관합니다. 일별 통계는 90일간 보관합니다."))
-                Text(DCText("끄면 전송을 중단하고 이 Mac의 통계용 식별값을 삭제합니다. 앱 기능은 그대로 사용할 수 있습니다."))
+            DisclosureGroup(DCText("통계 및 업데이트 확인 정보")) {
+                Text(DCText("앱은 apps.flyjung.kr(Cloudflare)에 첫 참여 값과 UTC 날짜마다 바뀌는 값을 보냅니다. 운영 서버는 집계값만 보관하며, 일별 활성 통계는 90일간 유지합니다."))
+                Text(DCText("참여 설치 수와 일별 활성 설치 수를 추정합니다. 파일, 위치, AI 질문은 전송하지 않습니다."))
+                Text(DCText("사용 통계 공유를 끄면 통계 전송을 중단하고 이 Mac의 통계용 값을 삭제합니다. 이전에 집계된 합계는 유지됩니다."))
+                Text(DCText("업데이트 확인 요청은 Cloudflare에서 전체 요청 건수로 집계되며, 사용 통계 공유를 꺼도 포함됩니다. 설치 수나 사용자 수를 추적하는 데 쓰지 않습니다."))
+                Text(DCText("자동 요청을 중단하려면 소프트웨어 업데이트에서 ‘자동으로 업데이트 확인’을 끄세요. 직접 요청한 업데이트 확인은 집계에 포함됩니다."))
             }
             .font(.callout)
         } header: {
             Text(DCText("개인정보 보호"))
         } footer: {
-            Text(DCText("동의하면 앱 설치 수와 하루 활성 설치 수를 집계합니다. 파일, 위치, 질문 내용은 보내지 않습니다. 언제든 끌 수 있습니다."))
+            Text(DCText("새로 설치하면 사용 통계를 공유합니다. 공유를 꺼도 업데이트를 확인한 횟수는 별도로 집계됩니다."))
         }
     }
 }

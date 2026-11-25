@@ -44,8 +44,8 @@ final class NotchDropController {
         weak var focusedControl: NSView?
         var reading = false
         var held = false
+        var keepsWorkVisible = false
         var hadKeyboard = false
-        var reopenID: String?
     }
     private struct InlineReturn {
         weak var focusedControl: NSView?
@@ -91,9 +91,6 @@ final class NotchDropController {
     private var transientIndicatorUntil: TimeInterval = 0
     private var audioObservation: ShelfAudioIndicatorObservation?
     private static let pageKey = "lastNotchShelfPage"
-    private static let detailKey = "lastNotchShelfDetail"
-    private let reopenDetail: (String) -> Void
-    private var isReopeningDetail = false
     private var shelfPage = UserDefaults.standard.string(forKey: pageKey).flatMap(NotchShelfPage.init(rawValue:)) ?? .dashboard
     private var isShelfClosing = false
     private var feedback: String?
@@ -151,7 +148,6 @@ final class NotchDropController {
         shelfState: @escaping () -> NotchShelfState,
         onShelfAction: @escaping (NotchShelfAction) -> Void,
         onShelfPresented: @escaping () -> Void = {},
-        reopenDetail: @escaping (String) -> Void = { _ in },
         shareInProgress: @escaping () -> Bool = { false },
         performHaptic: @escaping @MainActor (ShelfHapticFeedback) -> Void = ShelfHapticFeedback.request
     ) {
@@ -160,9 +156,10 @@ final class NotchDropController {
         self.shelfState = shelfState
         self.onShelfAction = onShelfAction
         self.onShelfPresented = onShelfPresented
-        self.reopenDetail = reopenDetail
         self.shareInProgress = shareInProgress
         self.performHaptic = performHaptic
+        // Versions through 0.3.7 also saved the nested tool. Only the tab survives a close.
+        UserDefaults.standard.removeObject(forKey: "lastNotchShelfDetail")
         UserDefaults.standard.register(defaults: [Self.enabledDefaultsKey: true])
     }
 
@@ -228,7 +225,7 @@ final class NotchDropController {
         observe(NSApplication.didBecomeActiveNotification, in: .default) { $0.focusKeyboardShelf() }
         observe(NSApplication.didResignActiveNotification, in: .default) {
             guard $0.keyboardSession, !$0.inlineInteractionHeld else { return }
-            if $0.isShelfPinned {
+            if $0.isShelfPinned || $0.keepsInlineWorkVisible {
                 $0.keyboardSession = false
                 $0.awaitingKeyboardHaptic = false
                 $0.applicationBeforeKeyboardShelf = nil
@@ -292,9 +289,10 @@ final class NotchDropController {
     var isNativeToolActive: Bool { nativeToolSession != nil }
     var isInlineDetailVisible: Bool { isShelfVisible && !inlineDetails.isEmpty }
     private var inlineInteractionHeld: Bool { inlineDetails.last.map { $0.reading || $0.held } ?? false }
+    private var keepsInlineWorkVisible: Bool { inlineDetails.last?.keepsWorkVisible == true }
 
     func isCurrentInlineDetail(_ view: NSView) -> Bool { isInlineDetailVisible && inlineDetails.last?.view === view }
-    func isCurrentInlineDetail(id: String) -> Bool { isInlineDetailVisible && inlineDetails.last?.reopenID == id }
+    func isCurrentInlineDetail(id: NSUserInterfaceItemIdentifier) -> Bool { isInlineDetailVisible && inlineDetails.last?.view.identifier == id }
 
     func dismissForSettings() {
         ignoreTriggerUntilExit = true
@@ -345,9 +343,8 @@ final class NotchDropController {
             feedback = previousFeedback
             return
         }
-        if let page {
-            UserDefaults.standard.set(page.rawValue, forKey: Self.pageKey)
-            UserDefaults.standard.removeObject(forKey: Self.detailKey)
+        if page != nil {
+            UserDefaults.standard.set(shelfPage.rawValue, forKey: Self.pageKey)
         }
         shelfHoldTask?.cancel()
         shelfHoldTask = nil
@@ -416,23 +413,13 @@ final class NotchDropController {
         if !pushes { inlineDetails.removeAll() }
         inlineDetails.append(InlineDetail(view: view, title: title, symbol: symbol, size: size, minimumSize: minimum,
                                           focusesInput: focusesInput, onDismiss: onDismiss))
-        // A transient screen such as Add Tools reopens at its originating tab.
-        UserDefaults.standard.removeObject(forKey: Self.detailKey)
         mountInlineDetail(inlineDetails.last!, frame: frame, geometry: geometry)
         for detail in discarded.reversed() { detail.onDismiss?() }
         return true
     }
 
-    func rememberDetail(_ id: String?, for view: NSView) {
-        guard let index = inlineDetails.indices.last, inlineDetails[index].view === view else { return }
-        inlineDetails[index].reopenID = id
-        UserDefaults.standard.set(id, forKey: Self.detailKey)
-        UserDefaults.standard.set(shelfPage.rawValue, forKey: Self.pageKey)
-    }
-
     func hideInlineDetail() {
         guard isInlineDetailVisible, let geometry, let outgoing = inlineDetails.popLast() else { return }
-        UserDefaults.standard.set(inlineDetails.last?.reopenID, forKey: Self.detailKey)
         let surface = systemSurface(geometry, recheck: true)
         if surface != .clear {
             dismissForSystemSurface(surface)
@@ -477,6 +464,12 @@ final class NotchDropController {
         guard isCurrentInlineDetail(view), let index = inlineDetails.indices.last else { return }
         inlineDetails[index].held = held
         if !held { outsideSince = nil }
+    }
+
+    func setInlineWorkVisible(_ visible: Bool, for view: NSView) {
+        guard isCurrentInlineDetail(view), let index = inlineDetails.indices.last else { return }
+        inlineDetails[index].keepsWorkVisible = visible
+        if !visible { outsideSince = nil }
     }
 
     func resizeInlineDetail(_ view: NSView, to requestedSize: NSSize) {
@@ -563,7 +556,7 @@ final class NotchDropController {
     }
 
     private func focusMountedInlineDetail(_ detail: InlineDetail) {
-        guard !detail.reading && !detail.held && !isReopeningDetail else { return }
+        guard !detail.reading && !detail.held else { return }
         if detail.focusesInput || detail.hadKeyboard {
             if let frontmost = NSWorkspace.shared.frontmostApplication,
                frontmost.processIdentifier != NSRunningApplication.current.processIdentifier {
@@ -759,7 +752,7 @@ final class NotchDropController {
             } else {
                 cancelIslandClick()
             }
-            if isShelfVisible && !isShelfPinned && !inlineInteractionHeld
+            if isShelfVisible && !isShelfPinned && !inlineInteractionHeld && !keepsInlineWorkVisible
                 && !isIsland && !shelfPanel.frame.contains(point) {
                 keyboardSession = false
                 shelfHoldTask?.cancel()
@@ -962,7 +955,7 @@ final class NotchDropController {
             if !ignoreTriggerUntilExit && (inTrigger || inPresentedShelf) {
                 presentShelf(recheckSystemPriority: true)
             }
-        } else if keyboardSession || isShelfPinned || inlineInteractionHeld || isReturningFromInline {
+        } else if keyboardSession || isShelfPinned || inlineInteractionHeld || keepsInlineWorkVisible || isReturningFromInline {
             outsideSince = nil
         } else if shelfHoldTask == nil {
             let crossingOldPage = previousPageRegion.map { now < $0.expires && $0.frame.contains(mouse) } ?? false
@@ -1189,15 +1182,8 @@ final class NotchDropController {
                 ShelfHapticFeedback.opening.play(using: performHaptic)
             }
         }
-        if opensHome {
-            UserDefaults.standard.set(NotchShelfPage.dashboard.rawValue, forKey: Self.pageKey)
-            UserDefaults.standard.removeObject(forKey: Self.detailKey)
-        } else if opening, let id = UserDefaults.standard.string(forKey: Self.detailKey) {
-            // Mount the saved screen without activating the app on hover.
-            isReopeningDetail = true
-            reopenDetail(id)
-            isReopeningDetail = false
-            if !isInlineDetailVisible { UserDefaults.standard.removeObject(forKey: Self.detailKey) }
+        if opening {
+            UserDefaults.standard.set(shelfPage.rawValue, forKey: Self.pageKey)
         }
         if firstOpening || reopening || (previousPage != shelfPage && (isDashboardVisible || isUsagePageVisible)) {
             onShelfPresented()
@@ -1304,7 +1290,6 @@ final class NotchDropController {
         outsideSince = nil
         shelfPage = page
         UserDefaults.standard.set(page.rawValue, forKey: Self.pageKey)
-        UserDefaults.standard.removeObject(forKey: Self.detailKey)
         updateShelf()
         if isDashboardVisible || isUsagePageVisible { onShelfPresented() }
     }

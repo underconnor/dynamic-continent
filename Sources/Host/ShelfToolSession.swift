@@ -76,6 +76,11 @@ final class ShelfToolSession {
         shelf?.setInlineInteractionHeld(held, for: view)
     }
 
+    func keepWorkVisible(_ visible: Bool) {
+        guard isCurrent, let view else { return }
+        shelf?.setInlineWorkVisible(visible, for: view)
+    }
+
     func end() {
         acceptsInitialSize = false
         initialSize = nil

@@ -3,271 +3,140 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dynamic Continent — Mac의 노치 선반</title>
-  <meta name="description" content="Mac 화면 위에서 일정과 파일을 열고 자주 쓰는 도구를 모으는 Dynamic Continent. 0.3.7 준비본 소개와 실제 앱 데모.">
-  <style>
-    :root {
-      color-scheme: light;
-      --ink: #16182b;
-      --muted: #565969;
-      --accent: #4634a7;
-      --paper: #f6f5f2;
-      --line: #dcd9e2;
-      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-    }
-    *, *::before, *::after { box-sizing: border-box; }
-    html { background: var(--paper); }
-    body { margin: 0; color: var(--ink); line-height: 1.65; word-break: keep-all; overflow-wrap: break-word; }
-    a { color: var(--accent); text-underline-offset: .21em; }
-    :focus-visible { outline: 3px solid #654ee5; outline-offset: 4px; }
-    .wrap { width: min(1200px, calc(100% - 80px)); margin-inline: auto; }
-    .skip {
-      position: absolute; z-index: 2; top: 8px; left: 8px;
-      padding: .7rem 1rem; background: white; transform: translateY(-160%);
-    }
-    .skip:focus { transform: none; }
-    .site-header { border-bottom: 1px solid var(--line); }
-    .site-header .wrap {
-      min-height: 76px; display: flex; flex-wrap: wrap; align-items: center;
-      justify-content: space-between; gap: 8px 24px; padding-block: 10px;
-    }
-    .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 750; }
-    .brand img { width: 35px; height: 35px; }
-    nav { display: flex; flex-wrap: wrap; gap: 0 22px; font-size: .9rem; }
-    nav a { color: var(--ink); padding-block: 7px; }
-    .hero {
-      display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: clamp(28px, 5vw, 78px);
-      align-items: center; padding-block: clamp(46px, 8vw, 112px) clamp(40px, 6vw, 82px);
-    }
-    .edition { color: var(--accent); font-size: .86rem; font-weight: 750; margin: 0 0 1rem; }
-    h1, h2, h3, p, figure { margin: 0; }
-    h1, h2, h3 { line-height: 1.14; letter-spacing: -.04em; text-wrap: balance; overflow-wrap: anywhere; }
-    h1 { font-size: clamp(2.65rem, 5.15vw, 5rem); margin-bottom: 1.25rem; font-weight: 800; }
-    h2 { font-size: clamp(2rem, 3.7vw, 3.15rem); margin-bottom: .8rem; }
-    h3 { font-size: clamp(1.3rem, 2.1vw, 1.75rem); margin-bottom: .6rem; }
-    .lead { color: var(--muted); font-size: clamp(1rem, 1.55vw, 1.2rem); max-width: 28ch; }
-    .links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 1.55rem; }
-    .primary {
-      display: inline-flex; align-items: center; min-height: 44px; padding: .65rem 1.15rem;
-      text-decoration: none; color: white; background: var(--accent); border-radius: 9px; font-weight: 700;
-    }
-    .hero-figure {
-      margin: 0; min-width: 0; padding: clamp(10px, 1.55vw, 20px);
-      border: 1px solid #d6cfee; border-radius: 24px;
-      background: linear-gradient(150deg, #e9e4f7, #ded7f5 72%, #e7e2f7);
-    }
-    video { display: block; width: 100%; height: auto; aspect-ratio: 4/3; background: #11182a; border-radius: 13px; }
-    figcaption { margin-top: .7rem; font-size: .875rem; color: var(--muted); }
-    .hero-figure figcaption { padding-inline: .2rem; color: #423a60; }
-    .hero-figure figcaption a { white-space: nowrap; }
-    .strip {
-      display: grid; grid-template-columns: 1.15fr .85fr; gap: clamp(26px, 7vw, 94px);
-      padding-block: clamp(22px, 5vw, 65px);
-      border-block: 1px solid var(--line);
-    }
-    .steps { margin: .85rem 0 0; padding-left: 1.4rem; }
-    .steps li + li { margin-top: .4rem; }
-    .motion h2, .handoff h2 { font-size: clamp(1.6rem, 2.8vw, 2.05rem); }
-    button { font: inherit; cursor: pointer; }
-    .motion button {
-      min-height: 44px; border: 1px solid #aaa0ca; border-radius: 8px;
-      padding: .42rem .85rem; background: white; color: var(--accent); font-weight: 700;
-    }
-    .motion figure { margin-top: 1rem; max-width: 450px; }
-    .motion img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 9px; }
-    .motion details { margin-top: 1rem; }
-    summary { cursor: pointer; color: var(--accent); font-weight: 700; padding-block: .35rem; }
-    details p { margin-top: .5rem; }
-    .showcase { margin-block: clamp(44px, 7vw, 88px); }
-    .showcase > p { color: var(--muted); max-width: 49ch; }
-    .cards { margin-top: 1.8rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-    .card {
-      display: flex; flex-direction: column; min-width: 0;
-      background: #fff; border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
-    }
-    .card .copy { padding: clamp(19px, 3vw, 34px); }
-    .card p { color: var(--muted); }
-    .card p + p { margin-top: .8rem; }
-    .card figure { margin-top: auto; background: #eeebf6; padding: clamp(14px, 3vw, 28px); }
-    .card img { display: block; width: 100%; height: auto; }
-    .card figcaption { color: #49455e; }
-    .release {
-      background: #1c1a31; color: #f8f6ff; padding-block: clamp(32px, 6vw, 65px);
-    }
-    .release .wrap { display: grid; grid-template-columns: .85fr 1.15fr; align-items: start; gap: 28px 66px; }
-    .release h2 { margin: 0; }
-    .release p { color: #e1ddec; max-width: 58ch; }
-    .release p + p { margin-top: .85rem; }
-    .release a { color: #e3d9ff; }
-    footer { padding-block: 28px; color: var(--muted); font-size: .9rem; }
-    @media (max-width: 850px) {
-      .hero { grid-template-columns: 1fr; }
-      .hero-figure { width: min(100%, 660px); }
-      .lead { max-width: 44ch; }
-    }
-    @media (max-width: 620px) {
-      .wrap { width: calc(100% - 36px); }
-      .site-header .wrap { min-height: 70px; }
-      nav { gap: 0 14px; }
-      .cards, .strip, .release .wrap { grid-template-columns: 1fr; }
-    }
-  </style>
+  <meta name="description" content="캘린더, Finder 파일, 자주 쓰는 도구를 Mac의 노치에서 여세요. Dynamic Continent의 기능, 동작 예시, 공개 배포 상태를 확인할 수 있습니다.">
+  <title>Dynamic Continent — Mac 노치 선반</title>
+  <link rel="icon" href="media/app-icon.png">
+  <link rel="alternate" hreflang="en" href="promo-en.html">
+  <link rel="alternate" hreflang="ko" href="promo-ko.html">
+  <link rel="alternate" hreflang="x-default" href="./">
+  <link rel="stylesheet" href="promo.css">
+  <script defer src="promo.js"></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
   <header class="site-header">
-    <div class="wrap">
+    <div class="navbar wrap">
       <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="35" height="35">Dynamic Continent</a>
-      <nav aria-label="페이지 안내">
-        <a href="#demo">데모</a>
-        <a href="#features">기능</a>
-        <a href="manual-ko.md">사용 매뉴얼</a>
+      <nav class="nav-links" aria-label="페이지 안내">
+        <a href="#demo">동작 예시</a>
+        <a href="#features">주요 기능</a>
+        <a href="#release">배포 안내</a>
+        <div class="language" role="group" aria-label="언어 선택">
+          <a href="promo-en.html" lang="en" hreflang="en" data-language="en">English</a>
+          <a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko" aria-current="page">한국어</a>
+        </div>
       </nav>
     </div>
   </header>
-  <main id="main">
+
+  <main id="main" tabindex="-1">
     <section class="hero wrap" aria-labelledby="hero-title">
-      <div>
-        <p class="edition">macOS 27.2 이상 · 0.3.7 빌드 11 준비본</p>
-        <h1 id="hero-title">Mac의 노치에<br>나만의 선반</h1>
-        <p class="lead">노치를 열어 오늘 일정을 보고, 파일을 보내고, 자주 쓰는 도구를 꺼내세요.</p>
-        <div class="links">
-          <a class="primary" id="play-demo" href="#demo">데모 영상 보기</a>
-          <a href="manual-ko.md">사용 매뉴얼</a>
+      <div class="hero-copy">
+        <p class="kicker">Mac용 노치 선반</p>
+        <h1 id="hero-title">Mac 화면 위에<span>작업 공간 하나 더</span></h1>
+        <p>노치에서 다음 일정을 확인하고, Finder 파일을 보내거나 담고, 자주 쓰는 도구를 바로 꺼내세요.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#demo">선반 동작 보기</a>
+          <a class="quiet-link" href="manual-ko.html">사용 매뉴얼</a>
         </div>
       </div>
-      <figure class="hero-figure" id="demo">
-        <video controls playsinline preload="metadata" poster="media/v037/demo-poster-ko.png"
-               aria-label="홈에서 캘린더를 열고 화면 캡처 도구를 검색하는 무음 데모" aria-describedby="demo-note">
-          <source src="media/v037/dynamic-continent-demo-ko.mp4" type="video/mp4">
-          <a href="media/v037/dynamic-continent-demo-ko.mp4">MP4 파일 열기</a>
-        </video>
-        <figcaption id="demo-note">10초 · 무음. 처음 3.4초는 0.3.2에서 녹화한 동작이며, 이후에는 예시 정지 화면이 나옵니다. <a href="#transcript">영상 설명</a></figcaption>
+      <figure class="demo" id="demo">
+        <div class="demo-frame">
+          <video id="demo-video" width="980" height="780" muted playsinline loop preload="none"
+                 poster="media/v038/notch-motion-ko.webp"
+                 aria-label="홈과 캘린더, Finder 파일 드롭의 작동 예시" aria-describedby="demo-note"
+                 data-motion="media/v038/notch-motion-ko.mp4"></video>
+        </div>
+        <figcaption>
+          <div class="demo-line">
+            <span id="demo-note">동작을 재현한 무음 영상 · 예시 데이터</span>
+            <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="영상 재생" data-pause="일시 정지" hidden>
+              <span class="motion-icon" aria-hidden="true"></span><span class="motion-label">영상 재생</span>
+            </button>
+          </div>
+          <noscript><a href="media/v038/notch-motion-ko.mp4">동작 예시 MP4 열기</a></noscript>
+          <details class="transcript" id="transcript">
+            <summary>영상 설명</summary>
+            <p>물리 노치 아래에서 검은 홈 선반이 열립니다. 홈의 캘린더를 선택하면 월간 달력과 선택한 날의 일정이 나타납니다. Finder 파일을 노치에 놓으면 macOS AirDrop 창이 열리고, Option을 누른 채 놓으면 같은 파일이 보관함에 담깁니다.</p>
+          </details>
+        </figcaption>
       </figure>
     </section>
 
-    <section class="strip wrap" aria-label="파일과 데모 더 보기">
-      <div class="handoff">
-        <h2>파일은 어디에 둘까요?</h2>
-        <ol class="steps">
-          <li><strong>지금 보낼 때</strong> Finder 파일을 노치에 놓고 macOS AirDrop 창에서 받는 기기를 고릅니다.</li>
-          <li><strong>나중에 쓸 때</strong> Option(⌥)을 누른 채 놓으면 보관함에 담깁니다. 파일을 미리 보거나 Finder로 끌어 사본을 저장할 수 있습니다.</li>
-        </ol>
-      </div>
-      <div class="motion">
-        <h2>홈과 캘린더 사이</h2>
-        <button id="motion-toggle" type="button" aria-controls="motion-figure" aria-expanded="false" hidden>3초 GIF 보기</button>
-        <figure id="motion-figure" hidden>
-          <img id="motion-image" src="media/v037/demo-poster-ko.png" width="720" height="540"
-               alt="홈에서 캘린더를 열면 같은 선반이 커지고, 왼쪽 위 뒤로 버튼을 누르면 홈으로 돌아옵니다.">
-        </figure>
-        <noscript><p><a href="media/v037/island-calendar-motion-ko.gif">3초 GIF 파일 열기</a></p></noscript>
-        <details id="transcript">
-          <summary>영상 설명</summary>
-          <p><strong>0–3.4초 · 실제 앱 녹화.</strong> 검은 선반의 홈에 캘린더, 보관함, 빠른 메모, 미리 알림이 보입니다. 캘린더를 열면 같은 선반이 넓어지며 월간 달력이 나타납니다. 캘린더 미연결 안내가 보이고, 왼쪽 위 뒤로 버튼을 누르면 홈으로 돌아갑니다.</p>
-          <p><strong>3.4–6.7초 · 예시 정지 화면.</strong> 월간 달력에서 24일이 빨간색으로 선택돼 있고, 오른쪽에 두 개의 예시 일정이 보입니다.</p>
-          <p><strong>6.7–10초 · 0.3.7 도구 검색 화면.</strong> ‘화면’으로 검색하면 ‘화면 색상 추출’과 ‘화면 캡처’가 표시됩니다. ‘화면 캡처’ 타일에서 macOS 도구막대를 열어 스크린샷 또는 화면 녹화를 선택할 수 있습니다.</p>
-          <p>GIF에는 처음 3.4초의 앱 동작이 한 번 재생됩니다.</p>
-        </details>
-      </div>
-    </section>
-
-    <section class="showcase wrap" id="features" aria-labelledby="features-title">
-      <h2 id="features-title">선반에 모을 수 있는 것들</h2>
-      <p>홈 위젯과 도구는 검색해서 추가하고, 쓰는 순서대로 배치할 수 있습니다.</p>
-      <div class="cards">
-        <article class="card">
-          <div class="copy">
-            <h3>오늘 일정과 미리 알림</h3>
-            <p>날짜를 골라 일정을 보고, 연결한 미리 알림을 완료하세요. 날씨와 세계 시계도 홈에 추가할 수 있습니다.</p>
-          </div>
-          <figure>
-            <img src="media/island-calendar-inline-ko.png" alt="월간 캘린더 왼쪽에서 11월 24일을 선택하자 오른쪽에 해당 날짜의 두 예시 일정이 표시됩니다." width="1040" height="596" loading="lazy">
-            <figcaption>예시 일정이 표시된 월간 캘린더</figcaption>
-          </figure>
-        </article>
-        <article class="card">
-          <div class="copy">
-            <h3>자주 쓰는 도구</h3>
-            <p>빠른 메모에서 대본을 열고 프롬프터로 읽으세요. 체크리스트, 번역기, 화면 색상 추출, 단위 변환도 꺼내 쓸 수 있습니다.</p>
-            <p><strong>화면 캡처</strong> 타일에서 macOS 도구막대(⌘⇧5)를 열고 스크린샷 또는 화면 녹화를 고르세요. 영역을 바로 지정하려면 ⌘⇧4를 누르세요. 기본 저장 위치는 데스크탑입니다.</p>
-          </div>
-          <figure>
-            <img src="media/v037/island-tool-catalog-ko.png" alt="도구 추가에서 ‘화면’을 검색한 결과에 화면 색상 추출과 화면 캡처가 각각 추가 버튼과 함께 표시됩니다." width="880" height="400" loading="lazy">
-            <figcaption>0.3.7 도구 검색 · 화면 캡처 타일</figcaption>
-          </figure>
-        </article>
-        <article class="card">
-          <div class="copy">
-            <h3>남은 AI 사용량</h3>
-            <p>연결한 Codex, Claude, Antigravity의 잔여 한도를 확인하세요. 각 계정에서 제공하는 기간만 표시합니다.</p>
-          </div>
-          <figure>
-            <img src="media/dashboard-usage-ko.png" alt="Codex, Claude, Antigravity가 각각 제공하는 기간별 잔여량을 한 화면에 표시한 예시입니다." width="784" height="480" loading="lazy">
-            <figcaption>AI 사용량 탭 · 합성 수치</figcaption>
-          </figure>
-        </article>
-        <article class="card" id="ask-ai-demo">
-          <div class="copy">
-            <h3>AI에게 묻기</h3>
-            <p>실험실에서 기능을 켜고 짧은 질문에 답을 받으세요. Apple Intelligence, API 키를 등록한 서비스, 사용자 지정 서버 중에서 선택할 수 있습니다.</p>
-          </div>
-          <figure>
-            <video controls playsinline preload="none" poster="media/v037/ask-ai-demo-poster-ko.png"
-                   aria-label="AI에게 묻기에서 질문을 제출하는 무음 데모" aria-describedby="ask-ai-demo-note">
-              <source src="media/v037/ask-ai-demo-ko.mp4" type="video/mp4">
-              <a href="media/v037/ask-ai-demo-ko.mp4">AI 데모 MP4 열기</a>
-            </video>
-            <figcaption id="ask-ai-demo-note">6초 · 무음. 0.3.7 실행 화면과 로컬 모형 응답. <a href="media/v037/ask-ai-demo-ko.mp4">MP4 열기</a></figcaption>
-            <details>
-              <summary>AI 데모 영상 설명</summary>
-              <p>질문 칸에 ‘예시 상자의 색은?’을 입력합니다. ‘묻기’를 누르면 진행 표시와 취소 버튼이 나타납니다. 아래 답변 칸에 로컬 테스트 서버가 돌려준 ‘파란색입니다.’가 표시됩니다.</p>
-            </details>
-          </figure>
-        </article>
-      </div>
-    </section>
-
-    <section class="release" aria-labelledby="release-title">
+    <section class="files section" id="files" aria-labelledby="files-title">
       <div class="wrap">
-        <h2 id="release-title">버전과 설정</h2>
-        <div>
-          <p>기본 선반은 macOS 27.2 이상을 대상으로 합니다. 보관함 Live Activity는 macOS 27.3 이상과 해당 확장을 포함한 앱이 필요합니다.</p>
-          <p>이 페이지는 0.3.7 배포 준비본입니다. 2026년 11월 25일 기준 업데이트 서버는 운영 중이며 앱 ZIP은 게시 대기 중입니다.</p>
-          <p><strong>설정 → 일반</strong> 또는 <strong>설정 → 앱 정보</strong>의 <strong>소프트웨어 업데이트</strong>에서 <strong>지금 업데이트 확인</strong>을 누르세요. 현재 버전과 빌드는 <strong>앱 정보</strong>에 표시됩니다.</p>
-          <p><a href="manual-ko.md">모든 기능과 권한 확인</a> · <a href="media/v037/README.md">미디어 목록과 대체 설명</a></p>
+        <div class="section-intro">
+          <p class="kicker">Finder 파일</p>
+          <h2 id="files-title">한 곳에 놓고, 두 가지로 쓰세요.</h2>
+          <p>Finder에서 노치 중앙이나 노치 아래에 나타난 드롭 표시로 파일을 끌어오세요.</p>
+        </div>
+        <div class="routes">
+          <article class="route">
+            <p class="route-gesture"><span aria-hidden="true">↓</span>그대로 놓기</p>
+            <h3>AirDrop으로 보내기</h3>
+            <p>macOS AirDrop 창에서 받을 기기를 고르세요. 수신과 전송 상태는 그 창에서 확인합니다.</p>
+          </article>
+          <article class="route">
+            <p class="route-gesture"><span aria-hidden="true">⌥</span>Option을 누르고 놓기</p>
+            <h3>보관함에 담기</h3>
+            <p>파일을 나중에 꺼내 미리 보거나 공유할 수 있습니다. Finder로 끌어내 사본을 저장할 수도 있습니다.</p>
+          </article>
         </div>
       </div>
     </section>
+
+    <section class="section wrap details-layout" id="features" aria-labelledby="features-title">
+      <div class="section-intro features-title">
+        <p class="kicker">대시보드와 도구</p>
+        <h2 id="features-title">오늘 필요한 것만 열어 두세요.</h2>
+        <p>홈 위젯과 도구를 검색해 추가하고 쓰는 순서대로 배치하세요.</p>
+      </div>
+      <div>
+        <article class="feature">
+          <h3>캘린더와 미리 알림</h3>
+          <p>같은 선반에서 월간 달력과 선택한 날짜의 일정을 보고, 연결한 Apple 미리 알림을 완료하세요. 날씨와 세계 시계도 홈에 추가할 수 있습니다.</p>
+        </article>
+        <article class="feature">
+          <h3>메모부터 화면 캡처까지</h3>
+          <p>빠른 메모를 프롬프터에서 읽고 체크리스트를 관리하세요. 화면 캡처 타일은 macOS 스크린샷 및 화면 녹화 도구막대를 엽니다.</p>
+        </article>
+        <article class="feature" id="ask-ai-demo">
+          <h3>AI 사용량과 AI에게 묻기</h3>
+          <p>연결한 Codex·Claude·Antigravity의 남은 한도를 확인하세요. 실험실의 AI에게 묻기는 선택한 모델에 짧은 질문을 보낼 수 있는 별도 도구입니다.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="availability section" id="release" aria-labelledby="release-title">
+      <div class="wrap">
+        <div class="section-intro">
+          <h2 id="release-title">Mac에서 사용하기</h2>
+          <p>앱 설치 파일은 공개 배포를 준비 중입니다.</p>
+        </div>
+        <dl class="release-grid">
+          <div>
+            <dt>지원 환경</dt>
+            <dd>기본 선반은 macOS 27.2 이상을 대상으로 합니다. 보관함 Live Activity는 macOS 27.3 이상과 Live Activity 확장을 포함한 앱이 필요합니다.</dd>
+          </div>
+          <div>
+            <dt>앱에서 업데이트 확인</dt>
+            <dd>설정의 일반 또는 앱 정보에서 소프트웨어 업데이트를 여세요.</dd>
+          </div>
+          <div>
+            <dt>기능별 권한</dt>
+            <dd>캘린더 일정과 미리 알림은 각 기능을 처음 연결할 때 macOS 접근 권한이 필요합니다.</dd>
+          </div>
+        </dl>
+        <a class="quiet-link" href="manual-ko.html">사용 매뉴얼</a>
+      </div>
+    </section>
   </main>
-  <footer class="wrap">Dynamic Continent · Mac용 노치 선반</footer>
-  <script>
-    const toggle = document.getElementById('motion-toggle');
-    const figure = document.getElementById('motion-figure');
-    const motion = document.getElementById('motion-image');
-    const poster = motion.getAttribute('src');
-    let playCount = 0;
 
-    toggle.hidden = false;
-    toggle.addEventListener('click', () => {
-      const expanded = toggle.getAttribute('aria-expanded') === 'true';
-      figure.hidden = expanded;
-      toggle.setAttribute('aria-expanded', String(!expanded));
-      toggle.textContent = expanded ? '3초 GIF 보기' : 'GIF 닫기';
-      motion.src = expanded ? poster : 'media/v037/island-calendar-motion-ko.gif?play=' + (++playCount);
-    });
-
-    document.getElementById('play-demo').addEventListener('click', () => {
-      const video = document.querySelector('#demo video');
-      video.focus({ preventScroll: true });
-      video.play().catch(() => {});
-    });
-
-    document.querySelector('a[href="#transcript"]').addEventListener('click', () => {
-      const transcript = document.getElementById('transcript');
-      transcript.open = true;
-      transcript.querySelector('summary').focus({ preventScroll: true });
-    });
-  </script>
+  <footer class="site-footer">
+    <div class="wrap">
+      <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
+      <span>Mac용 노치 선반</span>
+    </div>
+  </footer>
 </body>
 </html>

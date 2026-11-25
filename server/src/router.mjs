@@ -2,6 +2,7 @@ import { APPS } from './registry.mjs';
 import { registerFor, utcDay } from './statistics.mjs';
 import { KEY_FORMAT, UUID, keyDigest } from './licenses.mjs';
 import { appIndex, summaryPage, issuedPage } from './admin.mjs';
+import { recordUpdateCheck } from './update-checks.mjs';
 
 const encoder = new TextEncoder();
 const hex64 = /^[a-f0-9]{64}$/;
@@ -110,13 +111,13 @@ async function staticAsset(req, env, path) {
   return env.ASSETS.fetch(new Request(env.PUBLIC_ORIGIN+path,{method:req.method,headers}));
 }
 
-export async function adminOrPublic(req, env, apps = APPS) {
+export async function adminOrPublic(req, env, apps = APPS, ctx) {
   const url = new URL(req.url);
   if (url.origin !== env.PUBLIC_ORIGIN || url.search) return response(404);
   const path = url.pathname;
-  // The edge supplies this address. It exists only as a transient rate-limit key.
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'local';
-  if (path === '/admin' || path.startsWith('/admin/')) return handleAdmin(req,env,url,ip,apps);
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    return handleAdmin(req,env,url,req.headers.get('CF-Connecting-IP') ?? 'local',apps);
+  }
   const archive = staticPackage.exec(path);
   if (archive) {
     const app=Object.hasOwn(apps,archive[1]) && apps[archive[1]];
@@ -129,12 +130,16 @@ export async function adminOrPublic(req, env, apps = APPS) {
   const [,slug,action] = route;
   if (action === 'release.json') {
     const asset = await staticAsset(req,env,path);
-    return asset.status === 404 ? response(204,{'Cache-Control':'public, max-age=300'}) : asset;
+    const manifest = asset.status === 404 ? response(204,{'Cache-Control':'public, max-age=300'}) : asset;
+    recordUpdateCheck(ctx, env, slug, req.method, manifest.status);
+    return manifest;
   }
   if (req.method !== 'POST') return response(405,{'Allow':'POST'});
   if (req.headers.get('Origin') && req.headers.get('Origin') !== env.PUBLIC_ORIGIN) return response(403);
   if (req.headers.get('Content-Type')?.split(';')[0] !== 'application/json') return response(415);
   if (req.headers.has('Content-Encoding')) return response(415);
+  // The edge supplies this address. It exists only as a transient rate-limit key.
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'local';
   if (!await limit(env.CLIENT_RATE,action+':'+ip) || !await limit(env.EDGE_RATE,action+':'+slug)) return busy();
   const input=await boundedText(req);
   if (input===null) return response(413);

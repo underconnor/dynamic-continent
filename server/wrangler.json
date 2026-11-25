@@ -5,6 +5,8 @@
   "compatibility_date": "2026-11-25",
   "workers_dev": false,
   "preview_urls": false,
+  "keep_vars": true,
+  "logpush": false,
   "routes": [
     {
       "pattern": "apps.flyjung.kr",
@@ -69,6 +71,14 @@
       "namespace_id": "82753",
       "simple": {
         "limit": 12,
+        "period": 60
+      }
+    },
+    {
+      "name": "UPDATE_CHECK_RATE",
+      "namespace_id": "82754",
+      "simple": {
+        "limit": 60,
         "period": 60
       }
     }

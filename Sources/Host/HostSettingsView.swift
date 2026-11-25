@@ -274,7 +274,7 @@ struct HostSettingsView: View {
                 }
                 Picker(DCText("열 때 표시할 화면"), selection: $openingScreen) {
                     Text(DCText("홈")).tag(ShelfOpeningScreen.home)
-                    Text(DCText("마지막 화면")).tag(ShelfOpeningScreen.last)
+                    Text(DCText("마지막 탭")).tag(ShelfOpeningScreen.last)
                 }
                 Toggle(DCText("메뉴 막대에 아이콘 표시"), isOn: $showsMenuBarIcon)
                 if hoverPlacement == .manual {

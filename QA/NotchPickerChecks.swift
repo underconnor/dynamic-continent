@@ -80,6 +80,10 @@ enum NotchPickerChecks {
 
     private static func run() async {
         let geometry = NotchDropGeometry.current()!
+        if CommandLine.arguments.contains("--reopening") {
+            await checkReopeningAndFeedback(geometry)
+            return
+        }
         if CommandLine.arguments.contains("--advanced") {
             checkAdvancedInteraction(geometry)
             await checkNativeHapticDriver(geometry)
@@ -1294,8 +1298,11 @@ enum NotchPickerChecks {
         state.theme = .island
         check(controller.showInlineDetail(prompter, title: "Next", symbol: "text.alignleft", size: resized),
               "a new detail may interrupt the animated Back")
-        try? await Task.sleep(for: .milliseconds(270))
-        check(controller.isCurrentInlineDetail(prompter) && window.frame.size == resized &&
+        let animationDeadline = ContinuousClock.now + .seconds(1)
+        while controller.inlineMotionInProgressForCheck && ContinuousClock.now < animationDeadline {
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        check(!controller.inlineMotionInProgressForCheck && controller.isCurrentInlineDetail(prompter) && window.frame.size == resized &&
               controller.shelfAcceptsClicksForCheck && !controller.isDashboardVisible &&
               outgoingSurface.opacity == 1 && outgoingSurface.backgroundColor == NSColor.black.cgColor && !outgoingRim.isHidden,
               "an interrupted Back completion cannot overwrite newer detail content")
@@ -1371,19 +1378,24 @@ enum NotchPickerChecks {
         }
         reducesMotion = true
         defaults.set(ShelfOpeningScreen.last.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        defaults.set("askAI", forKey: "lastNotchShelfDetail")
+        defaults.set(NotchShelfPage.tools.rawValue, forKey: "lastNotchShelfPage")
+        var state = NotchShelfState()
+        state.showsAskAI = true
+        state.tools = [.askAI]
         weak var shelf: NotchDropController?
-        var restored = [String]()
+        var asksOpened = 0
         let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
-                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
-                                             reopenDetail: { id in
-            restored.append(id)
-            guard let shelf else { return }
-            let view = NSView()
-            if shelf.showInlineDetail(view, title: "Restored", symbol: "note", size: NSSize(width: 430, height: 250),
-                                      focusesInput: true) {
-                shelf.rememberDetail(id, for: view)
+                                             shelfState: { state }, onShelfAction: { action in
+            if action == .openAskAI, let shelf {
+                asksOpened += 1
+                _ = shelf.showInlineDetail(NSView(), title: "Ask AI", symbol: "sparkles",
+                                           size: NSSize(width: 436, height: 260), focusesInput: true)
             }
         })
+        check(defaults.object(forKey: "lastNotchShelfDetail") == nil &&
+              defaults.string(forKey: "lastNotchShelfPage") == NotchShelfPage.tools.rawValue,
+              "upgrading removes a saved tool and retains its top-level tab")
         shelf = controller
         controller.refresh()
         controller.showShelf(page: .tools)
@@ -1394,11 +1406,9 @@ enum NotchPickerChecks {
         controller.settleForCheck()
         check(mask.path!.boundingBoxOfPath.height == height && controller.shownMessageForCheck == "Copied #2B64BE",
               "Tools displays copy feedback in the edit footer without increasing the painted island height")
-        let view = NSView()
-        let shown = controller.showInlineDetail(view, title: "Prompter", symbol: "text.alignleft",
-                                               size: NSSize(width: 436, height: 260))
-        check(shown, "original detail opens in the Tools page")
-        controller.rememberDetail("prompter", for: view)
+        let root = controller.shelfWindowForCheck.contentView!
+        button(in: root, labeled: DCText("%@ 열기", NotchShelfTool.askAI.title))!.performClick(nil)
+        check(controller.isInlineDetailVisible && asksOpened == 1, "the Ask AI tool opens by explicit click")
         controller.dismissForSettings()
         fixtureMouse = .zero
         controller.recheckForCheck()
@@ -1407,26 +1417,40 @@ enum NotchPickerChecks {
         controller.recheckForCheck()
         try? await Task.sleep(for: .milliseconds(130))
         controller.recheckForCheck()
-        check(restored == ["prompter"] && controller.isInlineDetailVisible && activationRequests == requests,
-              "hover restores the last editor without activating the app")
-        controller.hideInlineDetail()
+        check(!controller.isInlineDetailVisible && button(in: root, labeled: DCText("도구 편집")) != nil &&
+              asksOpened == 1 && activationRequests == requests,
+              "hover returns to the Tools tab without reopening Ask AI or taking focus")
         controller.dismissForSettings()
         controller.showShelf()
-        check(!controller.isInlineDetailVisible && restored.count == 1 && !controller.isDashboardVisible,
-              "Back remembers the originating Tools tab instead of reopening the discarded detail")
+        check(!controller.isInlineDetailVisible && button(in: root, labeled: DCText("도구 편집")) != nil &&
+              asksOpened == 1, "explicit reopen also returns to Tools")
         controller.dismissForSettings()
-        defaults.set("prompter", forKey: "lastNotchShelfDetail")
         defaults.set(ShelfOpeningScreen.home.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
         controller.showShelf()
-        check(controller.isDashboardVisible && restored.count == 1, "Home preference overrides saved tab and detail")
+        check(controller.isDashboardVisible && !controller.isInlineDetailVisible, "Home preference overrides the saved tab")
         controller.dismissForSettings()
         defaults.set(ShelfOpeningScreen.last.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
         controller.showShelf()
-        check(controller.isDashboardVisible && restored.count == 1, "switching back to Last remembers the most recent Home visit")
+        check(controller.isDashboardVisible && !controller.isInlineDetailVisible, "switching back to Last remembers the most recent Home visit")
         defaults.set(ShelfOpeningScreen.home.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
         controller.showShelf(page: .tray)
         check(!controller.isDashboardVisible && !controller.isInlineDetailVisible,
               "explicit tab destinations still override the opening preference")
+        controller.dismissForSettings()
+        defaults.set(ShelfOpeningScreen.last.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        controller.showShelf()
+        check(!controller.isInlineDetailVisible && defaults.string(forKey: "lastNotchShelfPage") == NotchShelfPage.tray.rawValue,
+              "Files remains the opening tab after an explicit visit")
+        state.usageTabOverride = true
+        controller.showShelf(page: .codex)
+        controller.dismissForSettings()
+        controller.showShelf()
+        check(controller.isUsagePageVisible, "AI Usage reopens as a top-level tab")
+        controller.dismissForSettings()
+        state.usageTabOverride = false
+        controller.showShelf()
+        check(controller.isDashboardVisible && defaults.string(forKey: "lastNotchShelfPage") == NotchShelfPage.dashboard.rawValue,
+              "hiding the last AI Usage tab falls back to Home and remembers the visible tab")
         controller.dismissForSettings()
     }
 

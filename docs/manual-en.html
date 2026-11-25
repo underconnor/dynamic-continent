@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Dynamic Continent — User Guide</title>
+  <link rel="icon" href="media/app-icon.png">
+  <link rel="alternate" hreflang="en" href="manual-en.html">
+  <link rel="alternate" hreflang="ko" href="manual-ko.html">
+  <link rel="stylesheet" href="promo.css">
+  <link rel="stylesheet" href="manual.css">
+  <script defer src="promo.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header"><div class="navbar wrap">
+    <a class="brand" href="promo-en.html"><img src="media/app-icon.png" width="35" height="35" alt="">Dynamic Continent</a>
+    <nav class="language" aria-label="English / 한국어"><a href="manual-en.html" hreflang="en" lang="en" data-language="en" data-clear-fragment aria-current="page">English</a><a href="manual-ko.html" hreflang="ko" lang="ko" data-language="ko" data-clear-fragment>한국어</a></nav>
+  </div></header>
+  <div class="guide-layout wrap">
+    <nav aria-label="Contents" class="guide-contents"><strong>Contents</strong><div class="toc">
+<ul>
+<li><a href="#open-and-navigate-the-shelf">Open and navigate the shelf</a></li>
+<li><a href="#home-widgets">Home widgets</a></li>
+<li><a href="#airdrop-and-file-tray">AirDrop and File Tray</a></li>
+<li><a href="#shelf-tools">Shelf tools</a></li>
+<li><a href="#language-tools">Language tools</a></li>
+<li><a href="#ai-account-allowances">AI account allowances</a></li>
+<li><a href="#settings-updates-and-statistics">Settings, updates, and statistics</a></li>
+<li><a href="#feature-scope">Feature scope</a></li>
+</ul>
+</div>
+</nav>
+    <main id="main" class="guide"><h1 id="dynamic-continent-user-guide">Dynamic Continent user guide</h1>
+<p>This guide covers <strong>Dynamic Continent 0.3.8 (build 12)</strong>. The main app requires macOS 27.2 or later. To check your installed version and build, open <strong>Settings → About</strong>.</p>
+<p><a href="manual-ko.html">한국어 매뉴얼</a> · <a href="promo-en.html#demo">App demo</a></p>
+<h2 id="open-and-navigate-the-shelf">Open and navigate the shelf</h2>
+<ol>
+<li>Open <strong>Dynamic Continent</strong> from Finder or Spotlight. Move the pointer into the notch at the top center of the screen, or click the center of the notch. Reopen the running app from Finder or Spotlight to use the shelf with the keyboard.</li>
+<li>Switch between <strong>Home</strong>, <strong>Files</strong>, and <strong>Tools</strong>. The <strong>AI Usage</strong> tab appears according to your service and visibility settings.</li>
+<li>Select a card to open its detail view in the shelf. Use <strong>Back</strong> in the top-left corner to return. Use the pin in the top-right corner, labeled <strong>Keep Shelf Open</strong>, to leave the shelf open when the pointer moves away. The macOS volume or brightness display closes and unpins the shelf.</li>
+<li>Use the gear or press <strong>Command–Comma</strong> from the shelf to open settings. Choose the interface language under <strong>Settings → General → Language</strong>. The menu bar icon starts hidden. Turn on <strong>Show icon in menu bar</strong> in General to access commands such as <strong>Open Shelf</strong> and <strong>Settings</strong> from the menu bar.</li>
+</ol>
+<p>Under <strong>Settings → General → Open shelf</strong>, choose <strong>Island</strong>, <strong>Island and below</strong>, or <strong>Manually</strong>. The second option lets you hover in the notch or just below it. Under <strong>Open Island To</strong>, choose <strong>Home</strong> or <strong>Last Tab</strong>. <strong>Last Tab</strong> restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.</p>
+<p>Use <strong>Tab</strong> and <strong>Shift–Tab</strong> to move between controls, and <strong>Return</strong> or <strong>Space</strong> to activate a control. Use the arrow keys to navigate search results and dates in the monthly calendar. Press <strong>Esc</strong> in a detail view to go back, or from a top-level tab to close the shelf. Finish or cancel any text composition first. The shelf supports VoiceOver labels and follows the macOS settings for Reduce Motion, Reduce Transparency, and Increase Contrast.</p>
+<h2 id="home-widgets">Home widgets</h2>
+<p>Go to <strong>Home → Edit Widgets → Add Widget</strong> to search or browse the widget catalog. Drag widgets into order or use the move commands in the editing menu. In <strong>Settings → Dashboard</strong>, choose <strong>Home Columns</strong> for two or three columns, rearrange the same widgets, or restore the default layout.</p>
+<table>
+<thead>
+<tr>
+<th>Widget</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Calendar</td>
+<td>Shows today's date and a schedule summary. Select it to open the monthly calendar. It is on Home by default.</td>
+</tr>
+<tr>
+<td>Tray</td>
+<td>Shows the file count and most recent file. Select it to open the file list. It is on Home by default.</td>
+</tr>
+<tr>
+<td>Quick Note</td>
+<td>Shows the note stored on this Mac. Select it to edit the note. It is on Home by default.</td>
+</tr>
+<tr>
+<td>Reminders</td>
+<td>Shows incomplete items from Apple Reminders after you connect it. It is on Home by default.</td>
+</tr>
+<tr>
+<td>AI Usage</td>
+<td>Opens the remaining allowances for the services you connect and choose to show. You can add it independently of the AI Usage tab.</td>
+</tr>
+<tr>
+<td>Tray Checklist</td>
+<td>Opens a Markdown checklist of tray files. Turn on <strong>Settings → Files → Enable Tray Checklist</strong> first.</td>
+</tr>
+<tr>
+<td>Weather</td>
+<td>Shows the temperature and conditions for a selected city or your location. Select it for weather details.</td>
+</tr>
+<tr>
+<td>Date</td>
+<td>Shows the current date and day of the week. Select it to open Calendar.</td>
+</tr>
+<tr>
+<td>Clock</td>
+<td>Shows this Mac's time. Select it to open the macOS Clock app.</td>
+</tr>
+<tr>
+<td>World Clock</td>
+<td>Add a city or time zone. Each clock can be edited separately, including duplicate cities. It follows local daylight saving time and shows yesterday or tomorrow when the local date differs.</td>
+</tr>
+<tr>
+<td>Photo</td>
+<td>Turn on <strong>Settings → Labs → Enable Photo Widgets</strong>, then choose a file when adding a photo widget. Each photo can be replaced, moved, or removed independently. The app stores a smaller copy on this Mac.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="connect-calendar-and-reminders">Connect Calendar and Reminders</h3>
+<ul>
+<li>In <strong>Settings → Connections → Calendar and Reminders</strong>, choose <strong>Allow Access…</strong> for each app you want to connect and approve access in macOS. You can turn off each connection in Dynamic Continent or revoke its access in <strong>System Settings → Privacy &amp; Security</strong>.</li>
+<li>You can browse the monthly calendar before granting access. Use the arrows to change months, select a date to see its events after connecting, and choose <strong>Today</strong> to return. Use the Calendar app to create or edit events.</li>
+<li>Completing an item in the shelf also completes it in Apple Reminders. The item stays marked as complete in the current view. Reopening the list shows the remaining incomplete items. For list management and new reminders, open the Reminders app.</li>
+</ul>
+<h3 id="choose-the-weather-location">Choose the weather location</h3>
+<p>Add the <strong>Weather</strong> widget and open <strong>Settings → Dashboard → Weather Location</strong>. Search for a city or choose <strong>Use My Location</strong> and grant macOS location access. <strong>Stop Using My Location</strong> returns to your saved city. The city search term and the selected city's coordinates, or the approximate coordinates of your location, go to Open-Meteo. The shelf indicates when it is showing an older forecast or cannot load the current forecast.</p>
+<h2 id="airdrop-and-file-tray">AirDrop and File Tray</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Steps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Send files now</td>
+<td>Drag files from Finder to the notch or the AirDrop target below it. Select a recipient in the macOS AirDrop window. macOS handles the recipient, acceptance, and transfer status.</td>
+</tr>
+<tr>
+<td>Add files to the tray</td>
+<td>Hold <strong>Option (⌥)</strong> while dropping files. You can also use <strong>Files → Choose Files…</strong>, copy files in Finder and choose <strong>Files → Add Copied Files</strong>, or choose <strong>Services → Add Files to Dynamic Continent</strong> in Finder.</td>
+</tr>
+<tr>
+<td>Review a tray item</td>
+<td>Open <strong>Files → Tray</strong>. Use <strong>Preview</strong> for Quick Look or <strong>Show in Finder</strong> for the original. The menu bar tray menu can copy one filename or all filenames, remove an item, or empty the tray.</td>
+</tr>
+<tr>
+<td>Save a copy</td>
+<td>Drag an item from the tray into Finder, or use <strong>Copy File</strong> and press <strong>Command–V</strong> in Finder.</td>
+</tr>
+<tr>
+<td>Share from the tray</td>
+<td>Select files in the tray and choose AirDrop, or choose <strong>AirDrop Tray Contents…</strong> from the menu bar tray menu.</td>
+</tr>
+<tr>
+<td>Convert an image</td>
+<td>Preview a single still image and choose <strong>Convert Image</strong>. Save a PNG copy or a JPEG copy with a white background under a new filename.</td>
+</tr>
+<tr>
+<td>Make a file checklist</td>
+<td>Turn on <strong>Settings → Files → Enable Tray Checklist</strong>, then use <strong>Open Checklist</strong>, the Home widget, or the tool. Review the filenames, kinds, and sizes, then select <strong>Copy Markdown</strong>.</td>
+</tr>
+</tbody>
+</table>
+<p>The tray holds references to up to 500 regular files. Removing a tray item keeps the original. Add a file again if the original was replaced or moved to a location the shelf can no longer access. Copies require free storage. Use <strong>Settings → Files → Delete Previous AirDrop Copies…</strong> after previous transfers have finished.</p>
+<p>Turn off <strong>Settings → Files → Accept file drops at the notch</strong> to disable notch drops. After closing the AirDrop window or canceling a transfer, you can retry by dropping the files again or starting another AirDrop from the tray.</p>
+<h3 id="file-tray-live-activity">File Tray Live Activity</h3>
+<p><strong>Settings → Files → Show the file tray as a Live Activity</strong> requires macOS <strong>27.3 or later</strong>, the edition of Dynamic Continent with the Live Activity extension, and permission for Live Activities in macOS. It can show the file count and sharing state, with actions to open the tray, AirDrop or retry, and close the activity. macOS determines where it appears. The SDK build and sharing actions were checked. Display on the Mac and recognition of the extension under macOS 27.3 still need device verification.</p>
+<h2 id="shelf-tools">Shelf tools</h2>
+<p>Choose <strong>Tools → Edit Tools → Add Tool</strong> to find any of the 18 tools. In edit mode, use the minus button to remove a tool or drag it to reorder it. You can also reorder with the arrow keys. Under <strong>Settings → Tools</strong>, choose three or four <strong>Tool Columns</strong>, arrange the same tools, or choose <strong>Restore Default Tools</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>How to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Quick Note</td>
+<td>Write a note stored on this Mac. Use <strong>Copy</strong> or <strong>Open in Prompter</strong>. The app asks before replacing an existing script. Quick Note is a default tool.</td>
+</tr>
+<tr>
+<td>Prompter</td>
+<td>Enter a script and choose <strong>Start Reading</strong>. The text scrolls beneath the camera, including while you work in another app. Pause, restart, adjust the speed, or edit the script. Prompter is a default tool.</td>
+</tr>
+<tr>
+<td>Checklist</td>
+<td>Add short tasks, mark them complete, or remove them. You can undo a removal while <strong>Undo</strong> is offered. The list is stored on this Mac. Checklist is a default tool.</td>
+</tr>
+<tr>
+<td>Mirror</td>
+<td>Select <strong>Allow Camera</strong> to show a live preview. Closing the mirror stops the preview. Check camera access in <strong>Settings → Connections → Mirror</strong> or in macOS settings.</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>Browse months and view events for the selected day in the shelf.</td>
+</tr>
+<tr>
+<td>Reminders</td>
+<td>View and complete incomplete reminders after connecting Apple Reminders.</td>
+</tr>
+<tr>
+<td>Shortcuts</td>
+<td>Opens the macOS Shortcuts app.</td>
+</tr>
+<tr>
+<td>Clock</td>
+<td>Opens the macOS Clock app for timers and the stopwatch.</td>
+</tr>
+<tr>
+<td>Music</td>
+<td>Choose Apple Music, Spotify, or YouTube Music in <strong>Settings → Tools → Music Service</strong> or through the Music tile in edit mode. Use the selected player to control playback.</td>
+</tr>
+<tr>
+<td>Screen Capture</td>
+<td>Opens the macOS Screenshot toolbar (<strong>Shift–Command–5</strong>) for both screenshots and screen recording.</td>
+</tr>
+<tr>
+<td>Screen Color Picker</td>
+<td>Sample a color with the macOS color picker.</td>
+</tr>
+<tr>
+<td>Copy Color</td>
+<td>Copy the HEX code for the most recently selected color.</td>
+</tr>
+<tr>
+<td>Unit Converter</td>
+<td>Choose units for length, temperature, or mass. Enter a value and copy the converted result.</td>
+</tr>
+<tr>
+<td>Tray Checklist</td>
+<td>Open the file checklist and copy it as Markdown. Enable it in <strong>Settings → Files</strong>.</td>
+</tr>
+<tr>
+<td>Map</td>
+<td>Turn on <strong>Settings → Labs → Enable Map</strong>. Search for a place or address and view it in the shelf or open it in Apple Maps. Searches use Apple Maps.</td>
+</tr>
+<tr>
+<td>Translator</td>
+<td>Choose the source and target languages, enter text, and select <strong>Translate</strong>. You can copy the result or swap languages.</td>
+</tr>
+<tr>
+<td>Ask AI</td>
+<td>Enable it in <strong>Settings → Labs</strong> to ask short questions. See the setup below.</td>
+</tr>
+<tr>
+<td>AI Usage</td>
+<td>View remaining allowances for connected services even when the AI Usage tab is hidden.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="take-a-screenshot-or-record-the-screen">Take a screenshot or record the screen</h3>
+<p>In the tool catalog, choose <strong>Capture &amp; Color → Screen Capture</strong>. Select the tile, then pick a screenshot or recording mode and area in the macOS toolbar. Use the macOS stop button to finish recording. To start selecting a screenshot area immediately, use <strong>Shift–Command–4</strong>.</p>
+<p>macOS saves captures to the Desktop by default. Check or change the destination in <strong>Shift–Command–5 → Options</strong>. <a href="https://support.apple.com/en-euro/guide/mac-help/mh26782/27/mac/27">Apple's screenshot and screen recording guide</a></p>
+<h2 id="language-tools">Language tools</h2>
+<h3 id="translator">Translator</h3>
+<p>Check your language pair in <strong>Settings → Connections → Translator</strong>. If it shows <strong>Download Languages</strong>, download the languages and refresh the status when the download finishes. Apple Translation processes the text on this Mac once the pair is ready. The available languages and language pairs come from macOS.</p>
+<h3 id="ask-ai">Ask AI</h3>
+<ol>
+<li>Turn on <strong>Settings → Labs → Enable Ask AI</strong>.</li>
+<li>Go to <strong>Settings → Connections → Ask AI → Model Provider</strong>.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Setup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Apple Intelligence</td>
+<td>Turn on Apple Intelligence in System Settings on a supported Mac and wait for the on-device model to be ready. Your question is processed on this Mac.</td>
+</tr>
+<tr>
+<td>OpenAI (ChatGPT), Claude, Gemini</td>
+<td>Select a provider and use <strong>Save Key</strong> to register its API key. The preset's default model appears in settings. API access and charges depend on the provider.</td>
+</tr>
+<tr>
+<td>Custom</td>
+<td>Select <strong>OpenAI-compatible</strong> or <strong>Ollama</strong> in <strong>API Format</strong>. Enter the server address and model name. Use HTTPS for remote servers. A server on this Mac can use HTTP. Save an API key for an OpenAI-compatible server if needed, or use <strong>Load Models</strong> to list models from a running Ollama server.</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li>Below the provider controls, use <strong>Customize Answers</strong> to set <strong>Default Context</strong> (up to 1,200 characters) and <strong>Default Instructions</strong> (up to 1,000 characters). Both are optional and apply to each question.</li>
+<li>Choose <strong>Open Ask AI in Island</strong> from Labs or select the <strong>Ask AI</strong> tool tile. The shelf opens a compact composer. Enter up to 3,000 characters and choose <strong>Send</strong> or press <strong>Command–Return</strong>. While the answer is generating, use <strong>Cancel</strong> or <strong>Command–Period</strong> to stop the request.</li>
+<li>The shelf expands to show the answer. Scroll through it or select text. Use <strong>Copy</strong> or <strong>Shift–Command–C</strong> for the whole answer. VoiceOver calls this button <strong>Copy Answer</strong>.</li>
+<li>Choose <strong>New Question</strong> to clear the question and answer and start a fresh input. To revise the current question instead, edit the text in place. Its old answer is labeled <strong>Answer to previous question</strong>, and you can choose <strong>Send</strong> to submit the edited text. Use <strong>Try Again</strong> when offered after an error, or open <strong>AI Settings</strong> to check the connection.</li>
+</ol>
+<p>When you use a server, the selected API receives your question, default context, and default instructions. API keys are stored in macOS Keychain. Use <strong>Delete Saved Key</strong> to remove the key. The Ask AI provider, API credentials, and usage charges are configured independently of AI Usage and sign-ins to companion apps. Ask AI returns a short text response to an individual question.</p>
+<p><img alt="Example question and mock answer in the 0.3.8 Ask AI panel" src="media/v038/ask-ai-en.png" /></p>
+<h2 id="ai-account-allowances">AI account allowances</h2>
+<p>In <strong>Settings → AI Usage</strong>, connect each service and choose what to show on the shelf. You can turn off <strong>All → Show AI Usage Tab</strong> and continue using the Home widget and Tools tile. Choose <strong>Details</strong> for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes <strong>0% remaining</strong>, an unavailable reading, and a previous reading.</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>How to connect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codex</td>
+<td>Sign in to Codex CLI and connect the usage helper to read account allowances from the Codex App Server. Alternatively, use <strong>Connect Session Folder…</strong> to read limit events from Codex session records on this Mac.</td>
+</tr>
+<tr>
+<td>Claude</td>
+<td>Sign in to Claude Code and connect the usage helper. The helper reads the allowances shown by the official CLI.</td>
+</tr>
+<tr>
+<td>Antigravity</td>
+<td>Sign in to the <code>agy</code> CLI and connect the usage helper. The helper reads allowance periods for model groups.</td>
+</tr>
+</tbody>
+</table>
+<p>In each service's settings, open <strong>Helper Setup Instructions…</strong> or <strong>Helper Update Instructions…</strong> and use <strong>Copy Install Command</strong>. Run the command in Terminal from the Dynamic Continent source checkout, then return to AI Usage to connect or refresh. Use the same command to update an existing helper. The helper verifies the app's distribution signature before running background checks. If macOS blocks the helper, check <strong>System Settings → General → Login Items &amp; Extensions</strong>. Usage checks read account allowances. <strong>Disconnect</strong> cancels a check in progress and stops further checks.</p>
+<h2 id="settings-updates-and-statistics">Settings, updates, and statistics</h2>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>General</td>
+<td>Language, opening mode and initial tab, menu bar icon, haptics, Software Update, Privacy, and app quit.</td>
+</tr>
+<tr>
+<td>Appearance</td>
+<td>Shelf size, Island Black/System/Light/Dark theme, accent color, and preview.</td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>Home columns, widget arrangement and defaults, and weather location.</td>
+</tr>
+<tr>
+<td>Files</td>
+<td>File drops, Tray Checklist, Live Activity, and temporary AirDrop copies.</td>
+</tr>
+<tr>
+<td>AI Usage</td>
+<td>Helper connections, provider visibility, the AI Usage tab, and allowance details.</td>
+</tr>
+<tr>
+<td>Tools</td>
+<td>Column count, tool arrangement and defaults, and music service.</td>
+</tr>
+<tr>
+<td>Connections</td>
+<td>Translation languages, Ask AI provider and defaults, Calendar and Reminders, and camera access.</td>
+</tr>
+<tr>
+<td>Labs</td>
+<td>Map, photo widgets, and Ask AI.</td>
+</tr>
+<tr>
+<td>Advanced</td>
+<td>Hover sensitivity, close delay, and separate haptics for opening the shelf and dragging files. To test haptics, rest a finger on a supported Force Touch trackpad.</td>
+</tr>
+<tr>
+<td>About</td>
+<td>Version and build, Software Update, developer website, data sources, and licenses.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="update-or-quit">Update or quit</h3>
+<p>Go to <strong>Settings → General</strong> or <strong>Settings → About</strong>, then choose <strong>Software Update → Check for Updates</strong>. With <strong>Automatically check for updates</strong> enabled, the app checks when due at launch and while running, about once every 24 hours. When an update is offered, choose <strong>Download Update…</strong> or <strong>Later</strong>. To install a downloaded update, open the ZIP, quit the running app, and replace it with the new copy.</p>
+<p>Use <strong>Settings → General → Quit Dynamic Continent</strong>, choose <strong>Quit</strong> from the menu bar icon, or press <strong>Command–Q</strong> while Dynamic Continent is active.</p>
+<h3 id="usage-statistics-and-update-requests">Usage statistics and update requests</h3>
+<p><strong>Settings → General → Privacy → Share usage statistics</strong> is on by default for a new installation. When you upgrade, the app keeps whichever setting you chose. If the app finds earlier update settings or activity and you left sharing at its previous default, it stays off. When enabled, the app sends an initial participation signal and an activity signal that changes each UTC day to apps.flyjung.kr. The service uses those signals to estimate participating installations and daily active installations. Reports exclude files, location, and AI questions.</p>
+<p>Turning off <strong>Share usage statistics</strong> stops activity reports and deletes the local value used to generate the statistics signals. The service keeps previously aggregated totals and retains daily active totals for 90 days. Open <strong>Statistics and update checks</strong> in Privacy for the full disclosure.</p>
+<p>Update lookups request the release information without an installation or user identifier. Cloudflare can count these lookups as aggregate request volume, including requests from Macs with usage statistics turned off. Turn off <strong>Software Update → Automatically check for updates</strong> to stop automatic lookups. A manual <strong>Check for Updates</strong> can still contribute to the request total.</p>
+<h2 id="feature-scope">Feature scope</h2>
+<ul>
+<li>The pointer and click instructions describe a Mac with a physical notch. If the shelf is hard to open on a display, reopen Dynamic Continent from Finder or Spotlight, or use <strong>Open Shelf</strong> from the menu bar.</li>
+<li>The app provides one file tray for regular files and supports converting one still image at a time. The system apps handle full calendar editing, new reminders, timers, playback controls, and running shortcuts.</li>
+<li>Quick Note and Checklist data stay on this Mac. Prompter scrolls at the speed you choose. Ask AI accepts a text question and returns a short text answer.</li>
+</ul></main>
+  </div>
+</body>
+</html>

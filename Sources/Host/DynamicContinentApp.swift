@@ -51,7 +51,6 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shelfState: { [weak self] in self?.makeShelfState() ?? NotchShelfState() },
             onShelfAction: { [weak self] action in self?.perform(action) },
             onShelfPresented: { [weak self] in self?.refreshDisplayedWidgets() },
-            reopenDetail: { [weak self] in self?.reopenShelfDetail($0) },
             shareInProgress: { [weak self] in self?.model.isSharing == true }
         )
     }
@@ -125,7 +124,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let weatherSettingsVisible = settingsSelection.pane == .dashboard
             && settingsWindow?.occlusionState.contains(.visible) == true
         let weatherWidgetVisible = dashboardWidgets.contains(.weather) && (notch.isDashboardVisible || weatherSettingsVisible)
-        if weatherWidgetVisible || notch.isCurrentInlineDetail(id: "weather") {
+        if weatherWidgetVisible || notch.isCurrentInlineDetail(id: Self.weatherDetailID) {
             weather.refreshIfNeeded()
         }
     }
@@ -532,7 +531,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openTray:
             let fileCount = model.session?.files.count ?? 0
             showTool(title: DCText("파일 보관함"), symbol: "tray",
-                     size: ShelfFileBrowser.embeddedSize(fileCount: fileCount), reopenID: "fileTray") { session in
+                     size: ShelfFileBrowser.embeddedSize(fileCount: fileCount)) { session in
                 ShelfFileBrowser(model: self.model, chooseFiles: { [weak self] in
                     self?.chooseFiles()
                 }, share: { [weak self] selected in
@@ -685,8 +684,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let hasSources = usage.isConnected || claude.isEnabled || antigravity.isEnabled
         let size = NSSize(width: 448, height: fromTab || hasSources ? 366 : 175)
-        showTool(title: DCText("AI 사용량"), symbol: "gauge.with.dots.needle.67percent", size: size,
-                 reopenID: fromTab ? "usage" : NotchShelfTool.aiUsage.rawValue) { _ in
+        showTool(title: DCText("AI 사용량"), symbol: "gauge.with.dots.needle.67percent", size: size) { _ in
             ShelfUsageDetailsView(usage: self.usage, claude: self.claude, antigravity: self.antigravity,
                                   allowedProviders: filter) { [weak self] provider in self?.showUsageSettings(provider) }
         }
@@ -725,10 +723,12 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if antigravity.isEnabled && (showingWidget || HostSettingsView.showsAntigravity(sourceConfigured: true)) { antigravity.refreshIfNeeded() }
     }
 
+    private static let weatherDetailID = NSUserInterfaceItemIdentifier("weatherDetail")
+
     private func showWeather() {
         guard weather.hasSource else { showWeatherSettings(); return }
         showTool(title: DCText("날씨"), symbol: NotchShelfWidget.weather.symbol, size: NSSize(width: 380, height: 220),
-                 keepsSourceHeight: false, reopenID: "weather") { _ in
+                 keepsSourceHeight: false, detailID: Self.weatherDetailID) { _ in
             ShelfWeatherDetail(weather: self.weather, chooseSource: { [weak self] in self?.showWeatherSettings() })
         }
     }
@@ -835,8 +835,12 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func showAskAI() -> Bool {
         guard UserDefaults.standard.bool(forKey: ShelfLanguageLabs.askAIKey) else { return false }
-        return showTool(.askAI, width: 460, height: 306, focusesInput: true) { _ in
-            ShelfAskAIView(openConnections: { [weak self] in self?.showLanguageConnections() })
+        let tool = NotchShelfTool.askAI
+        let size = NSSize(width: 460, height: ShelfAskAIContent.compactHeight + 54)
+        return showTool(title: tool.title, symbol: tool.symbol, size: size,
+                        focusesInput: true, keepsSourceHeight: false, keepsSourceWidth: false) { session in
+            ShelfAskAIView(openConnections: { [weak self] in self?.showLanguageConnections() },
+                           resize: session.resize(toContentHeight:), keepVisible: session.keepWorkVisible)
         }
     }
 
@@ -853,13 +857,13 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let fitsContent = tool == .calendar || tool == .mirror
         return showTool(title: tool.title, symbol: tool.symbol, size: NSSize(width: width, height: height),
                  focusesInput: focusesInput, pushes: pushes, keepsSourceHeight: !fitsContent && tool != .unitConverter, keepsSourceWidth: !fitsContent,
-                 reopenID: tool.reopensInShelf ? tool.rawValue : nil, content: content)
+                 content: content)
     }
 
     @discardableResult
     private func showTool<Content: View>(title: String, symbol: String, size: NSSize,
                                          focusesInput: Bool = false, pushes: Bool = false, keepsSourceHeight: Bool = true,
-                                         keepsSourceWidth: Bool = true, reopenID: String? = nil,
+                                         keepsSourceWidth: Bool = true, detailID: NSUserInterfaceItemIdentifier? = nil,
                                          @ViewBuilder content: (ShelfToolSession) -> Content) -> Bool {
         let active = NSWorkspace.shared.frontmostApplication
         let previous = active?.processIdentifier == NSRunningApplication.current.processIdentifier
@@ -868,24 +872,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !notch.isShelfVisible { notch.showShelf(usingOpeningPreference: false) }
         let session = ShelfToolSession(shelf: notch, previousApplication: previous, panelWidth: size.width)
         let host = NSHostingView(rootView: content(session).environment(\.locale, DCLanguage.current.locale))
-        guard session.present(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput,
-                              pushes: pushes, keepsSourceHeight: keepsSourceHeight, keepsSourceWidth: keepsSourceWidth) else { return false }
-        notch.rememberDetail(reopenID, for: host)
-        return true
-    }
-
-    private func reopenShelfDetail(_ id: String) {
-        switch id {
-        case "fileTray": perform(.openTray)
-        case "weather" where weather.hasSource: showWeather()
-        case "usage":
-            let state = makeShelfState()
-            if state.hasUsagePage && state.hasSelectedUsageProviders { showUsageDetails(fromTab: true) }
-        default:
-            guard let tool = NotchShelfTool(rawValue: id), tool.reopensInShelf,
-                  makeShelfState().availableTools.contains(tool) else { return }
-            perform(tool.action)
-        }
+        host.identifier = detailID
+        return session.present(host, title: title, symbol: symbol, size: size, focusesInput: focusesInput,
+                               pushes: pushes, keepsSourceHeight: keepsSourceHeight, keepsSourceWidth: keepsSourceWidth)
     }
 
     private func openShelfFromSettings() {

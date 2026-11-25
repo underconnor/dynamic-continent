@@ -169,15 +169,6 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
     case unitConverter, packingList, map, translator, askAI
     case screenCapture, aiUsage
 
-    // Only views that open without performing an external or device action may resume on hover.
-    var reopensInShelf: Bool {
-        switch self {
-        case .quickNote, .checklist, .prompter, .calendar, .reminders, .aiUsage,
-             .unitConverter, .packingList, .map, .translator, .askAI: true
-        default: false
-        }
-    }
-
     static let defaultTools: [Self] = [.quickNote, .prompter, .checklist]
 
     var id: String { rawValue }

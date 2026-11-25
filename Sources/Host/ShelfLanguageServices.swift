@@ -128,6 +128,21 @@ enum ShelfAskAIService {
         return answer
     }
 
+    static func recovery(for error: any Error) -> ShelfLanguageRequest.Recovery {
+        switch error {
+        case ShelfAskAIProblem.invalidAddress, ShelfAskAIProblem.invalidModel, ShelfAskAIProblem.invalidKey,
+             ShelfAskAIProblem.missingKey, ShelfAskAIProblem.keychain, ShelfAskAIProblem.unauthorized,
+             ShelfAskAIProblem.modelNotFound, ShelfAskAIProblem.rejected,
+             SystemLanguageModel.Error.assetsUnavailable:
+            .settings
+        case ShelfAskAIProblem.invalidPrompt, LanguageModelError.unsupportedLanguageOrLocale,
+             LanguageModelError.guardrailViolation, LanguageModelError.refusal, LanguageModelError.contextSizeExceeded:
+            .reviseQuestion
+        default:
+            .retry
+        }
+    }
+
     static func problem(for error: any Error) -> String {
         switch error {
         case let problem as ShelfAskAIProblem:
@@ -179,9 +194,13 @@ final class ShelfLanguageRequest {
         }
     }
 
+    enum Recovery: Equatable {
+        case retry, settings, reviseQuestion
+    }
+
     enum Outcome: Equatable {
         case text(String)
-        case problem(String)
+        case problem(String, recovery: Recovery = .retry)
     }
 
     struct Completion: Equatable {
@@ -220,9 +239,8 @@ final class ShelfLanguageRequest {
         reset()
     }
 
-    func copyResult() {
+    func copyResult(to pasteboard: NSPasteboard = .general) {
         guard case .text(let text) = completion?.outcome else { return }
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         copied = pasteboard.setString(text, forType: .string)
     }

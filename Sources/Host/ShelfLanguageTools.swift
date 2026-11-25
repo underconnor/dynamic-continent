@@ -1,6 +1,5 @@
 import Accessibility
 import AppKit
-import FoundationModels
 import SwiftUI
 import Translation
 
@@ -83,100 +82,6 @@ struct ShelfTranslatorView: View {
     }
 }
 
-struct ShelfAskAIView: View {
-    let openConnections: () -> Void
-
-    private var preferences = ShelfAskAIPreferences()
-    @State private var appleAvailability = SystemLanguageModel.default.availability
-    @State private var request = ShelfLanguageRequest()
-    @State private var input = ShelfLanguageInputContext()
-    @FocusState private var focused: Bool
-
-    private var connection: ShelfAskAIConnection? { preferences.connection }
-
-    private var readinessProblem: String? {
-        if preferences.provider == .apple && appleAvailability != .available { return appleAvailability.shelfStatus }
-        return preferences.connectionProblem
-    }
-
-    private var prompt: ShelfAskAIService.Prompt {
-        .init(question: request.draft, context: preferences.context, customInstructions: preferences.instructions)
-    }
-
-    private var inputLimitProblem: String? {
-        if request.draft.count > ShelfAskAIService.questionLimit {
-            return DCText("질문은 최대 %d자입니다.", ShelfAskAIService.questionLimit)
-        }
-        if preferences.context.count > ShelfAskAIService.contextLimit {
-            return DCText("기본 문맥은 최대 %d자입니다.", ShelfAskAIService.contextLimit)
-        }
-        if preferences.instructions.count > ShelfAskAIService.instructionLimit {
-            return DCText("기본 지침은 최대 %d자입니다.", ShelfAskAIService.instructionLimit)
-        }
-        return nil
-    }
-
-    var body: some View {
-        @Bindable var request = request
-        VStack(alignment: .leading, spacing: 9) {
-            if let readinessProblem {
-                Text(readinessProblem)
-                    .font(.callout).foregroundStyle(.secondary)
-                Button(DCText("AI 설정"), action: openConnections)
-                Spacer(minLength: 0)
-            } else if let connection {
-                ShelfLanguageInput(title: DCText("질문"), text: $request.draft, focused: $focused, input: input, minimumHeight: 78)
-                if let inputLimitProblem {
-                    Text(inputLimitProblem).font(.caption).foregroundStyle(.secondary)
-                }
-                if request.completion != nil {
-                    ShelfLanguageOutput(title: DCText("답변"), readyMessage: DCText("답변이 준비되었습니다."), request: request)
-                }
-                HStack(spacing: 8) {
-                    Button(DCText("AI 설정"), action: openConnections)
-                        .buttonStyle(.link)
-                    if request.submission != nil {
-                        ProgressView().controlSize(.small)
-                            .accessibilityLabel(DCText("답변 생성 중"))
-                        Button(DCText("취소")) {
-                            request.reset()
-                            focused = true
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    ShelfLanguageSubmitButton(title: DCText("묻기"), request: request, input: input,
-                                              makeAskAI: { .init(prompt: prompt, connection: connection) })
-                        .disabled(inputLimitProblem != nil || !request.canSubmit)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.top, 4)
-        .task(id: request.submission?.id) { [submission = request.submission] in
-            guard let submission, let input = submission.askAI else { return }
-            let outcome: ShelfLanguageRequest.Outcome
-            do {
-                let response = try await ShelfAskAIService.answer(input.prompt, using: input.connection)
-                outcome = .text(response)
-            } catch {
-                outcome = .problem(ShelfAskAIService.problem(for: error))
-            }
-            request.finish(submission, with: outcome)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            appleAvailability = SystemLanguageModel.default.availability
-        }
-        .onChange(of: readinessProblem, initial: true) {
-            focused = readinessProblem == nil
-            if readinessProblem != nil { request.reset() }
-        }
-        .onChange(of: connection) { request.reset() }
-        .onChange(of: preferences.context) { request.reset() }
-        .onChange(of: preferences.instructions) { request.reset() }
-        .onDisappear(perform: request.clear)
-    }
-}
-
 struct ShelfTranslationLanguagePicker: View {
     @Binding var pair: ShelfTranslationPair
     var stackedLabels = false
@@ -221,13 +126,12 @@ private struct ShelfLanguageSubmitButton: View {
     let title: String
     let request: ShelfLanguageRequest
     let input: ShelfLanguageInputContext
-    var makeAskAI: (() -> ShelfLanguageRequest.Submission.AskAI)?
 
     var body: some View {
         Button {
             // Let an input method finish composing before submitting its text.
             guard !input.hasMarkedText else { return }
-            request.submit(askAI: makeAskAI?())
+            request.submit()
         } label: {
             HStack(spacing: 6) {
                 Text(title)
@@ -241,7 +145,7 @@ private struct ShelfLanguageSubmitButton: View {
 }
 
 @MainActor
-private final class ShelfLanguageInputContext {
+final class ShelfLanguageInputContext {
     weak var anchor: NSView?
 
     var hasMarkedText: Bool {
@@ -257,7 +161,7 @@ private final class ShelfLanguageInputContext {
     }
 }
 
-private struct ShelfLanguageInputAnchor: NSViewRepresentable {
+struct ShelfLanguageInputAnchor: NSViewRepresentable {
     let input: ShelfLanguageInputContext
 
     func makeNSView(context: Context) -> NSView {
@@ -327,7 +231,7 @@ private struct ShelfLanguageOutput: View {
                     Text(text).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
-                case .problem(let message):
+                case .problem(let message, _):
                     Text(message).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
@@ -346,7 +250,7 @@ private struct ShelfLanguageOutput: View {
             switch completion?.outcome {
             case .text:
                 AccessibilityNotification.Announcement(readyMessage).post()
-            case .problem(let message):
+            case .problem(let message, _):
                 AccessibilityNotification.Announcement(message).post()
             case nil:
                 break

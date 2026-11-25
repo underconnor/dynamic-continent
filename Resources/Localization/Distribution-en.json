@@ -17,8 +17,11 @@
   "업데이트를 저장할 수 없습니다. 다시 시도하세요.": "Couldn’t save the update. Please try again.",
   "사용 통계 공유": "Share usage statistics",
   "개인정보 보호": "Privacy",
-  "동의하면 앱 설치 수와 하루 활성 설치 수를 집계합니다. 파일, 위치, 질문 내용은 보내지 않습니다. 언제든 끌 수 있습니다.": "Share an estimate of installations and daily active installations. Files, location, and questions stay out of these reports. You can turn this off at any time.",
-  "전송하는 정보": "What’s shared",
-  "앱은 apps.flyjung.kr(Cloudflare)에 첫 참여를 나타내는 값과 날짜별로 바뀌는 값을 보냅니다. 운영 서버는 원문 대신 합계를 보관합니다. 일별 통계는 90일간 보관합니다.": "The app sends a first-participation token and a daily rotating token to apps.flyjung.kr on Cloudflare. The service keeps aggregates and retains daily counts for 90 days.",
-  "끄면 전송을 중단하고 이 Mac의 통계용 식별값을 삭제합니다. 앱 기능은 그대로 사용할 수 있습니다.": "Turning this off stops reporting and removes this Mac’s statistics identifier. All app features remain available."
+  "새로 설치하면 사용 통계를 공유합니다. 공유를 꺼도 업데이트를 확인한 횟수는 별도로 집계됩니다.": "New installations share usage statistics by default. Update checks are counted separately, even when sharing is off.",
+  "참여 설치 수와 일별 활성 설치 수를 추정합니다. 파일, 위치, AI 질문은 전송하지 않습니다.": "Reports estimate participating installations and daily active installations. They exclude your files, location, and AI questions.",
+  "통계 및 업데이트 확인 정보": "Statistics and update checks",
+  "앱은 apps.flyjung.kr(Cloudflare)에 첫 참여 값과 UTC 날짜마다 바뀌는 값을 보냅니다. 운영 서버는 집계값만 보관하며, 일별 활성 통계는 90일간 유지합니다.": "The app sends a first-participation token and a token that changes each UTC day to apps.flyjung.kr on Cloudflare. The service keeps aggregates and retains daily activity totals for 90 days.",
+  "사용 통계 공유를 끄면 통계 전송을 중단하고 이 Mac의 통계용 값을 삭제합니다. 이전에 집계된 합계는 유지됩니다.": "Turning off usage statistics stops reporting and removes this Mac’s local statistics secret. Existing aggregate totals are retained.",
+  "업데이트 확인 요청은 Cloudflare에서 전체 요청 건수로 집계되며, 사용 통계 공유를 꺼도 포함됩니다. 설치 수나 사용자 수를 추적하는 데 쓰지 않습니다.": "Cloudflare counts update check requests in aggregate, including when usage statistics are off. The total measures requests across all clients.",
+  "자동 요청을 중단하려면 소프트웨어 업데이트에서 ‘자동으로 업데이트 확인’을 끄세요. 직접 요청한 업데이트 확인은 집계에 포함됩니다.": "To stop automatic requests, turn off Automatically check for updates in Software Update. Manual checks are included in the total."
 }

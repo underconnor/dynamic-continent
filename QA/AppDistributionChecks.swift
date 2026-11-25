@@ -6,15 +6,28 @@ import CryptoKit
         var release: (Data,Int)
         var requests = [URLRequest]()
         var activityStatus = 204
+        var holdActivity = false
+        var pendingActivity: CheckedContinuation<Void, Never>?
         func setActivityStatus(_ code: Int) { activityStatus = code }
+        func suspendActivity() { holdActivity = true }
+        func resumeActivity() {
+            holdActivity = false
+            pendingActivity?.resume()
+            pendingActivity = nil
+        }
         init(_ data: Data) { release = (data,200) }
         func respond(_ data: Data, status: Int) { release = (data,status) }
-        func call(_ r: URLRequest, _ limit: Int) -> (Data,HTTPURLResponse) {
+        func call(_ r: URLRequest, _ limit: Int) async -> (Data,HTTPURLResponse) {
             requests.append(r)
-            let (data,code) = r.url == AppDistributionAPI.activityURL ? (Data(),activityStatus) : release
+            let activity = r.url == AppDistributionAPI.activityURL
+            if activity && holdActivity {
+                await withCheckedContinuation { pendingActivity = $0 }
+            }
+            let (data,code) = activity ? (Data(),activityStatus) : release
             return (data, HTTPURLResponse(url: r.url!,statusCode: code,httpVersion: nil,headerFields: nil)!)
         }
         func count(_ url: URL) -> Int { requests.filter { $0.url == url }.count }
+        func manifestRequests() -> [URLRequest] { requests.filter { $0.url == AppDistributionAPI.manifestURL } }
         func bodies() -> [[String:String]] {
             requests.compactMap { r in
                 guard let body = r.httpBody else { return nil }
@@ -57,6 +70,8 @@ import CryptoKit
         let suite = "kr.flyjung.DynamicContinent.test.update." + UUID().uuidString
         let prefs = UserDefaults(suiteName:suite)!
         defer { prefs.removePersistentDomain(forName:suite) }
+        // Simulate a prior version's explicitly saved preference.
+        prefs.set(false, forKey: AppDistribution.statisticsKey)
         let fixture = Fixture(data)
         var date = Date(timeIntervalSince1970: 1_790_000_000), offers = [SignedAppRelease]()
         let client = AppDistribution(defaults:prefs, now:{date}, verificationKey:publicKey,
@@ -72,8 +87,8 @@ import CryptoKit
         client.tick(); try await settle()
         client.tick(); try await settle()
         let initial = await fixture.count(AppDistributionAPI.manifestURL)
-        let noTracking = await fixture.count(AppDistributionAPI.activityURL)
-        precondition(initial == 1 && noTracking == 0 && offers == [verified])
+        let optedOutReports = await fixture.count(AppDistributionAPI.activityURL)
+        precondition(initial == 1 && optedOutReports == 0 && offers == [verified])
         client.check(manual:true); try await settle()
         precondition(offers.count == 2)
         prefs.set(false,forKey:AppDistribution.automaticKey)
@@ -87,6 +102,12 @@ import CryptoKit
         await fixture.respond(Data(),status:204)
         client.check(manual:true); try await settle()
         precondition(client.status == DCText("게시된 업데이트가 없습니다."))
+        let optedOutChecks = await fixture.manifestRequests()
+        precondition(optedOutChecks.count == 4)
+        for request in optedOutChecks {
+            precondition(request.httpMethod == "GET" && request.url?.query == nil && request.httpBody == nil)
+            precondition(request.allHTTPHeaderFields?.isEmpty != false)
+        }
         client.setStatistics(true)
         for _ in 0..<100 where !prefs.bool(forKey:"distributionInstallAcknowledged") { try await Task.sleep(for:.milliseconds(5)) }
         client.tick()
@@ -113,8 +134,50 @@ import CryptoKit
         precondition(attemptsAfterThrottle == 3)
         client.setStatistics(false)
         print("PASS failed submission and consent changes cannot cause another attempt on the same UTC date")
+        let newSuite = suite + ".default"
+        let fresh = UserDefaults(suiteName: newSuite)!
+        defer { fresh.removePersistentDomain(forName: newSuite) }
+        let freshFixture = Fixture(data)
+        await freshFixture.suspendActivity()
+        let defaultClient = AppDistribution(defaults:fresh, now:{date}, verificationKey:publicKey,
+            installedBuild:12, fetch: { request, limit in await freshFixture.call(request, limit) })
+        defaultClient.tick()
+        for _ in 0..<100 where await freshFixture.count(AppDistributionAPI.activityURL) == 0 {
+            try await Task.sleep(for:.milliseconds(5))
+        }
+        let pending = await freshFixture.bodies()
+        precondition(pending.count == 1 && pending[0]["install"] != nil && pending[0]["activity"] != nil)
+        precondition(fresh.object(forKey: AppDistribution.statisticsKey) as? Bool == true)
+        defaultClient.setStatistics(false)
+        precondition(fresh.data(forKey:"distributionActivitySecret") == nil)
+        await freshFixture.resumeActivity()
+        try await Task.sleep(for:.milliseconds(10))
+        precondition(!fresh.bool(forKey:"distributionInstallAcknowledged"))
+        precondition(fresh.string(forKey:"distributionActivityDay") == nil)
+        precondition(fresh.object(forKey: AppDistribution.statisticsKey) as? Bool == false)
+        defaultClient.setStatistics(true)
+        defaultClient.tick()
+        try await Task.sleep(for:.milliseconds(10))
+        let afterCancellation = await freshFixture.count(AppDistributionAPI.activityURL)
+        precondition(afterCancellation == 1)
+        for (marker, value, saved) in [
+            ("distributionLastCheck", date as Any, nil as Bool?),
+            (AppDistribution.automaticKey, false as Any, nil),
+            ("distributionLastCheck", date as Any, true)
+        ] {
+            let legacySuite = suite + ".legacy." + UUID().uuidString
+            let legacy = UserDefaults(suiteName: legacySuite)!
+            defer { legacy.removePersistentDomain(forName: legacySuite) }
+            legacy.set(value, forKey: marker)
+            if let saved { legacy.set(saved, forKey: AppDistribution.statisticsKey) }
+            _ = AppDistribution(defaults: legacy)
+            precondition(legacy.object(forKey: AppDistribution.statisticsKey) as? Bool == (saved ?? false))
+            legacy.removeObject(forKey: marker)
+            _ = AppDistribution(defaults: legacy)
+            precondition(legacy.object(forKey: AppDistribution.statisticsKey) as? Bool == (saved ?? false))
+        }
         print("PASS signed release, pinned signer, constrained archive path and digest, platform minimum and anti-rollback")
-        print("PASS launch check, daily throttling, manual offer, disable, authenticated-new-version prompting and unpublished release")
-        print("PASS statistics off by default; opt-in install, separate rotating activity, daily deduplication and withdrawal")
+        print("PASS update checks stay independent of statistics, with an unmarked GET, daily interval, separate automatic toggle and on-demand checks")
+        print("PASS first installation defaults to sharing, legacy default-off and saved choices persist, and withdrawal prevents a stale response from acknowledging activity")
     }
 }

@@ -100,6 +100,9 @@ class Fixture(BaseHTTPRequestHandler):
             if body['model'] == 'absent':
                 self.reply({'error': 'fixture'}, status=404)
                 return
+            if body['model'] == 'overloaded':
+                self.reply({'error': 'fixture'}, status=503)
+                return
             if body['model'] == 'corrupt':
                 self.reply({'unexpected': True})
                 return
