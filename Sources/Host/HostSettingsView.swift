@@ -655,11 +655,11 @@ struct HostSettingsView: View {
     private var fileSettings: some View {
         Group {
             Section {
-                Toggle(DCText("노치에서 파일 받기"), isOn: $dropEnabled)
+                Toggle(DCText("선반에서 파일 받기"), isOn: $dropEnabled)
             } header: {
                 Text(DCText("AirDrop 및 보관함"))
             } footer: {
-                Text(DCText("Finder 파일을 노치의 AirDrop 표시 위에 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다."))
+                Text(DCText("화면 상단의 AirDrop 표시 위에 Finder 파일을 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다."))
             }
             Section {
                 Toggle(DCText("체크리스트 사용"), isOn: $packingListEnabled)
@@ -711,11 +711,11 @@ private struct ShelfSettingsCatalog: NSViewRepresentable {
     let onAdd: (ShelfCatalogItem) -> Void
 
     func makeNSView(context: Context) -> ShelfCatalogView {
-        ShelfCatalogView(kind: kind, entries: entries, focusesOnMount: true, onAdd: onAdd)
+        ShelfCatalogView(kind: kind, entries: entries, focusesOnMount: true, onSelect: onAdd)
     }
 
     func updateNSView(_ view: ShelfCatalogView, context: Context) {
-        view.onAdd = onAdd
+        view.onSelect = onAdd
         view.update(entries: entries)
     }
 }

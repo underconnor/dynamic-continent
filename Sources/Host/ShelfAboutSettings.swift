@@ -17,6 +17,8 @@ struct ShelfAboutSettings: View {
             LabeledContent(DCText("웹사이트")) {
                 Link("flyjung.kr", destination: URL(string: "https://flyjung.kr")!)
             }
+        } footer: {
+            Text(DCText("MacBook Pro의 다이내믹 아일랜드 아래에서 일정, 보관한 파일, AI 사용량과 도구를 한곳에서 여세요. 노치가 있는 MacBook에서도 사용할 수 있습니다."))
         }
         AppUpdateSettings()
         Section(DCText("데이터 출처 및 라이선스")) {

@@ -3,8 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="See your calendar, handle Finder files, and open everyday tools from the Mac notch. Learn how Dynamic Continent works and check release availability.">
-  <title>Dynamic Continent — A shelf for the Mac notch</title>
+  <title>Dynamic Continent — A workspace for the OLED MacBook Pro</title>
+  <meta name="description" content="See your day, hold files, and find tools beneath Dynamic Island. Watch actual app footage and get the Dynamic Continent media kit in English and Korean.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Dynamic Continent — A workspace for the OLED MacBook Pro">
+  <meta property="og:description" content="See your day, hold files, and find tools beneath Dynamic Island. Watch actual app footage and get the Dynamic Continent media kit in English and Korean.">
+  <meta property="og:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-en.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-en.png">
   <link rel="icon" href="media/app-icon.png">
   <link rel="alternate" hreflang="en" href="promo-en.html">
   <link rel="alternate" hreflang="ko" href="promo-ko.html">
@@ -12,131 +18,150 @@
   <link rel="stylesheet" href="promo.css">
   <script defer src="promo.js"></script>
 </head>
-<body id="top">
+<body class="product" id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="navbar wrap">
       <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="35" height="35">Dynamic Continent</a>
-      <nav class="nav-links" aria-label="Page navigation">
-        <a href="#demo">Demo</a>
-        <a href="#features">Features</a>
-        <a href="#release">Availability</a>
-        <div class="language" role="group" aria-label="Language">
-          <a href="promo-en.html" lang="en" hreflang="en" data-language="en" aria-current="page">English</a>
-          <a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko">한국어</a>
-        </div>
+      <nav class="nav-links" aria-label="Site navigation">
+        <div class="nav-pages"><a href="#features">Features</a><a href="#media">Media kit</a><a href="manual-en.html">User guide</a></div>
+        <div class="language" role="group" aria-label="Language"><a href="promo-en.html" lang="en" hreflang="en" data-language="en" aria-current="page">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko">한국어</a></div>
       </nav>
     </div>
   </header>
-
   <main id="main" tabindex="-1">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="kicker">A shelf for the Mac notch</p>
-        <h1 id="hero-title">Make room at<span>the top of your Mac.</span></h1>
-        <p>See what’s next, send or hold on to Finder files, and open the tools you reach for throughout the day.</p>
-        <div class="hero-actions">
-          <a class="button primary" href="#demo">Watch the demo</a>
-          <a class="quiet-link" href="manual-en.html">User guide</a>
-        </div>
+        <p class="eyebrow">For the OLED MacBook Pro</p>
+        <h1 id="hero-title">Your workspace,<span>below the Island.</span></h1>
+        <p class="intro">Move your pointer to Dynamic Island to open Dynamic Continent. See what’s on today, set a file aside, or reach for a tool while you work.</p>
+        <div class="hero-actions"><a class="button primary" href="#features">Explore the shelf</a><a class="quiet-link" href="#device-position">See where it opens</a></div>
       </div>
-      <figure class="demo" id="demo">
-        <div class="demo-frame">
-          <video id="demo-video" width="980" height="780" muted playsinline loop preload="none"
-                 poster="media/v038/notch-motion-en.webp"
-                 aria-label="Illustrated demo of the shelf, calendar, and Finder file drops" aria-describedby="demo-note"
-                 data-motion="media/v038/notch-motion-en.mp4"></video>
+      <figure class="film" id="demo">
+        <div class="film-frame">
+          <video id="demo-video" width="1280" height="800" muted playsinline loop preload="none" poster="media/v039/hero-en.webp" aria-label="Actual recording of Home, the file tray, and opening Unit Converter with Find a Tool" aria-describedby="demo-note" data-motion="media/v039/hero-en.mp4">
+            <track kind="captions" srclang="en" label="English scene captions" src="media/v039/hero-en.vtt">
+          </video>
         </div>
         <figcaption>
-          <div class="demo-line">
-            <span id="demo-note">Illustrated demo · silent · sample data</span>
-            <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="Play demo" data-pause="Pause" hidden>
-              <span class="motion-icon" aria-hidden="true"></span><span class="motion-label">Play demo</span>
-            </button>
+          <div class="film-bar"><span id="demo-note"><strong>Recorded on OLED MacBook Pro</strong><span>About 18 sec · silent · sample data</span></span>
+            <div class="film-actions"><a href="media/v039/hero-en.mp4">Open video</a>
+              <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="Play video" data-pause="Pause" hidden><span class="motion-icon" aria-hidden="true"></span><span class="motion-label">Play video</span></button>
+            </div>
           </div>
-          <noscript><a href="media/v038/notch-motion-en.mp4">Open the demo MP4</a></noscript>
-          <details class="transcript" id="transcript">
-            <summary>Video description</summary>
-            <p>A black shelf opens beneath the physical notch. Selecting Calendar in Home opens the month and shows events for the selected day. Dropping a Finder file on the notch opens macOS AirDrop. Holding Option while dropping the same file adds it to the tray.</p>
+          <details class="transcript" id="transcript"><summary>Video description</summary>
+            <p>Home shows the date, the time in Paris, and a note. The file tray holds two sample files. In Tools, a search for “convert” opens the unpinned Unit Converter. It shows 25.4 cm as 10 in. Back returns to the search results and Tools before the recording ends on Home.</p>
+            <div class="caption-options">
+              <label hidden><input type="checkbox" data-captions> Show scene captions</label>
+              <a href="media/v039/hero-en.vtt" download>Download scene captions (.vtt)</a>
+            </div>
           </details>
         </figcaption>
       </figure>
     </section>
 
-    <section class="files section" id="files" aria-labelledby="files-title">
+    <section class="tour" id="features" aria-labelledby="tour-title">
       <div class="wrap">
-        <div class="section-intro">
-          <p class="kicker">Finder files</p>
-          <h2 id="files-title">One drop. Two ways to use it.</h2>
-          <p>Drag a Finder file to the center of the notch or to the drop target that appears just below it.</p>
-        </div>
-        <div class="routes">
-          <article class="route">
-            <p class="route-gesture"><span aria-hidden="true">↓</span>Drop the file</p>
-            <h3>Send with AirDrop</h3>
-            <p>Choose a receiving device in the macOS AirDrop window. macOS displays acceptance and transfer status.</p>
+        <div class="tour-intro"><p class="eyebrow">Explore the shelf</p><h2 id="tour-title">From Home to your tools.</h2></div>
+        <div class="story" data-story>
+          <div class="story-art">
+            <div class="story-screen" aria-hidden="true"></div>
+            <nav class="chapter-nav" aria-label="Explore features">
+              <a href="#dashboard" data-story-link="dashboard">Dashboard</a>
+              <a href="#files" data-story-link="files">Files</a>
+              <a href="#tools" data-story-link="tools">Find a Tool</a>
+              <a href="#converter" data-story-link="converter">Unit Converter</a>
+            </nav>
+          </div>
+          <div class="story-text">
+          <article class="chapter" id="dashboard" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">Dashboard</p>
+              <h3>Start with your day.</h3>
+              <p>See today’s date, the time in Paris, and a quick note. Add Calendar, Reminders, or Weather and arrange the widgets your way. Open Calendar to see events for any date.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/dashboard-en.webp" width="1280" height="800" alt="The Home dashboard with the date, a Paris world clock, a quick note, and the file tray" loading="lazy" decoding="async">
           </article>
-          <article class="route">
-            <p class="route-gesture"><span aria-hidden="true">⌥</span>Hold Option while dropping</p>
-            <h3>Keep it in the tray</h3>
-            <p>Come back to preview or share the file later. Drag it out to Finder to save a copy.</p>
+          <article class="chapter" id="files" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">Files</p>
+              <h3>Send it now, or set it aside.</h3>
+              <p>Drop a Finder file on the Island to open the macOS AirDrop window. Hold Option as you drop to keep it in the tray, where you can preview it or pick it up later.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/files-en.webp" width="1280" height="800" alt="A sample text file and a Markdown file in the app’s file tray" loading="lazy" decoding="async">
           </article>
+          <article class="chapter" id="tools" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">Find a Tool</p>
+              <h3>Reach beyond your shortcuts.</h3>
+              <p>Keep everyday shortcuts on the Tools tab. For other tools, open Find a Tool, type a name, and select a result. When there’s a single match, press Return to open it.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/search-en.webp" width="1280" height="800" alt="A search for “convert” in Find a Tool returns Unit Converter" loading="lazy" decoding="async">
+          </article>
+          <article class="chapter" id="converter" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">Unit Converter</p>
+              <h3>Get the answer right there.</h3>
+              <p>Open Unit Converter from search to see how many inches are in 25.4 centimeters. Use Back in the upper-left corner to return to your search results.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/detail-en.webp" width="1280" height="800" alt="Unit Converter showing that 25.4 centimeters is 10 inches" loading="lazy" decoding="async">
+          </article>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="section wrap details-layout" id="features" aria-labelledby="features-title">
-      <div class="section-intro features-title">
-        <p class="kicker">Dashboard and tools</p>
-        <h2 id="features-title">Keep today’s work in reach.</h2>
-        <p>Search for widgets and tools, add the ones you use, and arrange them in the order you want.</p>
-      </div>
-      <div>
-        <article class="feature">
-          <h3>Calendar and reminders</h3>
-          <p>Open a month and see events for the selected date in the same shelf. Complete connected Apple Reminders, or add weather and world clocks to Home.</p>
-        </article>
-        <article class="feature">
-          <h3>Quick notes and screen capture</h3>
-          <p>Read a quick note in the prompter or keep a checklist in the shelf. The Screen Capture tile opens the macOS screenshot and recording toolbar.</p>
-        </article>
-        <article class="feature" id="ask-ai-demo">
-          <h3>AI usage and Ask AI</h3>
-          <p>Check remaining usage for connected Codex, Claude, and Antigravity accounts. Ask AI is a separate Labs tool for sending a short question to the model you choose.</p>
-        </article>
+    <section class="ai-section wrap" id="ask-ai-demo" aria-labelledby="ai-title">
+      <div class="ai-copy"><p class="eyebrow">AI connections</p><h2 id="ai-title">Ask a question. Check your usage.</h2><p>Enable Ask AI in Labs to ask a short question and copy the reply on the shelf.</p><p>Choose your question model in Settings under Connections. To display remaining limits from Codex, Claude, or Antigravity, connect those accounts separately under AI Usage.</p><a class="quiet-link" href="manual-en.html#ask-ai">Connect an AI model</a></div>
+      <figure class="ai-figure"><div class="ai-image"><img src="media/v038/ask-ai-en.png" width="920" height="460" alt="Actual Ask AI screen showing an English question, its answer, and the Copy button" loading="lazy" decoding="async"></div>
+        <figcaption>App version 0.3.8 · Sample question and simulated reply</figcaption>
+      </figure>
+    </section>
+
+    <section class="press" id="media" aria-labelledby="press-title">
+      <div class="wrap">
+        <div class="press-head"><div><p class="eyebrow">Media kit</p><h2 id="press-title">Product imagery and recordings.</h2><p class="intro">Use these app images in an article, presentation, or social post. The kit includes Korean and English originals and landscape, square, and portrait artwork.</p></div>
+          <a class="button primary" href="media/v039/press-kit.zip" download>Download media kit <span class="format">ZIP</span></a>
+        </div>
+        <div class="gallery" role="group" aria-label="Media downloads">
+          <a class="press-item" href="media/v039/dashboard-en.webp">
+            <img src="media/v039/dashboard-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>Home dashboard<small>Open image</small></span>
+          </a>
+          <a class="press-item" href="media/v039/files-en.webp">
+            <img src="media/v039/files-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>File tray<small>Open image</small></span>
+          </a>
+          <a class="press-item" href="media/v039/tools-en.webp">
+            <img src="media/v039/tools-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>Tools board<small>Open image</small></span>
+          </a>
+          <a class="press-item" href="media/v039/search-en.webp">
+            <img src="media/v039/search-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>Find a Tool<small>Open image</small></span>
+          </a>
+          <a class="press-item" href="media/v039/detail-en.webp">
+            <img src="media/v039/detail-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>Unit Converter<small>Open image</small></span>
+          </a>
+          <a class="press-item" href="media/v039/social/landscape-en.png">
+            <img src="media/v039/social/landscape-en.png" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>Landscape artwork<small>Open image</small></span>
+          </a>
+        </div>
       </div>
     </section>
 
-    <section class="availability section" id="release" aria-labelledby="release-title">
-      <div class="wrap">
-        <div class="section-intro">
-          <h2 id="release-title">Using Dynamic Continent on Mac</h2>
-          <p>The app package is being prepared for public release.</p>
-        </div>
-        <dl class="release-grid">
-          <div>
-            <dt>Compatibility</dt>
-            <dd>The shelf targets macOS 27.2 or later. Tray Live Activity requires macOS 27.3 or later and an app build with the Live Activity extension.</dd>
-          </div>
-          <div>
-            <dt>Check for updates in the app</dt>
-            <dd>Open Software Update from General or About in Settings.</dd>
-          </div>
-          <div>
-            <dt>Permissions</dt>
-            <dd>macOS asks for access when you first connect Calendar or Reminders.</dd>
-          </div>
-        </dl>
-        <a class="quiet-link" href="manual-en.html">User guide</a>
+    <section class="release wrap" id="release" aria-labelledby="release-title">
+      <div class="device-context"><h2 id="release-title">Compatibility and availability</h2>
+        <figure id="device-position"><a href="media/v039/hardware-context-en.webp"><img src="media/v039/hardware-context-en.webp" width="912" height="600" loading="lazy" decoding="async" alt="The Home shelf open directly below the smaller system Island on an OLED MacBook Pro"></a><figcaption>Captured on an OLED MacBook Pro. The system Island sits above the Dynamic Continent shelf.</figcaption></figure>
       </div>
+      <dl class="release-list">
+        <div><dt>Supported Macs</dt><dd>The shelf requires macOS 27.2 or later. It is designed for Dynamic Island on MacBook Pro with PROLED XDR display and also works on notched MacBook models.</dd></div>
+        <div><dt>App availability</dt><dd>The public download is in preparation. If you already have the app, check for updates in General or About in Settings.</dd></div>
+        <div><dt>Live Activity</dt><dd>The tray’s system Live Activity requires macOS 27.3 or later and an app build that includes the extension.</dd></div>
+      </dl>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="wrap">
-      <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
-      <span>A shelf for the Mac notch</span>
-    </div>
-  </footer>
+  <footer class="site-footer"><div class="wrap">
+    <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
+    <nav aria-label="Site navigation"><a href="manual-en.html">User guide</a><a href="#top">Back to top</a></nav>
+  </div></footer>
 </body>
 </html>

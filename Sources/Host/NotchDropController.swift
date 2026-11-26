@@ -112,7 +112,7 @@ final class NotchDropController {
             onDismiss: { [weak self] in self?.dismissFromKeyboard() },
             onTogglePin: { [weak self] in self?.toggleShelfPin() }
         )
-        view.onAddCatalog = { [weak self] kind in self?.showCatalog(kind) }
+        view.onShowCatalog = { [weak self] kind in self?.showCatalog(kind) }
         view.onConfigureWorldClock = { [weak self] clock in self?.showWorldClockPicker(clock: clock) }
         return view
     }()
@@ -409,8 +409,10 @@ final class NotchDropController {
             inlineReturn = InlineReturn(focusedControl: focusedShelfControl, hadKeyboard: keyboardSession)
         }
         if let index = inlineDetails.indices.last { inlineDetails[index].focusedControl = focusedShelfControl }
-        let discarded = pushes ? [] : inlineDetails
-        if !pushes { inlineDetails.removeAll() }
+        // A tool opened from search returns to the same results and scroll position.
+        let retainsParent = pushes || (inlineDetails.last?.view as? ShelfCatalogView)?.kind == .toolFinder
+        let discarded = retainsParent ? [] : inlineDetails
+        if !retainsParent { inlineDetails.removeAll() }
         inlineDetails.append(InlineDetail(view: view, title: title, symbol: symbol, size: size, minimumSize: minimum,
                                           focusesInput: focusesInput, onDismiss: onDismiss))
         mountInlineDetail(inlineDetails.last!, frame: frame, geometry: geometry)
@@ -429,6 +431,9 @@ final class NotchDropController {
                 hideShelfPreservingFeedback()
             } else {
                 mountInlineDetail(detail, frame: frame, geometry: geometry)
+                if let catalog = detail.view as? ShelfCatalogView {
+                    catalog.update(entries: catalog.kind.entries(in: shelfState()))
+                }
             }
         } else {
             let frame = proposedShelfFrame(geometry, page: shelfPage, showsFeedback: feedback != nil)
@@ -1309,20 +1314,25 @@ final class NotchDropController {
 
     private func showCatalog(_ kind: ShelfCatalogKind) {
         let catalog = ShelfCatalogView(kind: kind, entries: kind.entries(in: shelfState())) { [weak self] item in
-            self?.addCatalogItem(item)
+            self?.selectCatalogItem(item)
         }
         catalog.onReadingSizeChange = { [weak self, weak catalog] size in
             guard let catalog else { return }
             self?.resizeInlineDetail(catalog, to: size)
         }
         showInlineDetail(catalog, title: kind.title, symbol: kind.symbol,
-                         size: catalog.readingSize, focusesInput: true)
+                         size: catalog.readingSize, focusesInput: true, keepsSourceHeight: kind != .toolFinder)
     }
 
-    private func addCatalogItem(_ item: ShelfCatalogItem) {
+    private func selectCatalogItem(_ item: ShelfCatalogItem) {
         guard let catalog = inlineDetails.last?.view as? ShelfCatalogView else { return }
         let state = shelfState()
         guard catalog.kind.entries(in: state).contains(where: { $0.item == item && !$0.isAdded }) else { return }
+        if catalog.kind == .toolFinder, case .tool(let tool) = item {
+            if tool == .copyLastColor { hideInlineDetail() }
+            performShelfAction(tool.action)
+            return
+        }
         switch item {
         case .tool(let tool): onShelfAction(.setTools(NotchShelfPreferences.validTools(state.tools + [tool])))
         case .widget(let widget): onShelfAction(.setWidgets(NotchShelfPreferences.validWidgets(state.widgets + [widget])))

@@ -29,11 +29,11 @@ private enum NotchNextUI {
         "빠른 메모 즐겨찾기 옵션", "단위 변환 즐겨찾기 옵션", "작성", "유틸리티", "일정 및 앱",
         "거울", "화면 색상 추출", "단위 변환", "단위 변환 열기", "변환할 값", "측정 종류", "원래 단위",
         "결과 단위", "결과 복사", "미터", "킬로미터", "길이", "질량", "온도", "캘린더", "미리 알림", "단축어",
-        "시계", "음악", "파일 보관함", "노치에서 파일 받기", "종료", "보관함 (0)",
+        "시계", "음악", "파일 보관함", "선반에서 파일 받기", "종료", "보관함 (0)",
         "언어", "Language", "시스템 언어", "System Language", "한국어", "English", "Dynamic Continent Settings",
         "Settings", "Settings…", "Open Shelf", "Show AI Allowances", "Quit", "All Tools", "Quick Note", "Checklist",
         "Shelf Navigation", "도구 목록", "Tool List", "Open Quick Note", "Open Prompter", "Open Checklist", "Open Unit Converter",
-        "AI Usage Details", "AirDrop and File Tray", "Accept file drops at the notch", "AirDrop 및 보관함", "Island Black",
+        "AI Usage Details", "AirDrop and File Tray", "Accept file drops on the shelf", "AirDrop 및 보관함", "Island Black",
         "Drop Finder files on the notch’s AirDrop target. Hold Option (⌥) while dropping to add them to the file tray.",
         "Finder 파일을 노치의 AirDrop 표시 위에 놓으세요. Option(⌥) 키를 누른 채 놓으면 보관함에 담습니다."
     ]

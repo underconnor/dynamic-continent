@@ -1,17 +1,17 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.8 (build 12)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.9 (build 13)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
 ## Open and navigate the shelf
 
-1. Open **Dynamic Continent** from Finder or Spotlight. Move the pointer into the notch at the top center of the screen, or click the center of the notch. Reopen the running app from Finder or Spotlight to use the shelf with the keyboard.
+1. Open **Dynamic Continent** from Finder or Spotlight. On a MacBook Pro with an OLED display, hover over or click the Dynamic Island to open the shelf directly below it. On a MacBook with a notch, use the center of the notch. Reopen the running app from Finder or Spotlight to use the shelf with the keyboard.
 2. Switch between **Home**, **Files**, and **Tools**. The **AI Usage** tab appears according to your service and visibility settings.
 3. Select a card to open its detail view in the shelf. Use **Back** in the top-left corner to return. Use the pin in the top-right corner, labeled **Keep Shelf Open**, to leave the shelf open when the pointer moves away. The macOS volume or brightness display closes and unpins the shelf.
 4. Use the gear or press **Command–Comma** from the shelf to open settings. Choose the interface language under **Settings → General → Language**. The menu bar icon starts hidden. Turn on **Show icon in menu bar** in General to access commands such as **Open Shelf** and **Settings** from the menu bar.
 
-Under **Settings → General → Open shelf**, choose **Island**, **Island and below**, or **Manually**. The second option lets you hover in the notch or just below it. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
+Under **Settings → General → Open shelf**, choose **Island**, **Island and below**, or **Manually**. The second option lets you hover over the Dynamic Island or notch, or just below it. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
 
 Use **Tab** and **Shift–Tab** to move between controls, and **Return** or **Space** to activate a control. Use the arrow keys to navigate search results and dates in the monthly calendar. Press **Esc** in a detail view to go back, or from a top-level tab to close the shelf. Finish or cancel any text composition first. The shelf supports VoiceOver labels and follows the macOS settings for Reduce Motion, Reduce Transparency, and Increase Contrast.
 
@@ -47,7 +47,7 @@ Add the **Weather** widget and open **Settings → Dashboard → Weather Locatio
 
 | Task | Steps |
 | --- | --- |
-| Send files now | Drag files from Finder to the notch or the AirDrop target below it. Select a recipient in the macOS AirDrop window. macOS handles the recipient, acceptance, and transfer status. |
+| Send files now | Drag files from Finder to the Dynamic Island, the notch on a compatible MacBook, or the AirDrop target below it. Select a recipient in the macOS AirDrop window. macOS handles the recipient, acceptance, and transfer status. |
 | Add files to the tray | Hold **Option (⌥)** while dropping files. You can also use **Files → Choose Files…**, copy files in Finder and choose **Files → Add Copied Files**, or choose **Services → Add Files to Dynamic Continent** in Finder. |
 | Review a tray item | Open **Files → Tray**. Use **Preview** for Quick Look or **Show in Finder** for the original. The menu bar tray menu can copy one filename or all filenames, remove an item, or empty the tray. |
 | Save a copy | Drag an item from the tray into Finder, or use **Copy File** and press **Command–V** in Finder. |
@@ -57,7 +57,7 @@ Add the **Weather** widget and open **Settings → Dashboard → Weather Locatio
 
 The tray holds references to up to 500 regular files. Removing a tray item keeps the original. Add a file again if the original was replaced or moved to a location the shelf can no longer access. Copies require free storage. Use **Settings → Files → Delete Previous AirDrop Copies…** after previous transfers have finished.
 
-Turn off **Settings → Files → Accept file drops at the notch** to disable notch drops. After closing the AirDrop window or canceling a transfer, you can retry by dropping the files again or starting another AirDrop from the tray.
+Turn off **Settings → Files → Accept file drops on the shelf** to turn off drops at the top of the screen. After closing the AirDrop window or canceling a transfer, you can retry by dropping the files again or starting another AirDrop from the tray.
 
 ### File Tray Live Activity
 
@@ -65,7 +65,7 @@ Turn off **Settings → Files → Accept file drops at the notch** to disable no
 
 ## Shelf tools
 
-Choose **Tools → Edit Tools → Add Tool** to find any of the 18 tools. In edit mode, use the minus button to remove a tool or drag it to reorder it. You can also reorder with the arrow keys. Under **Settings → Tools**, choose three or four **Tool Columns**, arrange the same tools, or choose **Restore Default Tools**.
+Open **Tools → Find a Tool** to search and launch tools, including ones that are not on your board. For example, type **convert** to open **Unit Converter**. To keep a shortcut on your board, choose **Edit Tools → Add Tool**. In edit mode, use the minus button to remove a tool or drag it to reorder it. You can also reorder with the arrow keys. Under **Settings → Tools**, choose three or four **Tool Columns**, arrange the same tools, or choose **Restore Default Tools**.
 
 | Tool | How to use it |
 | --- | --- |
@@ -163,6 +163,6 @@ Update lookups request the release information without an installation or user i
 
 ## Feature scope
 
-- The pointer and click instructions describe a Mac with a physical notch. If the shelf is hard to open on a display, reopen Dynamic Continent from Finder or Spotlight, or use **Open Shelf** from the menu bar.
+- The pointer and click controls work with the Dynamic Island on OLED MacBook Pro and with the notch on compatible MacBooks. On other displays, reopen Dynamic Continent from Finder or Spotlight, or use **Open Shelf** from the menu bar.
 - The app provides one file tray for regular files and supports converting one still image at a time. The system apps handle full calendar editing, new reminders, timers, playback controls, and running shortcuts.
 - Quick Note and Checklist data stay on this Mac. Prompter scrolls at the speed you choose. Ask AI accepts a text question and returns a short text answer.

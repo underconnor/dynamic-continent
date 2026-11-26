@@ -3,8 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="캘린더, Finder 파일, 자주 쓰는 도구를 Mac의 노치에서 여세요. Dynamic Continent의 기능, 동작 예시, 공개 배포 상태를 확인할 수 있습니다.">
-  <title>Dynamic Continent — Mac 노치 선반</title>
+  <title>Dynamic Continent — OLED MacBook Pro를 위한 작업 선반</title>
+  <meta name="description" content="다이내믹 아일랜드 아래에서 일정과 세계시계를 확인하고, 파일을 보관하고, 도구를 검색해 여세요. Dynamic Continent의 실제 앱 녹화와 홍보용 이미지를 살펴보세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Dynamic Continent — OLED MacBook Pro를 위한 작업 선반">
+  <meta property="og:description" content="다이내믹 아일랜드 아래에서 일정과 세계시계를 확인하고, 파일을 보관하고, 도구를 검색해 여세요. Dynamic Continent의 실제 앱 녹화와 홍보용 이미지를 살펴보세요.">
+  <meta property="og:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-ko.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-ko.png">
   <link rel="icon" href="media/app-icon.png">
   <link rel="alternate" hreflang="en" href="promo-en.html">
   <link rel="alternate" hreflang="ko" href="promo-ko.html">
@@ -12,131 +18,150 @@
   <link rel="stylesheet" href="promo.css">
   <script defer src="promo.js"></script>
 </head>
-<body id="top">
+<body class="product" id="top">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
   <header class="site-header">
     <div class="navbar wrap">
       <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="35" height="35">Dynamic Continent</a>
-      <nav class="nav-links" aria-label="페이지 안내">
-        <a href="#demo">동작 예시</a>
-        <a href="#features">주요 기능</a>
-        <a href="#release">배포 안내</a>
-        <div class="language" role="group" aria-label="언어 선택">
-          <a href="promo-en.html" lang="en" hreflang="en" data-language="en">English</a>
-          <a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko" aria-current="page">한국어</a>
-        </div>
+      <nav class="nav-links" aria-label="사이트 메뉴">
+        <div class="nav-pages"><a href="#features">기능</a><a href="#media">미디어 키트</a><a href="manual-ko.html">사용 매뉴얼</a></div>
+        <div class="language" role="group" aria-label="언어"><a href="promo-en.html" lang="en" hreflang="en" data-language="en">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko" aria-current="page">한국어</a></div>
       </nav>
     </div>
   </header>
-
   <main id="main" tabindex="-1">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="kicker">Mac용 노치 선반</p>
-        <h1 id="hero-title">Mac 화면 위에<span>작업 공간 하나 더</span></h1>
-        <p>노치에서 다음 일정을 확인하고, Finder 파일을 보내거나 담고, 자주 쓰는 도구를 바로 꺼내세요.</p>
-        <div class="hero-actions">
-          <a class="button primary" href="#demo">선반 동작 보기</a>
-          <a class="quiet-link" href="manual-ko.html">사용 매뉴얼</a>
-        </div>
+        <p class="eyebrow">OLED MacBook Pro용</p>
+        <h1 id="hero-title">아일랜드 아래,<span>나만의 작업 선반.</span></h1>
+        <p class="intro">다이내믹 아일랜드에 포인터를 올려 Dynamic Continent를 여세요. 오늘 일정을 확인하고, 파일을 잠시 담고, 필요한 도구를 바로 꺼낼 수 있습니다.</p>
+        <div class="hero-actions"><a class="button primary" href="#features">선반 둘러보기</a><a class="quiet-link" href="#device-position">실제 선반 위치 보기</a></div>
       </div>
-      <figure class="demo" id="demo">
-        <div class="demo-frame">
-          <video id="demo-video" width="980" height="780" muted playsinline loop preload="none"
-                 poster="media/v038/notch-motion-ko.webp"
-                 aria-label="홈과 캘린더, Finder 파일 드롭의 작동 예시" aria-describedby="demo-note"
-                 data-motion="media/v038/notch-motion-ko.mp4"></video>
+      <figure class="film" id="demo">
+        <div class="film-frame">
+          <video id="demo-video" width="1280" height="800" muted playsinline loop preload="none" poster="media/v039/hero-ko.webp" aria-label="실제 앱 창에서 홈과 파일 보관함을 열고 도구 찾기로 단위 변환을 실행하는 녹화" aria-describedby="demo-note" data-motion="media/v039/hero-ko.mp4">
+            <track kind="captions" srclang="ko" label="한국어 장면 자막" src="media/v039/hero-ko.vtt">
+          </video>
         </div>
         <figcaption>
-          <div class="demo-line">
-            <span id="demo-note">동작을 재현한 무음 영상 · 예시 데이터</span>
-            <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="영상 재생" data-pause="일시 정지" hidden>
-              <span class="motion-icon" aria-hidden="true"></span><span class="motion-label">영상 재생</span>
-            </button>
+          <div class="film-bar"><span id="demo-note"><strong>OLED MacBook Pro에서 녹화</strong><span>약 18초 · 무음 · 예시 데이터</span></span>
+            <div class="film-actions"><a href="media/v039/hero-ko.mp4">원본 보기</a>
+              <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="영상 재생" data-pause="일시 정지" hidden><span class="motion-icon" aria-hidden="true"></span><span class="motion-label">영상 재생</span></button>
+            </div>
           </div>
-          <noscript><a href="media/v038/notch-motion-ko.mp4">동작 예시 MP4 열기</a></noscript>
-          <details class="transcript" id="transcript">
-            <summary>영상 설명</summary>
-            <p>물리 노치 아래에서 검은 홈 선반이 열립니다. 홈의 캘린더를 선택하면 월간 달력과 선택한 날의 일정이 나타납니다. Finder 파일을 노치에 놓으면 macOS AirDrop 창이 열리고, Option을 누른 채 놓으면 같은 파일이 보관함에 담깁니다.</p>
+          <details class="transcript" id="transcript"><summary>영상 설명</summary>
+            <p>홈에서 날짜와 파리 시각, 메모를 본 뒤 파일 보관함의 예시 파일 두 개를 확인합니다. 도구 찾기에서 ‘단위’를 입력해 고정하지 않은 단위 변환을 엽니다. 25.4cm가 10in으로 표시되고, 뒤로 버튼을 눌러 검색 결과와 도구 탭을 거쳐 홈으로 돌아갑니다.</p>
+            <div class="caption-options">
+              <label hidden><input type="checkbox" data-captions> 영상에 장면 자막 표시</label>
+              <a href="media/v039/hero-ko.vtt" download>장면 자막 받기 (.vtt)</a>
+            </div>
           </details>
         </figcaption>
       </figure>
     </section>
 
-    <section class="files section" id="files" aria-labelledby="files-title">
+    <section class="tour" id="features" aria-labelledby="tour-title">
       <div class="wrap">
-        <div class="section-intro">
-          <p class="kicker">Finder 파일</p>
-          <h2 id="files-title">한 곳에 놓고, 두 가지로 쓰세요.</h2>
-          <p>Finder에서 노치 중앙이나 노치 아래에 나타난 드롭 표시로 파일을 끌어오세요.</p>
-        </div>
-        <div class="routes">
-          <article class="route">
-            <p class="route-gesture"><span aria-hidden="true">↓</span>그대로 놓기</p>
-            <h3>AirDrop으로 보내기</h3>
-            <p>macOS AirDrop 창에서 받을 기기를 고르세요. 수신과 전송 상태는 그 창에서 확인합니다.</p>
+        <div class="tour-intro"><p class="eyebrow">선반 둘러보기</p><h2 id="tour-title">홈에서 도구를 열기까지.</h2></div>
+        <div class="story" data-story>
+          <div class="story-art">
+            <div class="story-screen" aria-hidden="true"></div>
+            <nav class="chapter-nav" aria-label="둘러볼 기능">
+              <a href="#dashboard" data-story-link="dashboard">대시보드</a>
+              <a href="#files" data-story-link="files">파일</a>
+              <a href="#tools" data-story-link="tools">도구 찾기</a>
+              <a href="#converter" data-story-link="converter">단위 변환</a>
+            </nav>
+          </div>
+          <div class="story-text">
+          <article class="chapter" id="dashboard" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">대시보드</p>
+              <h3>오늘 필요한 것부터.</h3>
+              <p>오늘 날짜와 파리 시각, 빠른 메모를 한눈에 봅니다. 달력과 리마인더, 날씨 위젯도 원하는 자리에 놓으세요. 달력을 열면 같은 선반에서 날짜별 일정을 확인할 수 있습니다.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/dashboard-ko.webp" width="1280" height="800" alt="날짜, 파리 세계시계, 빠른 메모, 보관함 위젯이 놓인 앱의 홈 대시보드" loading="lazy" decoding="async">
           </article>
-          <article class="route">
-            <p class="route-gesture"><span aria-hidden="true">⌥</span>Option을 누르고 놓기</p>
-            <h3>보관함에 담기</h3>
-            <p>파일을 나중에 꺼내 미리 보거나 공유할 수 있습니다. Finder로 끌어내 사본을 저장할 수도 있습니다.</p>
+          <article class="chapter" id="files" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">파일</p>
+              <h3>지금 보내거나, 잠시 보관하거나.</h3>
+              <p>Finder 파일을 아일랜드로 끌어 놓으면 macOS의 AirDrop 창이 열립니다. Option을 누른 채 놓으면 파일 보관함에 담겨 나중에 미리 보거나 다시 꺼낼 수 있습니다.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/files-ko.webp" width="1280" height="800" alt="예시 텍스트 파일과 마크다운 파일을 보관한 실제 앱 화면" loading="lazy" decoding="async">
           </article>
+          <article class="chapter" id="tools" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">도구 찾기</p>
+              <h3>고정하지 않은 도구까지 한 번에.</h3>
+              <p>도구 탭에는 자주 쓰는 바로가기를 남겨 두세요. 다른 기능은 ‘도구 찾기’에서 검색하고 결과를 선택해 엽니다. 결과가 하나면 Return 키로 바로 열 수 있습니다.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/search-ko.webp" width="1280" height="800" alt="도구 찾기에서 단위를 입력해 단위 변환을 찾은 화면" loading="lazy" decoding="async">
+          </article>
+          <article class="chapter" id="converter" data-chapter>
+            <div class="chapter-copy"><p class="eyebrow">단위 변환</p>
+              <h3>결과는 같은 선반 안에서.</h3>
+              <p>도구 찾기에서 단위 변환을 열면 25.4cm가 몇 인치인지 바로 확인할 수 있습니다. 왼쪽 위의 뒤로 버튼을 누르면 방금 검색한 결과로 돌아갑니다.</p>
+            </div>
+            <img class="chapter-photo" src="media/v039/detail-ko.webp" width="1280" height="800" alt="단위 변환에서 25.4센티미터가 10인치로 변환된 화면" loading="lazy" decoding="async">
+          </article>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="section wrap details-layout" id="features" aria-labelledby="features-title">
-      <div class="section-intro features-title">
-        <p class="kicker">대시보드와 도구</p>
-        <h2 id="features-title">오늘 필요한 것만 열어 두세요.</h2>
-        <p>홈 위젯과 도구를 검색해 추가하고 쓰는 순서대로 배치하세요.</p>
-      </div>
-      <div>
-        <article class="feature">
-          <h3>캘린더와 미리 알림</h3>
-          <p>같은 선반에서 월간 달력과 선택한 날짜의 일정을 보고, 연결한 Apple 미리 알림을 완료하세요. 날씨와 세계 시계도 홈에 추가할 수 있습니다.</p>
-        </article>
-        <article class="feature">
-          <h3>메모부터 화면 캡처까지</h3>
-          <p>빠른 메모를 프롬프터에서 읽고 체크리스트를 관리하세요. 화면 캡처 타일은 macOS 스크린샷 및 화면 녹화 도구막대를 엽니다.</p>
-        </article>
-        <article class="feature" id="ask-ai-demo">
-          <h3>AI 사용량과 AI에게 묻기</h3>
-          <p>연결한 Codex·Claude·Antigravity의 남은 한도를 확인하세요. 실험실의 AI에게 묻기는 선택한 모델에 짧은 질문을 보낼 수 있는 별도 도구입니다.</p>
-        </article>
+    <section class="ai-section wrap" id="ask-ai-demo" aria-labelledby="ai-title">
+      <div class="ai-copy"><p class="eyebrow">AI 연결</p><h2 id="ai-title">모델에 묻고, 남은 사용량을 확인하세요.</h2><p>실험실에서 AI에게 묻기를 켜면 선반 안에서 짧게 질문하고 답을 복사할 수 있습니다.</p><p>질문에 쓸 모델은 설정의 연결에서 고릅니다. Codex, Claude, Antigravity의 남은 한도와 탭 표시는 설정의 AI 사용량에서 따로 연결하고 관리합니다.</p><a class="quiet-link" href="manual-ko.html#ai에게-묻기">AI 연결 방법</a></div>
+      <figure class="ai-figure"><div class="ai-image"><img src="media/v038/ask-ai-ko.png" width="920" height="460" alt="한국어 AI에게 묻기에서 질문에 대한 답변과 복사 버튼이 표시된 실제 앱 화면" loading="lazy" decoding="async"></div>
+        <figcaption>0.3.8 앱 화면 · 예시 질문과 모의 응답</figcaption>
+      </figure>
+    </section>
+
+    <section class="press" id="media" aria-labelledby="press-title">
+      <div class="wrap">
+        <div class="press-head"><div><p class="eyebrow">미디어 키트</p><h2 id="press-title">제품 이미지와 녹화 원본.</h2><p class="intro">소개 기사, 발표 자료, 게시물에 사용할 실제 앱 이미지입니다. 키트에는 한국어·영어 원본과 가로·정사각·세로 홍보 이미지가 들어 있습니다.</p></div>
+          <a class="button primary" href="media/v039/press-kit.zip" download>미디어 키트 받기 <span class="format">ZIP</span></a>
+        </div>
+        <div class="gallery" role="group" aria-label="미디어 파일">
+          <a class="press-item" href="media/v039/dashboard-ko.webp">
+            <img src="media/v039/dashboard-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>홈 대시보드<small>이미지 열기</small></span>
+          </a>
+          <a class="press-item" href="media/v039/files-ko.webp">
+            <img src="media/v039/files-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>파일 보관함<small>이미지 열기</small></span>
+          </a>
+          <a class="press-item" href="media/v039/tools-ko.webp">
+            <img src="media/v039/tools-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>도구 바로가기<small>이미지 열기</small></span>
+          </a>
+          <a class="press-item" href="media/v039/search-ko.webp">
+            <img src="media/v039/search-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>도구 찾기<small>이미지 열기</small></span>
+          </a>
+          <a class="press-item" href="media/v039/detail-ko.webp">
+            <img src="media/v039/detail-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>단위 변환<small>이미지 열기</small></span>
+          </a>
+          <a class="press-item" href="media/v039/social/landscape-ko.png">
+            <img src="media/v039/social/landscape-ko.png" width="1280" height="800" loading="lazy" decoding="async" alt="">
+            <span>가로 홍보 이미지<small>이미지 열기</small></span>
+          </a>
+        </div>
       </div>
     </section>
 
-    <section class="availability section" id="release" aria-labelledby="release-title">
-      <div class="wrap">
-        <div class="section-intro">
-          <h2 id="release-title">Mac에서 사용하기</h2>
-          <p>앱 설치 파일은 공개 배포를 준비 중입니다.</p>
-        </div>
-        <dl class="release-grid">
-          <div>
-            <dt>지원 환경</dt>
-            <dd>기본 선반은 macOS 27.2 이상을 대상으로 합니다. 보관함 Live Activity는 macOS 27.3 이상과 Live Activity 확장을 포함한 앱이 필요합니다.</dd>
-          </div>
-          <div>
-            <dt>앱에서 업데이트 확인</dt>
-            <dd>설정의 일반 또는 앱 정보에서 소프트웨어 업데이트를 여세요.</dd>
-          </div>
-          <div>
-            <dt>기능별 권한</dt>
-            <dd>캘린더 일정과 미리 알림은 각 기능을 처음 연결할 때 macOS 접근 권한이 필요합니다.</dd>
-          </div>
-        </dl>
-        <a class="quiet-link" href="manual-ko.html">사용 매뉴얼</a>
+    <section class="release wrap" id="release" aria-labelledby="release-title">
+      <div class="device-context"><h2 id="release-title">호환성 및 배포</h2>
+        <figure id="device-position"><a href="media/v039/hardware-context.webp"><img src="media/v039/hardware-context.webp" width="912" height="600" loading="lazy" decoding="async" alt="OLED MacBook Pro 화면에서 작은 시스템 아일랜드 바로 아래 열린 큰 홈 선반"></a><figcaption>OLED MacBook Pro 실기 화면. 위는 시스템 아일랜드, 아래는 Dynamic Continent 선반입니다.</figcaption></figure>
       </div>
+      <dl class="release-list">
+        <div><dt>지원하는 Mac</dt><dd>macOS 27.2 이상을 지원합니다. PROLED XDR 디스플레이를 탑재한 MacBook Pro의 다이내믹 아일랜드에 맞춰 설계했으며 노치형 MacBook에서도 선반을 사용할 수 있습니다.</dd></div>
+        <div><dt>앱 배포</dt><dd>공개 다운로드를 준비하고 있습니다. 이미 설치했다면 설정의 일반 또는 정보에서 업데이트를 확인하세요.</dd></div>
+        <div><dt>Live Activity</dt><dd>보관함의 시스템 Live Activity에는 macOS 27.3 이상과 해당 확장이 포함된 앱이 필요합니다.</dd></div>
+      </dl>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="wrap">
-      <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
-      <span>Mac용 노치 선반</span>
-    </div>
-  </footer>
+  <footer class="site-footer"><div class="wrap">
+    <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
+    <nav aria-label="사이트 메뉴"><a href="manual-ko.html">사용 매뉴얼</a><a href="#top">맨 위로</a></nav>
+  </div></footer>
 </body>
 </html>

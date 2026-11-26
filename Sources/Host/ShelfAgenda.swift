@@ -1266,7 +1266,7 @@ struct ShelfAgendaSettingsView: View {
                         }
                         if store.isEnabled(kind) && store.requesting != kind {
                             Button(DCText("끄기")) { store.disableFromSettings(kind) }
-                                .accessibilityLabel(DCText("노치에서 %@ 끄기", kind.title))
+                                .accessibilityLabel(DCText("선반에서 %@ 끄기", kind.title))
                         }
                     }
                 } label: {
@@ -1292,7 +1292,7 @@ struct ShelfAgendaSettingsView: View {
             case .calendar: return DCText("달력에서 선택한 날짜의 일정을 표시합니다.")
             case .reminders: return DCText("미완료 항목을 표시하며 직접 완료할 수 있습니다.")
             }
-        case .connected: return DCText("노치에서 사용 중")
+        case .connected: return DCText("선반에서 사용 중")
         case .denied: return DCText("시스템 설정 › 개인정보 보호 및 보안에서 허용해 주세요.")
         case .restricted: return DCText("이 Mac에서 접근이 제한되어 있습니다.")
         }

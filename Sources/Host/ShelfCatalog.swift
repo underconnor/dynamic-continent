@@ -1,16 +1,31 @@
 import AppKit
 
 enum ShelfCatalogKind: Equatable {
-    case tools, widgets
+    case tools, widgets, toolFinder
 
-    var title: String { self == .tools ? DCText("도구 추가") : DCText("위젯 추가") }
-    var symbol: String { self == .tools ? "square.grid.2x2" : "widget.small" }
-    var searchLabel: String { self == .tools ? DCText("도구 검색") : DCText("위젯 검색") }
+    var title: String {
+        switch self {
+        case .tools: DCText("도구 추가")
+        case .widgets: DCText("위젯 추가")
+        case .toolFinder: DCText("도구 찾기")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .tools: "square.grid.2x2"
+        case .widgets: "widget.small"
+        case .toolFinder: "magnifyingglass"
+        }
+    }
+
+    var searchLabel: String { self == .widgets ? DCText("위젯 검색") : DCText("도구 검색") }
 
     func entries(in state: NotchShelfState) -> [ShelfCatalogEntry] {
         switch self {
         case .tools: .tools(available: state.availableTools, saved: state.tools)
         case .widgets: .widgets(available: state.availableWidgets, saved: state.widgets, showsPhotos: state.showsPhotoWidgets)
+        case .toolFinder: state.availableTools.map { .init(item: .tool($0), isAdded: false) }
         }
     }
 }
@@ -147,7 +162,7 @@ final class ShelfCatalogView: NSView, NSSearchFieldDelegate {
     private var displayedQuery = ""
     private var content: [(view: NSView, height: CGFloat, gap: CGFloat)] = []
     private var rows: [ShelfCatalogRow] = []
-    var onAdd: (ShelfCatalogItem) -> Void
+    var onSelect: (ShelfCatalogItem) -> Void
     var onReadingSizeChange: ((NSSize) -> Void)?
     var readingSize: NSSize {
         let contentHeight = max(88, Self.listTop + documentHeight + Self.bottomInset)
@@ -157,11 +172,11 @@ final class ShelfCatalogView: NSView, NSSearchFieldDelegate {
     private var documentHeight: CGFloat { content.reduce(8) { $0 + $1.height + $1.gap } }
 
     init(kind: ShelfCatalogKind, entries: [ShelfCatalogEntry], focusesOnMount: Bool = false,
-         onAdd: @escaping (ShelfCatalogItem) -> Void) {
+         onSelect: @escaping (ShelfCatalogItem) -> Void) {
         self.kind = kind
         self.entries = entries
         self.focusesOnMount = focusesOnMount
-        self.onAdd = onAdd
+        self.onSelect = onSelect
         super.init(frame: .zero)
         search.placeholderString = kind.searchLabel
         search.setAccessibilityLabel(kind.searchLabel)
@@ -213,6 +228,13 @@ final class ShelfCatalogView: NSView, NSSearchFieldDelegate {
         guard command == #selector(NSResponder.moveDown(_:)) || command == #selector(NSResponder.insertNewline(_:)),
               !textView.hasMarkedText() else { return false }
         searchChanged()
+        if kind == .toolFinder && command == #selector(NSResponder.insertNewline(_:)) {
+            guard !displayedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+            if rows.count == 1, let first = rows.first {
+                first.performClick(nil)
+                return true
+            }
+        }
         if let first = rows.first(where: \.isEnabled) { window?.makeFirstResponder(first) }
         return true
     }
@@ -233,8 +255,8 @@ final class ShelfCatalogView: NSView, NSSearchFieldDelegate {
             heading.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
             content.append((heading, 20, content.isEmpty ? 0 : 12))
             for choice in choices {
-                let row = ShelfCatalogRow(entry: choice)
-                row.handler = { [weak self] in self?.add(choice.item) }
+                let row = ShelfCatalogRow(entry: choice, opensTool: kind == .toolFinder)
+                row.handler = { [weak self] in self?.select(choice.item) }
                 row.onMove = { [weak self, weak row] offset in
                     guard let row else { return }
                     self?.moveFocus(from: row, by: offset)
@@ -270,9 +292,9 @@ final class ShelfCatalogView: NSView, NSSearchFieldDelegate {
         }
     }
 
-    private func add(_ item: ShelfCatalogItem) {
+    private func select(_ item: ShelfCatalogItem) {
         guard entries.contains(where: { $0.item == item && !$0.isAdded }) else { return }
-        onAdd(item)
+        onSelect(item)
     }
 
     override func layout() {
@@ -306,10 +328,11 @@ private final class ShelfCatalogRow: ShelfControl {
     private let mark = NSImageView()
     var onMove: ((Int) -> Void)?
 
-    init(entry: ShelfCatalogEntry) {
+    init(entry: ShelfCatalogEntry, opensTool: Bool) {
         name = NSTextField(labelWithString: entry.item.title)
         status = NSTextField(labelWithString: entry.isAdded ? DCText("추가됨") : "")
-        super.init(label: entry.isAdded ? entry.item.title : DCText("%@ 추가", entry.item.title), style: .hero)
+        let label = opensTool ? DCText("%@ 열기", entry.item.title) : DCText("%@ 추가", entry.item.title)
+        super.init(label: entry.isAdded ? entry.item.title : label, style: .hero)
         setAccessibilityIdentifier(entry.item.identifier)
         if entry.isAdded { setAccessibilityValue(status.stringValue) }
         isEnabled = !entry.isAdded
@@ -318,7 +341,8 @@ private final class ShelfCatalogRow: ShelfControl {
         status.alignment = .right
         glyph.image = NSImage(systemSymbolName: entry.item.symbol, accessibilityDescription: nil)
         glyph.contentTintColor = entry.isAdded ? .secondaryLabelColor : .labelColor
-        mark.image = NSImage(systemSymbolName: entry.isAdded ? "checkmark" : "plus.circle", accessibilityDescription: nil)
+        let symbol = opensTool ? "chevron.forward" : entry.isAdded ? "checkmark" : "plus.circle"
+        mark.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         mark.contentTintColor = .secondaryLabelColor
         for icon in [glyph, mark] {
             icon.symbolConfiguration = .init(pointSize: 14, weight: .medium)

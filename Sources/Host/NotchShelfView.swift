@@ -550,7 +550,7 @@ final class NotchShelfView: NSView {
     private let chooseFiles = ShelfControl(title: DCText("파일 선택…"), icon: "plus", label: DCText("파일 선택"), style: .primary)
     private let pasteFiles = ShelfControl(title: DCText("복사한 파일 담기"), icon: "document.on.clipboard", style: .secondary)
     private let toolsContent = NotchShelfTools()
-    var onAddCatalog: ((ShelfCatalogKind) -> Void)?
+    var onShowCatalog: ((ShelfCatalogKind) -> Void)?
     var onConfigureWorldClock: ((ShelfWorldClock) -> Void)?
     private let feedback = NSTextField(labelWithString: "")
 
@@ -936,7 +936,7 @@ final class NotchShelfView: NSView {
         content.addSubview(dashboardContent)
         dashboardContent.onControlsChanged = { [weak self] in self?.updateKeyLoop() }
         dashboardContent.onChange = { [weak self] widgets in self?.onAction(.setWidgets(widgets)) }
-        dashboardContent.onAdd = { [weak self] in self?.onAddCatalog?(.widgets) }
+        dashboardContent.onAdd = { [weak self] in self?.onShowCatalog?(.widgets) }
         dashboardContent.onConfigureWorldClock = { [weak self] clock in self?.onConfigureWorldClock?(clock) }
         dashboardContent.onOpen = { [weak self] widget in
             guard let self else { return }
@@ -997,7 +997,7 @@ final class NotchShelfView: NSView {
         content.addSubview(toolsContent)
         toolsContent.onControlsChanged = { [weak self] in self?.updateKeyLoop() }
         toolsContent.onAction = { [weak self] action in self?.onAction(action) }
-        toolsContent.onAdd = { [weak self] in self?.onAddCatalog?(.tools) }
+        toolsContent.onShowCatalog = { [weak self] kind in self?.onShowCatalog?(kind) }
     }
 
     private func updateUsage() {

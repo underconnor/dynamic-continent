@@ -3,8 +3,10 @@ import AppKit
 @MainActor
 final class NotchShelfTools: NSView {
     private static let gridGap: CGFloat = 7
+    private static let finderHeight: CGFloat = 30
     private static let toolbarHeight: CGFloat = 24
 
+    private let finder = ShelfToolFinderButton()
     private let tiles = Dictionary(uniqueKeysWithValues: NotchShelfTool.allCases.map { ($0, ShelfToolTile(tool: $0)) })
     private let removeButtons = Dictionary(uniqueKeysWithValues: NotchShelfTool.allCases.map { tool in
         (tool, ShelfControl(icon: "minus.circle", label: DCText("%@ 도구 제거", tool.title)))
@@ -26,9 +28,9 @@ final class NotchShelfTools: NSView {
     }
 
     var onAction: ((NotchShelfAction) -> Void)?
-    var onAdd: (() -> Void)?
+    var onShowCatalog: ((ShelfCatalogKind) -> Void)?
     var onControlsChanged: (() -> Void)?
-    var keyControls: [ShelfControl] { controls(for: state.visibleTools) + [add, edit] }
+    var keyControls: [ShelfControl] { [finder] + controls(for: state.visibleTools) + [add, edit] }
     var isTracking: Bool { menuTracking || dragTracking }
 
     init() {
@@ -40,10 +42,15 @@ final class NotchShelfTools: NSView {
         configureLabel(empty, size: 13, color: .secondaryLabelColor)
         configureLabel(dragHint, size: 11, color: .secondaryLabelColor)
         empty.alignment = .center
+        finder.handler = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(finder)
+            onShowCatalog?(.toolFinder)
+        }
         add.handler = { [weak self] in
             guard let self else { return }
             window?.makeFirstResponder(add)
-            onAdd?()
+            onShowCatalog?(.tools)
         }
         edit.handler = { [weak self] in
             guard let self else { return }
@@ -66,18 +73,18 @@ final class NotchShelfTools: NSView {
             remove.handler = { [weak self] in self?.removeTool(tool) }
             addSubview(remove)
         }
-        [empty, dragHint, add, edit].forEach { addSubview($0) }
+        [finder, empty, dragHint, add, edit].forEach { addSubview($0) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     static var maximumHeight: CGFloat {
-        gridHeight(toolCount: NotchShelfTool.allCases.count, columns: 3, density: .comfortable) + toolbarHeight
+        finderHeight + gridGap + gridHeight(toolCount: NotchShelfTool.allCases.count, columns: 3, density: .comfortable) + toolbarHeight
     }
 
     static func height(for state: NotchShelfState) -> CGFloat {
-        gridHeight(toolCount: state.visibleTools.count, columns: state.toolColumns.rawValue,
+        finderHeight + gridGap + gridHeight(toolCount: state.visibleTools.count, columns: state.toolColumns.rawValue,
                    density: state.density) + toolbarHeight
     }
 
@@ -97,7 +104,7 @@ final class NotchShelfTools: NSView {
         }
         tiles[.copyLastColor]?.updateColor(state.lastSampledColor)
         tiles[.music]?.updateMusicPlayer(state.musicPlayer)
-        let arranged: [NSView] = controls(for: shown + NotchShelfTool.allCases.filter { !shown.contains($0) })
+        let arranged: [NSView] = [finder] + controls(for: shown + NotchShelfTool.allCases.filter { !shown.contains($0) })
             + [empty, dragHint, add, edit]
         if subviews != arranged { subviews = arranged }
         empty.isHidden = !shown.isEmpty
@@ -118,18 +125,25 @@ final class NotchShelfTools: NSView {
     }
 
     func applyPalette(accent: NSColor, dark: Bool) {
+        finder.applyPalette(accent: accent, dark: dark)
         edit.applyPalette(accent: accent, dark: dark)
         add.applyPalette(accent: accent, dark: dark)
         for tile in tiles.values { tile.applyTilePalette(accent: accent, dark: dark) }
         for button in removeButtons.values { button.applyPalette(accent: accent, dark: dark) }
     }
 
+    private var grid: ShelfBoardGrid {
+        let gridBounds = NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
+                                height: max(0, bounds.height - Self.finderHeight - Self.gridGap))
+        return ShelfBoardGrid(bounds: gridBounds, columns: state.toolColumns.rawValue,
+                              tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
+    }
+
     override func layout() {
         super.layout()
         let width = bounds.width
-        let tileHeight = Self.tileHeight(for: state.density)
-        let grid = ShelfBoardGrid(bounds: bounds, columns: state.toolColumns.rawValue,
-                                  tileHeight: tileHeight, gap: Self.gridGap)
+        let grid = self.grid
+        place(finder, x: 0, top: 0, width: width, height: Self.finderHeight)
         let tools = state.visibleTools
         for (index, tool) in tools.enumerated() {
             guard let tile = tiles[tool] else { continue }
@@ -137,8 +151,9 @@ final class NotchShelfTools: NSView {
             removeButtons[tool]?.frame = NSRect(x: tile.frame.maxX - 28, y: tile.frame.maxY - 27,
                                                width: 24, height: 24)
         }
-        place(empty, x: 6, top: 7, width: width - 12, height: 19)
-        let top = Self.gridHeight(toolCount: tools.count, columns: state.toolColumns.rawValue, density: state.density) + 3
+        let gridTop = Self.finderHeight + Self.gridGap
+        place(empty, x: 6, top: gridTop + 7, width: width - 12, height: 19)
+        let top = gridTop + Self.gridHeight(toolCount: tools.count, columns: state.toolColumns.rawValue, density: state.density) + 3
         let addX: CGFloat = tools.isEmpty && !editing && footerMessage == nil ? (width - 100) / 2 : 0
         place(add, x: addX, top: top, width: 100, height: 21)
         let hintX: CGFloat = add.isHidden ? 3 : 103
@@ -264,14 +279,41 @@ final class NotchShelfTools: NSView {
         let location = convert(point, from: nil)
         let order = state.visibleTools
         guard editing, order.contains(source) else { dropTarget = nil; return }
-        let grid = ShelfBoardGrid(bounds: bounds, columns: state.toolColumns.rawValue,
-                                  tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
         let target = grid.targetIndex(at: location, count: order.count).map { order[$0] }
         if finished {
             if let target { move(source, to: target) }
         } else {
             dropTarget = target == source ? nil : target
         }
+    }
+}
+
+@MainActor
+private final class ShelfToolFinderButton: ShelfControl {
+    private let glass = NSImageView()
+    private let prompt = NSTextField(labelWithString: DCText("도구 찾기"))
+
+    init() {
+        super.init(label: DCText("도구 찾기"), style: .secondary)
+        setAccessibilityIdentifier("ShelfToolFinder")
+        setAccessibilityHelp(DCText("고정하지 않은 도구도 검색해서 엽니다."))
+        glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        glass.symbolConfiguration = .init(pointSize: 13, weight: .medium)
+        glass.contentTintColor = .secondaryLabelColor
+        configureLabel(prompt, size: 13, color: .secondaryLabelColor)
+        for child in [glass, prompt] {
+            child.setAccessibilityElement(false)
+            addSubview(child)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        place(glass, x: 10, top: (bounds.height - 16) / 2, width: 16, height: 16)
+        place(prompt, x: 33, top: (bounds.height - 18) / 2, width: bounds.width - 42, height: 18)
     }
 }
 

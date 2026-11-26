@@ -38,7 +38,7 @@ private enum NotchAccessibilityChecks {
         }
         guard arguments.count == 1 else { fatalError("Expected an evidence directory.") }
         let output = URL(fileURLWithPath: arguments[0], isDirectory: true)
-        UserDefaults.standard.set(DCLanguage.korean.rawValue, forKey: DCLanguage.defaultsKey)
+        setFixtureLanguage(.korean)
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         Task { @MainActor in
@@ -54,7 +54,7 @@ private enum NotchAccessibilityChecks {
     }
 
     private static func runNativeAXFixture(_ scenario: NativeAXScenario) {
-        useEnglishForNativeAX()
+        setFixtureLanguage(.english)
         let pane = scenario.page
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -133,8 +133,8 @@ private enum NotchAccessibilityChecks {
             return
         }
         if scenario == .allTools {
-            useEnglishForNativeAX()
-            let expected = completeToolList.map(toolActionLabel) + ["Edit Tools"]
+            setFixtureLanguage(.english)
+            let expected = ["Find a Tool"] + completeToolList.map(toolActionLabel) + ["Edit Tools"]
             let expectedLabels = Set(expected)
             let controls = nodes.filter { !axLabels($0).isDisjoint(with: expectedLabels) }
             precondition(controls.count == expected.count)
@@ -148,7 +148,7 @@ private enum NotchAccessibilityChecks {
         for title in ["Open Prompter", "Open Reminders", "Open Clock", "Open Unit Converter", "Remove Checklist"] {
             precondition(!nodes.contains { axLabels($0).contains(title) })
         }
-        let configured = ["Open Calendar", "Open Checklist", "Open Quick Note", "Edit Tools"]
+        let configured = ["Find a Tool", "Open Calendar", "Open Checklist", "Open Quick Note", "Edit Tools"]
         let controls = nodes.filter { !axLabels($0).isDisjoint(with: configured) }
         precondition(controls.count == configured.count)
         for (node, label) in zip(controls, configured) {
@@ -178,8 +178,8 @@ private enum NotchAccessibilityChecks {
         print("PASS cross-process AX enters Tools editing, finds each menu and directly removes only the selected tool")
     }
 
-    private static func useEnglishForNativeAX() {
-        UserDefaults.standard.setVolatileDomain([DCLanguage.defaultsKey: DCLanguage.english.rawValue],
+    private static func setFixtureLanguage(_ language: DCLanguage) {
+        UserDefaults.standard.setVolatileDomain([DCLanguage.defaultsKey: language.rawValue],
                                                 forName: UserDefaults.argumentDomain)
     }
 
@@ -449,7 +449,7 @@ private enum NotchAccessibilityChecks {
         var actions: [NotchShelfAction] = []
         let shelf = NotchShelfView(onAction: { actions.append($0) }, onPage: { _ in })
         var requestedCatalog: ShelfCatalogKind?
-        shelf.onAddCatalog = { requestedCatalog = $0 }
+        shelf.onShowCatalog = { requestedCatalog = $0 }
         canvas.addSubview(shelf)
         shelf.frame = frame
         var state = NotchShelfState(showsClaude: true, trayCount: 2)
@@ -611,7 +611,7 @@ private enum NotchAccessibilityChecks {
         var actions: [NotchShelfAction] = []
         let shelf = NotchShelfView(onAction: { actions.append($0) }, onPage: { _ in })
         var requestedCatalog: ShelfCatalogKind?
-        shelf.onAddCatalog = { requestedCatalog = $0 }
+        shelf.onShowCatalog = { requestedCatalog = $0 }
         canvas.addSubview(shelf)
         shelf.frame = frame
         var state = NotchShelfState(showsCodexUsage: true)
@@ -624,7 +624,11 @@ private enum NotchAccessibilityChecks {
         precondition(first.frame.maxX < second.frame.minX && second.frame.maxX < third.frame.minX)
         precondition(first.frame.size == second.frame.size && second.frame.size == third.frame.size)
         precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "시계 열기" })
-        precondition(shelf.bodySize == NSSize(width: 380, height: 160))
+        let finder = button("도구 찾기", in: shelf)
+        precondition(finder.frame.minY > first.frame.maxY && finder.frame.maxX == third.frame.maxX)
+        finder.performClick(nil)
+        precondition(requestedCatalog == .toolFinder && actions.isEmpty)
+        precondition(shelf.bodySize == NSSize(width: 380, height: 197))
         try capture(canvas, named: "notch-tools-board-korean", in: output)
 
         state.tools += [.map]
@@ -677,13 +681,13 @@ private enum NotchAccessibilityChecks {
         let last = button("화면 색상 추출 편집", in: shelf)
         precondition(last.frame.minX == third.frame.minX && last.frame.maxY < third.frame.minY)
         precondition(last.frame.size == third.frame.size && last.frame.minY == button("시계 편집", in: shelf).frame.minY)
-        precondition(shelf.bodySize == NSSize(width: 380, height: 235))
+        precondition(shelf.bodySize == NSSize(width: 380, height: 272))
         note.keyDown(with: keyEvent("\u{F701}", code: 125, window: window))
         precondition(actions.last == .setTools([.prompter, .checklist, .clock, .quickNote, .calendar, .colorPicker]))
         try capture(canvas, named: "notch-tools-board-six-edit-korean", in: output)
         state.density = .compact
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
-        precondition(shelf.bodySize == NSSize(width: 350, height: 220))
+        precondition(shelf.bodySize == NSSize(width: 350, height: 257))
         try capture(canvas, named: "notch-tools-board-six-compact-edit-korean", in: output)
 
         state.density = .comfortable
@@ -720,6 +724,8 @@ private enum NotchAccessibilityChecks {
         state.tools = NotchShelfPreferences.tools(in: defaults)
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         window.makeFirstResponder(button("설정", in: shelf))
+        window.selectNextKeyView(nil)
+        precondition(window.firstResponder === finder)
         for tool in expected {
             window.selectNextKeyView(nil)
             precondition((window.firstResponder as? NSView)?.accessibilityLabel() == DCText("%@ 편집", tool.title))
@@ -771,7 +777,7 @@ private enum NotchAccessibilityChecks {
         state.density = .comfortable
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         window.makeFirstResponder(button("설정", in: shelf))
-        for title in completeToolList.map(toolActionLabel) + ["도구 편집", "홈"] {
+        for title in ["도구 찾기"] + completeToolList.map(toolActionLabel) + ["도구 편집", "홈"] {
             window.selectNextKeyView(nil)
             precondition((window.firstResponder as? NSView)?.accessibilityLabel() == title)
         }
@@ -783,6 +789,8 @@ private enum NotchAccessibilityChecks {
         shelf.update(state: state, page: .tools, feedback: nil, animated: false)
         button("도구 편집 완료", in: shelf).performClick(nil)
         precondition(visibleViews(in: shelf).compactMap { ($0 as? NSTextField)?.stringValue }.contains("표시할 도구가 없습니다."))
+        button("도구 찾기", in: shelf).performClick(nil)
+        precondition(requestedCatalog == .toolFinder)
         _ = button("도구 추가", in: shelf)
         precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "도구 편집" })
         try capture(canvas, named: "notch-tools-board-empty-korean", in: output)
@@ -791,9 +799,8 @@ private enum NotchAccessibilityChecks {
 
     private static func checkEnglishShelf(in canvas: NSView, shelfFrame: NSRect, dropFrame: NSRect,
                                           output: URL) throws {
-        let defaults = UserDefaults.standard
-        defaults.set(DCLanguage.english.rawValue, forKey: DCLanguage.defaultsKey)
-        defer { defaults.removeObject(forKey: DCLanguage.defaultsKey) }
+        setFixtureLanguage(.english)
+        defer { setFixtureLanguage(.korean) }
         for view in canvas.subviews { view.removeFromSuperview() }
 
         var chosenAction: NotchShelfAction?

@@ -14,10 +14,10 @@
     <key>LSUIElement</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSCalendarsFullAccessUsageDescription</key><string>노치에 오늘 일정과 다음 일정을 표시합니다.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>선반에 오늘 일정과 다음 일정을 표시합니다.</string>
     <key>NSLocationUsageDescription</key><string>내 위치의 날씨를 표시하기 위해 대략적인 위치를 Open-Meteo에 보냅니다.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>내 위치의 날씨를 표시하기 위해 대략적인 위치를 Open-Meteo에 보냅니다.</string>
-    <key>NSRemindersFullAccessUsageDescription</key><string>노치에 미완료 미리 알림을 표시하고, 사용자가 완료 버튼을 누른 항목을 완료합니다.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>선반에 미완료 미리 알림을 표시하고, 사용자가 완료 버튼을 누른 항목을 완료합니다.</string>
     <key>CFBundleURLTypes</key>
     <array><dict>
         <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).session</string>
@@ -32,6 +32,6 @@
         <key>NSSendFileTypes</key><array><string>public.data</string></array>
         <key>NSSendTypes</key><array><string>public.file-url</string></array>
     </dict></array>
-    <key>NSCameraUsageDescription</key><string>노치의 거울을 열어 둔 동안 카메라 미리보기를 표시합니다.</string>
+    <key>NSCameraUsageDescription</key><string>선반의 거울을 열어 둔 동안 카메라 미리보기를 표시합니다.</string>
 </dict>
 </plist>

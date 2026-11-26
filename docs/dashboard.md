@@ -1,4 +1,4 @@
-# Dynamic Continent 0.3.8
+# Dynamic Continent 0.3.9
 
 [한국어 매뉴얼](manual-ko.md) · [English user guide](manual-en.md) · [앱 데모](promo-ko.html#demo)
 

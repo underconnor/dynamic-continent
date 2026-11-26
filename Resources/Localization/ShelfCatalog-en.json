@@ -3,6 +3,8 @@
   "도구 열 개수": "Tool Columns",
   "%d열": "%d Columns",
   "도구 검색": "Search Tools",
+  "도구 찾기": "Find a Tool",
+  "고정하지 않은 도구도 검색해서 엽니다.": "Search and open tools, including unpinned ones.",
   "위젯 검색": "Search Widgets",
   "생산성": "Productivity",
   "캡처 및 색상": "Capture & Color",

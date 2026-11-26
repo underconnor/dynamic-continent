@@ -154,6 +154,9 @@ enum NotchPickerChecks {
                 switch action {
                 case .setTools(let tools): state.tools = tools
                 case .setWidgets(let widgets): state.widgets = widgets
+                case .convertUnits:
+                    activeController?.showInlineDetail(NSView(), title: NotchShelfTool.unitConverter.title,
+                                                       symbol: "ruler", size: NSSize(width: 350, height: 124))
                 default: break
                 }
                 activeController?.refresh()
@@ -191,6 +194,61 @@ enum NotchPickerChecks {
         controller.settleForCheck()
         let window = controller.shelfWindowForCheck
         let root = window.contentView!
+        let find = button(in: root, labeled: "도구 찾기")!
+        find.performClick(nil)
+        let finder = descendants(root).compactMap { $0 as? ShelfCatalogView }.first!
+        let query = descendants(finder).compactMap { $0 as? NSSearchField }.first!
+        check(finder.kind == .toolFinder && hasSearchFocus(query, in: window) &&
+              button(in: finder, labeled: "빠른 메모 열기")?.isEnabled == true &&
+              button(in: finder, labeled: "거울 열기")?.isEnabled == true &&
+              button(in: finder, labeled: "지도 열기") == nil && button(in: finder, labeled: "색상 복사 열기") == nil,
+              "Find a Tool focuses search and lists pinned and unpinned available tools without opening them")
+        try capture(root, name: "tool-finder-browse-ko")
+        for blank in ["", "  "] {
+            search(blank, field: query)
+            window.sendEvent(key("\r", code: 36, to: window))
+            check(actions.isEmpty && hasSearchFocus(query, in: window),
+                  "Return on a blank finder leaves the search field focused")
+        }
+        search("화면", field: query)
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(actions.isEmpty && window.firstResponder === button(in: finder, labeled: "화면 색상 추출 열기"),
+              "Return with several matches selects the first row before executing it")
+        window.makeFirstResponder(query)
+        search("", field: query)
+        let input = window.firstResponder as! NSTextView
+        let insertion = NSRange(location: NSNotFound, length: 0)
+        input.setMarkedText("변환", selectedRange: NSRange(location: 2, length: 0), replacementRange: insertion)
+        check(input.hasMarkedText() &&
+              !finder.control(query, textView: input, doCommandBy: #selector(NSResponder.insertNewline(_:))) &&
+              actions.isEmpty, "Return during Korean IME composition belongs to the input method")
+        input.insertText("변환", replacementRange: insertion)
+        check(!input.hasMarkedText() && query.stringValue == "변환" && actions.isEmpty,
+              "committing Korean finder text leaves the tool unopened")
+        try capture(root, name: "tool-finder-search-ko")
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(actions == [.convertUnits], "Return after Korean composition opens the matching tool exactly once")
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        actions.removeAll()
+        search("convert", field: query)
+        window.sendEvent(key("\r", code: 36, to: window))
+        check(actions == [.convertUnits] && state.tools == NotchShelfTool.defaultTools && !controller.isCurrentInlineDetail(finder),
+              "Return opens an unpinned result exactly once without modifying the board")
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        check(controller.isCurrentInlineDetail(finder) && query.stringValue == "convert" && hasSearchFocus(query, in: window),
+              "Back from a tool restores its search, results, and keyboard focus")
+        search("Ask AI", field: query)
+        let disabledDuringSearch = button(in: finder, labeled: "AI에게 묻기 열기")!
+        state.showsAskAI = false
+        disabledDuringSearch.performClick(nil)
+        controller.refresh()
+        check(actions == [.convertUnits] && button(in: finder, labeled: "AI에게 묻기 열기") == nil,
+              "a tool disabled after search cannot launch from a stale result")
+        state.showsAskAI = true
+        window.sendEvent(key("\u{1B}", code: 53, to: window))
+        check(!controller.isInlineDetailVisible && window.firstResponder === find,
+              "a second Back returns to the finder entry on Tools")
+        actions.removeAll()
         button(in: root, labeled: "도구 편집")!.performClick(nil)
         let addTool = button(in: root, labeled: "도구 추가")!
         addTool.performClick(nil)
@@ -281,6 +339,25 @@ enum NotchPickerChecks {
         controller.dismissForSettings()
         defaults.set(DCLanguage.english.rawValue, forKey: DCLanguage.defaultsKey)
         controller = makeController()
+        let pinnedTools = state.tools
+        state.tools = []
+        controller.showShelf(page: .tools)
+        controller.settleForCheck()
+        let englishWindow = controller.shelfWindowForCheck
+        let englishRoot = englishWindow.contentView!
+        button(in: englishRoot, labeled: "Find a Tool")!.performClick(nil)
+        let englishFinder = descendants(englishRoot).compactMap { $0 as? ShelfCatalogView }.first!
+        let englishQuery = descendants(englishFinder).compactMap { $0 as? NSSearchField }.first!
+        try capture(englishRoot, name: "tool-finder-browse-en")
+        search("convert", field: englishQuery)
+        (englishQuery.currentEditor() as? NSTextView)?.setSelectedRange(NSRange(location: 7, length: 0))
+        try capture(englishRoot, name: "tool-finder-search-en")
+        search("단위", field: englishQuery)
+        button(in: englishFinder, labeled: "Open Unit Converter")!.performClick(nil)
+        check(actions.last == .convertUnits && state.tools.isEmpty && !controller.isCurrentInlineDetail(englishFinder),
+              "an English Tools board with zero pins opens a tool found by its Korean name")
+        controller.dismissForSettings()
+        state.tools = pinnedTools
         controller.showShelf(page: .dashboard)
         controller.settleForCheck()
         let widgetWindow = controller.shelfWindowForCheck
