@@ -97,6 +97,10 @@ enum NotchPickerChecks {
             await checkWideIslandZone(geometry)
             return
         }
+        if CommandLine.arguments.contains("--wide-island-localization") {
+            checkWideIslandLocalization()
+            return
+        }
         if CommandLine.arguments.contains("--advanced") {
             checkAdvancedInteraction(geometry)
             await checkNativeHapticDriver(geometry)
@@ -135,6 +139,7 @@ enum NotchPickerChecks {
         await checkIslandClick(geometry)
         await checkTouchClickCoordinates(geometry)
         await checkWideIslandZone(geometry)
+        checkWideIslandLocalization()
         await checkReopeningAndFeedback(geometry)
         await checkInlineDetails(geometry)
         checkShelfFocusModality()
@@ -1372,6 +1377,16 @@ enum NotchPickerChecks {
         await finishKeyboardDismissal(controller)
         check(!controller.isShelfVisible, "the existing global Escape handler dismisses an unfocused press-opened shelf")
 
+        controller.islandMouseForCheck(.leftMouseDown, at: center)
+        controller.islandMouseForCheck(.leftMouseUp, at: center)
+        fixtureMouse = .zero
+        try? await Task.sleep(for: .milliseconds(135))
+        check(controller.isShelfVisible && !controller.isShelfPinned,
+              "an ordinary click still opens even if the pointer leaves during the native-priority delay")
+        try? await Task.sleep(for: .milliseconds(375))
+        check(!controller.isShelfVisible, "an ordinary click followed by a quick pointer exit closes after the usual grace period")
+        await finishKeyboardDismissal(controller)
+
         defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
         controller.refresh()
         controller.islandTouchClickForCheck(.leftMouseDown, at: center, pointer: center)
@@ -1405,7 +1420,7 @@ enum NotchPickerChecks {
         fixtureNotchless = true
         let fallback = NotchDropGeometry.current()!
         fixtureNotchless = false
-        check(!fallback.allowsHover(at: right, placement: wide) && !fallback.allowsIslandClick(at: center, placement: wide),
+        check(!fallback.allowsHover(at: right, placement: wide) && !fallback.allowsIslandClick(at: center),
               "the wide option does not widen or enable clicks on a notchless display")
 
         let defaults = UserDefaults.standard
@@ -1425,13 +1440,42 @@ enum NotchPickerChecks {
             controller.islandMouseForCheck(.leftMouseDown, at: right)
             controller.islandMouseForCheck(.leftMouseUp, at: right)
             try? await Task.sleep(for: .milliseconds(145))
-            check(controller.isShelfVisible == (placement == wide), "\(placement.rawValue) mode applies its own click width")
-            if controller.isShelfVisible {
-                check(controller.shelfWindowForCheck.frame.midX == geometry.dropFrame.midX &&
-                      controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
-                      "wide island input leaves the shelf at its existing anchor")
-            }
+            check(!controller.isShelfVisible, "\(placement.rawValue) mode does not open on a menu-bar press beside the notch")
+            controller.islandMouseForCheck(.leftMouseDown, at: center)
+            controller.islandMouseForCheck(.leftMouseUp, at: center)
+            try? await Task.sleep(for: .milliseconds(145))
+            check(controller.isShelfVisible, "\(placement.rawValue) mode opens on a press inside the physical notch")
+            controller.dismissForSettings()
         }
+        controller.islandMouseForCheck(.leftMouseDown, at: right)
+        controller.islandMouseForCheck(.leftMouseUp, at: right)
+        controller.sampleHoverForCheck(at: 100)
+        controller.sampleHoverForCheck(at: 101)
+        check(!controller.isShelfVisible, "a press beside the notch does not turn into a Wide Island hover open while the pointer stays there")
+        fixtureMouse = .zero
+        controller.sampleHoverForCheck(at: 102)
+        fixtureMouse = right
+        controller.sampleHoverForCheck(at: 103)
+        check(!controller.isShelfVisible, "Wide Island still waits for hover dwell after a new entry")
+        controller.sampleHoverForCheck(at: 103 + ShelfHoverSensitivity.current().dwell + 0.01)
+        check(controller.isShelfVisible && controller.shelfWindowForCheck.frame.midX == geometry.dropFrame.midX &&
+              controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
+              "Wide Island opens after hover dwell at the physical shelf anchor")
+    }
+
+    private static func checkWideIslandLocalization() {
+        let defaults = UserDefaults.standard
+        let key = DCLanguage.defaultsKey
+        let saved = defaults.object(forKey: key)
+        defer { defaults.set(saved, forKey: key) }
+        let label = "넓은 아일랜드"
+        let help = "시스템 활동으로 아일랜드가 넓어질 때를 위한 고정된 포인터 범위입니다. 클릭으로 열려면 아일랜드 자체를 누르세요."
+        defaults.set(DCLanguage.korean.rawValue, forKey: key)
+        check(DCText(label) == label && DCText(help) == help, "Wide Island label and help use Korean in Korean settings")
+        defaults.set(DCLanguage.english.rawValue, forKey: key)
+        check(DCText(label) == "Wide Island" &&
+              DCText(help) == "Uses a fixed wider hover zone for when a system activity expands the island. Click the island itself to open the shelf.",
+              "Wide Island label and hover-only help resolve through the English translation table")
     }
 
     private static func checkIslandClick(_ geometry: NotchDropGeometry) async {

@@ -8,6 +8,7 @@ import SwiftUI
 final class NotchDropController {
     static let enabledDefaultsKey = "notchDropEnabled"
     private static let inputModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+    private static let islandClickTolerance: CGFloat = 5
 
     private let onDrop: ([URL], NSWindow) -> String?
     private let onStore: ([URL]) -> String?
@@ -32,6 +33,7 @@ final class NotchDropController {
     private struct IslandPress {
         let point: NSPoint
         let foregroundPID: pid_t?
+        let openState: PressOpen
     }
     private enum PressOpen {
         case waitingForPointer(at: NSPoint), pointerEntered
@@ -763,11 +765,17 @@ final class NotchDropController {
         switch event.type {
         case .leftMouseDown:
             let point = screenLocation(of: event)
-            let isIsland = geometry.allowsIslandClick(at: point, placement: hoverPlacement)
+            let isIsland = geometry.allowsIslandClick(at: point)
             if isIsland && event.modifierFlags.intersection(Self.inputModifiers).isEmpty {
-                beginIslandPress(at: point, geometry: geometry)
+                beginIslandPress(at: point, pointer: NSEvent.mouseLocation, geometry: geometry)
             } else {
                 cancelIslandClick()
+            }
+            if hoverPlacement == .wideIsland, geometry.allowsHover(at: point, placement: .wideIsland),
+               !geometry.allowsHover(at: point, placement: .notch) {
+                // A menu-bar press in the extra area requires a new hover entry.
+                ignoreTriggerUntilExit = true
+                hoverStarted = nil
             }
             if isShelfVisible && !isShelfPinned && !inlineInteractionHeld && !keepsInlineWorkVisible
                 && !isIsland && !shelfPanel.frame.contains(point) {
@@ -812,7 +820,7 @@ final class NotchDropController {
         return event.window?.convertPoint(toScreen: location) ?? location
     }
 
-    private func beginIslandPress(at point: NSPoint, geometry: NotchDropGeometry) {
+    private func beginIslandPress(at point: NSPoint, pointer: NSPoint, geometry: NotchDropGeometry) {
         islandPress = nil
         guard !isNativeToolActive, systemSurface(geometry, recheck: true) == .clear,
               !geometry.nativeIslandControlContains(point) else {
@@ -820,14 +828,16 @@ final class NotchDropController {
             return
         }
         let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        islandPress = IslandPress(point: point, foregroundPID: foreground)
+        let cursorDistance = hypot(point.x - pointer.x, point.y - pointer.y)
+        let openState: PressOpen = cursorDistance > Self.islandClickTolerance ? .waitingForPointer(at: pointer) : .pointerEntered
+        islandPress = IslandPress(point: point, foregroundPID: foreground, openState: openState)
     }
 
     private func finishIslandPress(at point: NSPoint, geometry: NotchDropGeometry) {
         guard let press = islandPress else { return }
         islandPress = nil
-        guard geometry.allowsIslandClick(at: point, placement: hoverPlacement),
-              hypot(press.point.x - point.x, press.point.y - point.y) <= 5 else { return }
+        guard geometry.allowsIslandClick(at: point),
+              hypot(press.point.x - point.x, press.point.y - point.y) <= Self.islandClickTolerance else { return }
         guard islandClickTask == nil else { return }
         islandClickTask = Task { [weak self] in
             // Give native island controls the click and time to present their own UI.
@@ -835,15 +845,11 @@ final class NotchDropController {
             guard let self else { return }
             islandClickTask = nil
             guard available, !isNativeToolActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == press.foregroundPID,
-                  let geometry = self.geometry, geometry.allowsIslandClick(at: point, placement: hoverPlacement),
+                  let geometry = self.geometry, geometry.allowsIslandClick(at: point),
                   systemSurface(geometry, recheck: true) == .clear, !geometry.nativeIslandControlContains(point) else { return }
             let wasVisible = isShelfVisible
             if presentShelf(recheckSystemPriority: true, hapticOnOpening: true, usingOpeningPreference: true) {
-                if !wasVisible {
-                    let pointer = NSEvent.mouseLocation
-                    pressOpen = geometry.allowsIslandClick(at: pointer, placement: hoverPlacement)
-                        ? .pointerEntered : .waitingForPointer(at: pointer)
-                }
+                if !wasVisible { pressOpen = press.openState }
                 systemSurfaceWasBlockingHover = false
                 requiresFreshHoverAfterSystemSurface = false
                 ignoreTriggerUntilExit = false
@@ -880,7 +886,7 @@ final class NotchDropController {
         if !systemSurfaceWasBlockingHover, let geometry {
             let mouse = NSEvent.mouseLocation
             requiresFreshHoverAfterSystemSurface = geometry.allowsHover(at: mouse, placement: hoverPlacement)
-                || geometry.allowsIslandClick(at: mouse, placement: hoverPlacement)
+                || geometry.allowsIslandClick(at: mouse)
         }
         systemSurfaceWasBlockingHover = true
         hoverStarted = nil
@@ -939,7 +945,7 @@ final class NotchDropController {
         guard available, let geometry else { return }
         let mouse = NSEvent.mouseLocation
         let inOpeningZone = geometry.allowsHover(at: mouse, placement: hoverPlacement)
-        let inClickZone = geometry.allowsIslandClick(at: mouse, placement: hoverPlacement)
+        let inClickZone = geometry.allowsIslandClick(at: mouse)
         if !inOpeningZone && !inClickZone {
             if ignoreTriggerUntilExit && (!isShelfClosing || !keepsShelfOpen(at: mouse, geometry: geometry)) {
                 ignoreTriggerUntilExit = false

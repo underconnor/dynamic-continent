@@ -1,6 +1,6 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.10 (build 16)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.10 (build 17)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
@@ -15,7 +15,7 @@ Open the downloaded DMG and drag **Dynamic Continent** to **Applications** in th
 3. Select a card to open its detail view in the shelf. Use **Back** in the top-left corner to return. Use the pin in the top-right corner, labeled **Keep Shelf Open**, to leave the shelf open when the pointer moves away. The macOS volume or brightness display closes and unpins the shelf.
 4. Use the gear or press **Command–Comma** from the shelf to open settings. Choose the interface language under **Settings → General → Language**. The menu bar icon starts hidden. Turn on **Show icon in menu bar** in General to access commands such as **Open Shelf** and **Settings** from the menu bar.
 
-Under **Settings → General → Open shelf**, choose **Island**, **Wide Island**, **Island and below**, or **Manually**. **Island** is the default. **Wide Island** uses a fixed 117-point hover and click zone for when a system activity expands the island. Shelf placement and file drop targets follow the physical notch. **Island and below** also opens on hover just below the island or notch. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
+Under **Settings → General → Open shelf**, choose **Island**, **Wide Island**, **Island and below**, or **Manually**. **Island** is the default. **Wide Island** uses a fixed 117-point hover zone for when a system activity expands the island. To open with a click or tap, use the island itself. Shelf placement and file drop targets follow the physical notch. **Island and below** also opens on hover just below the island or notch. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
 
 The shelf handles taps that macOS delivers as primary clicks. In synthetic input testing, a center press opened the unpinned shelf even with the pointer elsewhere, and a press outside closed it. Physical touchscreen behavior still needs device testing. When macOS shows a system control over the island, wait for it to close before opening the shelf again.
 

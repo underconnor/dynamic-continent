@@ -123,12 +123,12 @@ struct NotchDropGeometry {
         return NSRect(x: hoverFrame.midX - 47, y: shelfTop - 6, width: 94, height: 12)
     }
 
-    func allowsIslandClick(at point: NSPoint, placement: ShelfHoverPlacement = .notch) -> Bool {
-        hasPhysicalIsland && containsPrimaryHoverPoint(point, placement: placement)
+    func allowsIslandClick(at point: NSPoint) -> Bool {
+        hasPhysicalIsland && containsPrimaryHoverPoint(point)
     }
 
     func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement, continuing: Bool = false) -> Bool {
-        let primary = containsPrimaryHoverPoint(point, placement: placement)
+        let primary = containsPrimaryHoverPoint(point, widened: placement == .wideIsland)
         let inIsland = primary || (continuing && notchApproachFrame.contains(point))
         switch placement {
         case .notch, .wideIsland: return inIsland
@@ -138,10 +138,10 @@ struct NotchDropGeometry {
         }
     }
 
-    private func containsPrimaryHoverPoint(_ point: NSPoint, placement: ShelfHoverPlacement) -> Bool {
+    private func containsPrimaryHoverPoint(_ point: NSPoint, widened: Bool = false) -> Bool {
         guard hasPhysicalIsland else { return hoverFrame.contains(point) }
         // Approximate the wider activity capsule while preserving the physical notch height and anchor.
-        let extraWidth = placement == .wideIsland ? max(0, 117 - hoverFrame.width) : 0
+        let extraWidth = widened ? max(0, 117 - hoverFrame.width) : 0
         let frame = hoverFrame.insetBy(dx: -extraWidth / 2, dy: 0)
         // The topmost screen row belongs to the notch. The first row below its safe area does not.
         return point.x >= frame.minX && point.x < frame.maxX
