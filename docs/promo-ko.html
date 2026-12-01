@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dynamic Continent — OLED MacBook Pro를 위한 작업 선반</title>
-  <meta name="description" content="다이내믹 아일랜드 아래에서 일정과 세계시계를 확인하고, 파일을 보관하고, 도구를 검색해 여세요. Dynamic Continent의 실제 앱 녹화와 홍보용 이미지를 살펴보세요.">
+  <title>Dynamic Continent — 아일랜드 아래 나만의 선반</title>
+  <meta name="description" content="MacBook Pro 다이내믹 아일랜드 아래에서 일정, 파일, 도구를 여는 Dynamic Continent 선반을 체험하세요.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Dynamic Continent — OLED MacBook Pro를 위한 작업 선반">
-  <meta property="og:description" content="다이내믹 아일랜드 아래에서 일정과 세계시계를 확인하고, 파일을 보관하고, 도구를 검색해 여세요. Dynamic Continent의 실제 앱 녹화와 홍보용 이미지를 살펴보세요.">
-  <meta property="og:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-ko.png">
+  <meta property="og:title" content="Dynamic Continent — 아일랜드 아래 나만의 선반">
+  <meta property="og:description" content="MacBook Pro 다이내믹 아일랜드 아래에서 일정, 파일, 도구를 여는 Dynamic Continent 선반을 체험하세요.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-ko.png">
+  <!-- public-page-metadata -->
   <link rel="icon" href="media/app-icon.png">
   <link rel="alternate" hreflang="en" href="promo-en.html">
   <link rel="alternate" hreflang="ko" href="promo-ko.html">
   <link rel="alternate" hreflang="x-default" href="./">
+  <script>document.documentElement.classList.add("has-script");</script>
   <link rel="stylesheet" href="promo.css">
-  <script defer src="promo.js"></script>
+  <script defer src="promo.js" onerror="document.documentElement.classList.remove('has-script');"></script>
 </head>
 <body class="product" id="top">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -30,131 +30,157 @@
     </div>
   </header>
   <main id="main" tabindex="-1">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow">OLED MacBook Pro용</p>
-        <h1 id="hero-title">아일랜드 아래,<span>나만의 작업 선반.</span></h1>
-        <p class="intro">다이내믹 아일랜드에 포인터를 올려 Dynamic Continent를 여세요. 오늘 일정을 확인하고, 파일을 잠시 담고, 필요한 도구를 바로 꺼낼 수 있습니다.</p>
-        <div class="hero-actions"><a class="button primary" href="#features">선반 둘러보기</a><a class="quiet-link" href="#device-position">실제 선반 위치 보기</a></div>
-      </div>
-      <figure class="film" id="demo">
-        <div class="film-frame">
-          <video id="demo-video" width="1280" height="800" muted playsinline loop preload="none" poster="media/v039/hero-ko.webp" aria-label="실제 앱 창에서 홈과 파일 보관함을 열고 도구 찾기로 단위 변환을 실행하는 녹화" aria-describedby="demo-note" data-motion="media/v039/hero-ko.mp4">
-            <track kind="captions" srclang="ko" label="한국어 장면 자막" src="media/v039/hero-ko.vtt">
-          </video>
-        </div>
-        <figcaption>
-          <div class="film-bar"><span id="demo-note"><strong>OLED MacBook Pro에서 녹화</strong><span>약 18초 · 무음 · 예시 데이터</span></span>
-            <div class="film-actions"><a href="media/v039/hero-ko.mp4">원본 보기</a>
-              <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="영상 재생" data-pause="일시 정지" hidden><span class="motion-icon" aria-hidden="true"></span><span class="motion-label">영상 재생</span></button>
+    <div class="story" id="features">
+      <div class="feature-stage" data-scene="device-position">
+        <div class="display-frame">
+          <div class="display">
+            <div class="display-art" aria-hidden="true"></div>
+            <div class="island-rig">
+              <span class="island island-static" aria-hidden="true"></span>
+              <button class="island" id="demo-island" type="button" aria-label="다이내믹 아일랜드 데모" aria-describedby="island-hint" aria-controls="demo-shelf" aria-expanded="false" hidden></button>
+              <p class="island-hint" id="island-hint"><span>아일랜드에 포인터를 올리거나 클릭해 선반을 여세요.</span><span>아일랜드를 탭해 선반을 여세요.</span></p>
+              <div class="shelf" id="demo-shelf" aria-hidden="true" inert>
+                <div class="shelf-boards">
+                  <div class="shelf-capture" id="shelf-panel-home" role="tabpanel" aria-labelledby="shelf-tab-home">
+                    <img src="media/v0310-site/home-ko.webp" srcset="media/v0310-site/home-ko-1x.webp 1x, media/v0310-site/home-ko.webp 2x" width="380" height="232" alt="예시 날짜와 파리 시각, 빠른 메모, 최근 보관 파일이 표시된 홈 선반" loading="lazy" decoding="async">
+                  </div>
+                  <div class="shelf-capture" id="shelf-panel-files-tab" role="tabpanel" aria-labelledby="shelf-tab-files-tab" hidden>
+                    <img src="media/v0310-site/files-tab-ko.webp" srcset="media/v0310-site/files-tab-ko-1x.webp 1x, media/v0310-site/files-tab-ko.webp 2x" width="380" height="152" alt="보관 파일 두 개와 파일 선택 및 복사한 파일 추가 버튼이 표시된 파일 탭" loading="lazy" decoding="async">
+                  </div>
+                  <div class="shelf-capture" id="shelf-panel-tools-tab" role="tabpanel" aria-labelledby="shelf-tab-tools-tab" hidden>
+                    <img src="media/v0310-site/tools-tab-ko.webp" srcset="media/v0310-site/tools-tab-ko-1x.webp 1x, media/v0310-site/tools-tab-ko.webp 2x" width="380" height="272" alt="도구 찾기와 고정된 빠른 메모, 달력, 번역기, 프롬프터가 표시된 도구 탭" loading="lazy" decoding="async">
+                  </div>
+                  <div class="shelf-tabs" role="tablist" aria-label="선반 탭">
+                    <button type="button" role="tab" id="shelf-tab-home" aria-controls="shelf-panel-home" aria-selected="true" tabindex="0" aria-label="홈"></button>
+                    <button type="button" role="tab" id="shelf-tab-files-tab" aria-controls="shelf-panel-files-tab" aria-selected="false" tabindex="-1" aria-label="파일"></button>
+                    <button type="button" role="tab" id="shelf-tab-tools-tab" aria-controls="shelf-panel-tools-tab" aria-selected="false" tabindex="-1" aria-label="도구"></button>
+                  </div>
+                </div>
+                <div class="shelf-details" hidden>
+                  <button class="shelf-back" type="button" aria-label="선반 탭으로 돌아가기"></button>
+                </div>
+              </div>
             </div>
-          </div>
-          <details class="transcript" id="transcript"><summary>영상 설명</summary>
-            <p>홈에서 날짜와 파리 시각, 메모를 본 뒤 파일 보관함의 예시 파일 두 개를 확인합니다. 도구 찾기에서 ‘단위’를 입력해 고정하지 않은 단위 변환을 엽니다. 25.4cm가 10in으로 표시되고, 뒤로 버튼을 눌러 검색 결과와 도구 탭을 거쳐 홈으로 돌아갑니다.</p>
-            <div class="caption-options">
-              <label hidden><input type="checkbox" data-captions> 영상에 장면 자막 표시</label>
-              <a href="media/v039/hero-ko.vtt" download>장면 자막 받기 (.vtt)</a>
+            <div class="stage-copy">
+              <div class="stage-intro">
+                <p class="eyebrow">OLED MacBook Pro용</p>
+                <h1>아일랜드 아래<br>나만의 선반</h1>
+                <p>일정과 파일, 도구를 한곳에서.</p>
+              </div>
+              <div class="stage-scene-copy" aria-hidden="true" inert hidden></div>
             </div>
-          </details>
-        </figcaption>
-      </figure>
-    </section>
-
-    <section class="tour" id="features" aria-labelledby="tour-title">
-      <div class="wrap">
-        <div class="tour-intro"><p class="eyebrow">선반 둘러보기</p><h2 id="tour-title">홈에서 도구를 열기까지.</h2></div>
-        <div class="story" data-story>
-          <div class="story-art">
-            <div class="story-screen" aria-hidden="true"></div>
-            <nav class="chapter-nav" aria-label="둘러볼 기능">
-              <a href="#dashboard" data-story-link="dashboard">대시보드</a>
-              <a href="#files" data-story-link="files">파일</a>
-              <a href="#tools" data-story-link="tools">도구 찾기</a>
-              <a href="#converter" data-story-link="converter">단위 변환</a>
-            </nav>
-          </div>
-          <div class="story-text">
-          <article class="chapter" id="dashboard" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">대시보드</p>
-              <h3>오늘 필요한 것부터.</h3>
-              <p>오늘 날짜와 파리 시각, 빠른 메모를 한눈에 봅니다. 달력과 리마인더, 날씨 위젯도 원하는 자리에 놓으세요. 달력을 열면 같은 선반에서 날짜별 일정을 확인할 수 있습니다.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/dashboard-ko.webp" width="1280" height="800" alt="날짜, 파리 세계시계, 빠른 메모, 보관함 위젯이 놓인 앱의 홈 대시보드" loading="lazy" decoding="async">
-          </article>
-          <article class="chapter" id="files" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">파일</p>
-              <h3>지금 보내거나, 잠시 보관하거나.</h3>
-              <p>Finder 파일을 아일랜드로 끌어 놓으면 macOS의 AirDrop 창이 열립니다. Option을 누른 채 놓으면 파일 보관함에 담겨 나중에 미리 보거나 다시 꺼낼 수 있습니다.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/files-ko.webp" width="1280" height="800" alt="예시 텍스트 파일과 마크다운 파일을 보관한 실제 앱 화면" loading="lazy" decoding="async">
-          </article>
-          <article class="chapter" id="tools" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">도구 찾기</p>
-              <h3>고정하지 않은 도구까지 한 번에.</h3>
-              <p>도구 탭에는 자주 쓰는 바로가기를 남겨 두세요. 다른 기능은 ‘도구 찾기’에서 검색하고 결과를 선택해 엽니다. 결과가 하나면 Return 키로 바로 열 수 있습니다.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/search-ko.webp" width="1280" height="800" alt="도구 찾기에서 단위를 입력해 단위 변환을 찾은 화면" loading="lazy" decoding="async">
-          </article>
-          <article class="chapter" id="converter" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">단위 변환</p>
-              <h3>결과는 같은 선반 안에서.</h3>
-              <p>도구 찾기에서 단위 변환을 열면 25.4cm가 몇 인치인지 바로 확인할 수 있습니다. 왼쪽 위의 뒤로 버튼을 누르면 방금 검색한 결과로 돌아갑니다.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/detail-ko.webp" width="1280" height="800" alt="단위 변환에서 25.4센티미터가 10인치로 변환된 화면" loading="lazy" decoding="async">
-          </article>
           </div>
         </div>
+        <nav class="scene-nav" aria-label="데모 장면"><a href="#device-position">아일랜드</a><a href="#dashboard">홈</a><a href="#files">파일</a><a href="#tools">도구 찾기</a><a href="#converter">단위 변환</a><a href="#ask-ai-demo">AI에게 묻기</a></nav>
       </div>
-    </section>
 
-    <section class="ai-section wrap" id="ask-ai-demo" aria-labelledby="ai-title">
-      <div class="ai-copy"><p class="eyebrow">AI 연결</p><h2 id="ai-title">모델에 묻고, 남은 사용량을 확인하세요.</h2><p>실험실에서 AI에게 묻기를 켜면 선반 안에서 짧게 질문하고 답을 복사할 수 있습니다.</p><p>질문에 쓸 모델은 설정의 연결에서 고릅니다. Codex, Claude, Antigravity의 남은 한도와 탭 표시는 설정의 AI 사용량에서 따로 연결하고 관리합니다.</p><a class="quiet-link" href="manual-ko.html#ai에게-묻기">AI 연결 방법</a></div>
-      <figure class="ai-figure"><div class="ai-image"><img src="media/v038/ask-ai-ko.png" width="920" height="460" alt="한국어 AI에게 묻기에서 질문에 대한 답변과 복사 버튼이 표시된 실제 앱 화면" loading="lazy" decoding="async"></div>
-        <figcaption>0.3.8 앱 화면 · 예시 질문과 모의 응답</figcaption>
+      <div class="story-steps">
+        <section class="scene" id="device-position" aria-labelledby="device-position-title">
+          <div class="scene-copy">
+            <p class="eyebrow">아일랜드</p>
+            <h2 id="device-position-title">선반이 열리는 자리</h2>
+            <p>작은 시스템 아일랜드 바로 아래에 Dynamic Continent 선반이 펼쳐집니다.</p>
+          </div>
+          <figure class="scene-image"><picture><source type="image/avif" srcset="media/v0310-site/hardware-ko-1x.avif 1x, media/v0310-site/hardware-ko.avif 2x"><img src="media/v0310-site/hardware-ko.webp" srcset="media/v0310-site/hardware-ko-1x.webp 1x, media/v0310-site/hardware-ko.webp 2x" width="456" height="300" alt="OLED MacBook Pro의 시스템 다이내믹 아일랜드 바로 아래에 열린 홈 선반" loading="lazy" decoding="async"></picture></figure>
+        </section>
+        <section class="scene" id="dashboard" aria-labelledby="dashboard-title">
+          <div class="scene-copy">
+            <p class="eyebrow">홈</p>
+            <h2 id="dashboard-title">다음 일정을 한눈에</h2>
+            <p>달력에서 다음 일정을 확인하세요. 파리처럼 다른 도시의 현재 시각은 홈에 둘 수 있습니다.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/calendar-ko.webp" srcset="media/v0310-site/calendar-ko-1x.webp 1x, media/v0310-site/calendar-ko.webp 2x" width="520" height="298" alt="선반 달력에 표시된 예시 일정 두 개와 다음 일정 표시" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="files" aria-labelledby="files-title">
+          <div class="scene-copy">
+            <p class="eyebrow">파일</p>
+            <h2 id="files-title">바로 보내거나 잠시 담아두거나</h2>
+            <p>Finder 파일을 아일랜드에 놓으면 AirDrop이 열립니다. Option을 누른 채 놓으면 보관함에 담깁니다.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/tray-ko.webp" srcset="media/v0310-site/tray-ko-1x.webp 1x, media/v0310-site/tray-ko.webp 2x" width="400" height="179" alt="예시 파일 두 개와 AirDrop 버튼이 있는 파일 보관함" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="tools" aria-labelledby="tools-title">
+          <div class="scene-copy">
+            <p class="eyebrow">도구 찾기</p>
+            <h2 id="tools-title">검색해서 도구 열기</h2>
+            <p>고정하지 않은 도구까지 찾을 수 있습니다. 결과가 하나라면 Return으로 여세요.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/search-ko.webp" srcset="media/v0310-site/search-ko-1x.webp 1x, media/v0310-site/search-ko.webp 2x" width="436" height="164" alt="도구 찾기에서 ‘단위’를 검색해 단위 변환을 찾은 화면" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="converter" aria-labelledby="converter-title">
+          <div class="scene-copy">
+            <p class="eyebrow">단위 변환</p>
+            <h2 id="converter-title">선반에서 바로 변환</h2>
+            <p>25.4cm를 10인치로 변환하세요. 뒤로 가면 방금 검색한 결과가 나옵니다.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/converter-ko.webp" srcset="media/v0310-site/converter-ko-1x.webp 1x, media/v0310-site/converter-ko.webp 2x" width="436" height="124" alt="25.4센티미터를 10인치로 바꾼 단위 변환 화면" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="ask-ai-demo" aria-labelledby="ask-ai-demo-title">
+          <div class="scene-copy">
+            <p class="eyebrow">AI에게 묻기</p>
+            <h2 id="ask-ai-demo-title">질문하고 답을 복사하세요</h2>
+            <p>실험실에서 기능을 켜고, 연결한 모델에 질문하세요. <a class="scene-guide" href="manual-ko.html#ai에게-묻기">AI 연결 방법</a></p>
+            <p class="capture-note">예시 질문 · 모의 응답</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/ask-ai-ko.webp" srcset="media/v0310-site/ask-ai-ko-1x.webp 1x, media/v0310-site/ask-ai-ko.webp 2x" width="460" height="226" alt="예시 질문에 대한 모의 응답과 복사 버튼이 표시된 AI에게 묻기 화면" loading="lazy" decoding="async"></figure>
+        </section>
+      </div>
+    </div>
+
+    <section class="film-section wrap" id="demo" aria-labelledby="film-title">
+      <h2 id="film-title">선반 작동 영상</h2>
+      <figure class="film">
+        <picture class="film-poster">
+          <source type="image/avif" srcset="media/v0310-site/film-poster-ko-1x.avif 1x, media/v0310-site/film-poster-ko.avif 2x">
+          <img src="media/v0310-site/film-poster-ko.webp" srcset="media/v0310-site/film-poster-ko-1x.webp 1x, media/v0310-site/film-poster-ko.webp 2x" width="832" height="520" alt="홈" loading="lazy" decoding="async">
+        </picture>
+        <video id="demo-video" width="1664" height="1040" muted playsinline loop preload="none" data-motion="media/v0310-site/film-ko.mp4" aria-hidden="true">
+          <track kind="descriptions" srclang="ko" label="한국어 장면 설명" src="media/v0310-site/film-ko.vtt">
+        </video>
+        <button class="film-toggle" type="button" aria-controls="demo-video" data-play="선반 데모 재생" data-pause="선반 데모 일시 정지" hidden><span aria-hidden="true"></span></button>
+        <figcaption class="visually-hidden">홈과 파일 보관함을 열고, 단위 변환을 찾아 25.4cm를 10인치로 바꿉니다.</figcaption>
       </figure>
     </section>
 
     <section class="press" id="media" aria-labelledby="press-title">
       <div class="wrap">
-        <div class="press-head"><div><p class="eyebrow">미디어 키트</p><h2 id="press-title">제품 이미지와 녹화 원본.</h2><p class="intro">소개 기사, 발표 자료, 게시물에 사용할 실제 앱 이미지입니다. 키트에는 한국어·영어 원본과 가로·정사각·세로 홍보 이미지가 들어 있습니다.</p></div>
+        <div class="press-head"><div><h2 id="press-title">미디어 키트</h2><p>한·영 화면과 녹화 원본, 홍보 이미지.</p></div>
           <a class="button primary" href="media/v039/press-kit.zip" download>미디어 키트 받기 <span class="format">ZIP</span></a>
         </div>
         <div class="gallery" role="group" aria-label="미디어 파일">
           <a class="press-item" href="media/v039/dashboard-ko.webp">
             <img src="media/v039/dashboard-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>홈 대시보드<small>이미지 열기</small></span>
+            <span>홈 대시보드</span>
           </a>
           <a class="press-item" href="media/v039/files-ko.webp">
             <img src="media/v039/files-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>파일 보관함<small>이미지 열기</small></span>
+            <span>파일 보관함</span>
           </a>
           <a class="press-item" href="media/v039/tools-ko.webp">
             <img src="media/v039/tools-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>도구 바로가기<small>이미지 열기</small></span>
+            <span>도구 바로가기</span>
           </a>
           <a class="press-item" href="media/v039/search-ko.webp">
             <img src="media/v039/search-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>도구 찾기<small>이미지 열기</small></span>
+            <span>도구 찾기</span>
           </a>
           <a class="press-item" href="media/v039/detail-ko.webp">
             <img src="media/v039/detail-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>단위 변환<small>이미지 열기</small></span>
+            <span>단위 변환</span>
           </a>
           <a class="press-item" href="media/v039/social/landscape-ko.png">
-            <img src="media/v039/social/landscape-ko.png" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>가로 홍보 이미지<small>이미지 열기</small></span>
+            <img src="media/v0310-site/landscape-preview-ko.webp" width="920" height="483" loading="lazy" decoding="async" alt="">
+            <span>가로 홍보 이미지</span>
           </a>
         </div>
       </div>
     </section>
 
     <section class="release wrap" id="release" aria-labelledby="release-title">
-      <div class="device-context"><h2 id="release-title">호환성 및 배포</h2>
-        <figure id="device-position"><a href="media/v039/hardware-context.webp"><img src="media/v039/hardware-context.webp" width="912" height="600" loading="lazy" decoding="async" alt="OLED MacBook Pro 화면에서 작은 시스템 아일랜드 바로 아래 열린 큰 홈 선반"></a><figcaption>OLED MacBook Pro 실기 화면. 위는 시스템 아일랜드, 아래는 Dynamic Continent 선반입니다.</figcaption></figure>
-      </div>
+      <h2 id="release-title">호환성 및 배포</h2>
       <dl class="release-list">
-        <div><dt>지원하는 Mac</dt><dd>macOS 27.2 이상을 지원합니다. PROLED XDR 디스플레이를 탑재한 MacBook Pro의 다이내믹 아일랜드에 맞춰 설계했으며 노치형 MacBook에서도 선반을 사용할 수 있습니다.</dd></div>
-        <div><dt>앱 배포</dt><dd>공개 다운로드를 준비하고 있습니다. 이미 설치했다면 설정의 일반 또는 정보에서 업데이트를 확인하세요.</dd></div>
+        <div><dt>지원하는 Mac</dt><dd>macOS 27.2 이상. PROLED XDR 디스플레이를 탑재한 MacBook Pro의 다이내믹 아일랜드에 맞춰 설계했으며, 호환되는 노치형 MacBook에서도 쓸 수 있습니다.</dd></div>
+        <div><dt>앱 배포</dt><dd>공개 다운로드 준비 중. 이미 설치했다면 설정의 일반 또는 정보에서 업데이트를 확인하세요.</dd></div>
         <div><dt>Live Activity</dt><dd>보관함의 시스템 Live Activity에는 macOS 27.3 이상과 해당 확장이 포함된 앱이 필요합니다.</dd></div>
       </dl>
     </section>

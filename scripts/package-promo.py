@@ -1,15 +1,17 @@
 """Copy the published guide, site pages, and only the static assets they use."""
 import argparse
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from shutil import copy2
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 PAGES = {"index.html", "promo-ko.html", "promo-en.html", "manual-ko.html", "manual-en.html"}
 STATIC = {"promo.css", "manual.css", "promo.js"}
-PUBLIC_MEDIA = {".png", ".webp", ".mp4", ".gif", ".vtt"}
+PUBLIC_MEDIA = {".png", ".webp", ".avif", ".mp4", ".gif", ".vtt"}
 PRESS_KIT = "media/v039/press-kit.zip"
+PUBLIC_METADATA = "<!-- public-page-metadata -->"
 
 
 class LocalURLs(HTMLParser):
@@ -18,19 +20,44 @@ class LocalURLs(HTMLParser):
         self.paths = set()
 
     def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        social_image = tag == "meta" and (attributes.get("property") or attributes.get("name")) in {"og:image", "twitter:image"}
         for name, value in attrs:
-            if not value or (name not in {"src", "href", "poster", "data-motion"} and not (social_image and name == "content")):
+            if not value:
                 continue
-            url = urlsplit(value)
-            if social_image and url.hostname == "dynamic-continent.underconnor.chatgpt.site":
-                self.paths.add(unquote(url.path).lstrip("/"))
-            elif not url.scheme and not url.netloc and url.path:
-                self.paths.add(str(PurePosixPath(unquote(url.path))))
+            if name == "srcset":
+                for source in value.split(","):
+                    candidate, _, _ = source.strip().partition(" ")
+                    if candidate:
+                        self.add_url(candidate)
+            elif name in {"src", "href", "poster", "data-motion"}:
+                self.add_url(value)
+
+    def add_url(self, value):
+        url = urlsplit(value)
+        if not url.scheme and not url.netloc and url.path:
+            self.paths.add(str(PurePosixPath(unquote(url.path))))
 
 
-def package(destination):
+def normalize_base_url(value):
+    url = urlsplit(value)
+    if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
+            or url.query or url.fragment or any(c.isspace() for c in value)):
+        raise argparse.ArgumentTypeError("Specify an absolute HTTP(S) base URL without a query or fragment.")
+    return value.rstrip("/") + "/"
+
+
+def page_metadata(page, base_url):
+    if not base_url:
+        return ""
+    canonical = urljoin(base_url, "" if page == "index.html" else page)
+    tags = [f'<link rel="canonical" href="{escape(canonical, quote=True)}">']
+    if page in {"promo-ko.html", "promo-en.html"}:
+        language = page.removeprefix("promo-").removesuffix(".html")
+        image = escape(urljoin(base_url, f"media/v039/social/landscape-{language}.png"), quote=True)
+        tags += [f'<meta property="og:image" content="{image}">', f'<meta name="twitter:image" content="{image}">']
+    return "\n  ".join(tags)
+
+
+def package(destination, base_url=None):
     if destination.exists() and any(destination.iterdir()):
         raise ValueError("Use an empty output directory.")
     files = set(PAGES | STATIC)
@@ -49,11 +76,18 @@ def package(destination):
     for relative in sorted(files):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        copy2(DOCS / relative, target)
-    print(f"Packaged {len(files)} site files in {destination}")
+        if relative in {"index.html", "promo-ko.html", "promo-en.html"}:
+            page = (DOCS / relative).read_text(encoding="utf-8")
+            target.write_text(page.replace(PUBLIC_METADATA, page_metadata(relative, base_url)), encoding="utf-8")
+        else:
+            copy2(DOCS / relative, target)
+    (destination / ".nojekyll").touch()
+    print(f"Packaged {len(files) + 1} site files in {destination}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    package(parser.parse_args().output)
+    parser.add_argument("--base-url", type=normalize_base_url, help="Public site root, including the project path when applicable.")
+    arguments = parser.parse_args()
+    package(arguments.output, arguments.base_url)

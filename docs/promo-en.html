@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dynamic Continent — A workspace for the OLED MacBook Pro</title>
-  <meta name="description" content="See your day, hold files, and find tools beneath Dynamic Island. Watch actual app footage and get the Dynamic Continent media kit in English and Korean.">
+  <title>Dynamic Continent — Your shelf beneath the Island</title>
+  <meta name="description" content="Try Dynamic Continent, a shelf for your day, files and tools beneath Dynamic Island on MacBook Pro.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Dynamic Continent — A workspace for the OLED MacBook Pro">
-  <meta property="og:description" content="See your day, hold files, and find tools beneath Dynamic Island. Watch actual app footage and get the Dynamic Continent media kit in English and Korean.">
-  <meta property="og:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-en.png">
+  <meta property="og:title" content="Dynamic Continent — Your shelf beneath the Island">
+  <meta property="og:description" content="Try Dynamic Continent, a shelf for your day, files and tools beneath Dynamic Island on MacBook Pro.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://dynamic-continent.underconnor.chatgpt.site/media/v039/social/landscape-en.png">
+  <!-- public-page-metadata -->
   <link rel="icon" href="media/app-icon.png">
   <link rel="alternate" hreflang="en" href="promo-en.html">
   <link rel="alternate" hreflang="ko" href="promo-ko.html">
   <link rel="alternate" hreflang="x-default" href="./">
+  <script>document.documentElement.classList.add("has-script");</script>
   <link rel="stylesheet" href="promo.css">
-  <script defer src="promo.js"></script>
+  <script defer src="promo.js" onerror="document.documentElement.classList.remove('has-script');"></script>
 </head>
 <body class="product" id="top">
   <a class="skip" href="#main">Skip to content</a>
@@ -30,131 +30,157 @@
     </div>
   </header>
   <main id="main" tabindex="-1">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow">For the OLED MacBook Pro</p>
-        <h1 id="hero-title">Your workspace,<span>below the Island.</span></h1>
-        <p class="intro">Move your pointer to Dynamic Island to open Dynamic Continent. See what’s on today, set a file aside, or reach for a tool while you work.</p>
-        <div class="hero-actions"><a class="button primary" href="#features">Explore the shelf</a><a class="quiet-link" href="#device-position">See where it opens</a></div>
-      </div>
-      <figure class="film" id="demo">
-        <div class="film-frame">
-          <video id="demo-video" width="1280" height="800" muted playsinline loop preload="none" poster="media/v039/hero-en.webp" aria-label="Actual recording of Home, the file tray, and opening Unit Converter with Find a Tool" aria-describedby="demo-note" data-motion="media/v039/hero-en.mp4">
-            <track kind="captions" srclang="en" label="English scene captions" src="media/v039/hero-en.vtt">
-          </video>
-        </div>
-        <figcaption>
-          <div class="film-bar"><span id="demo-note"><strong>Recorded on OLED MacBook Pro</strong><span>About 18 sec · silent · sample data</span></span>
-            <div class="film-actions"><a href="media/v039/hero-en.mp4">Open video</a>
-              <button class="motion-control" type="button" aria-controls="demo-video" data-playing="false" data-play="Play video" data-pause="Pause" hidden><span class="motion-icon" aria-hidden="true"></span><span class="motion-label">Play video</span></button>
+    <div class="story" id="features">
+      <div class="feature-stage" data-scene="device-position">
+        <div class="display-frame">
+          <div class="display">
+            <div class="display-art" aria-hidden="true"></div>
+            <div class="island-rig">
+              <span class="island island-static" aria-hidden="true"></span>
+              <button class="island" id="demo-island" type="button" aria-label="Dynamic Island demo" aria-describedby="island-hint" aria-controls="demo-shelf" aria-expanded="false" hidden></button>
+              <p class="island-hint" id="island-hint"><span>Point at the Island or click it to open the shelf.</span><span>Tap the Island to open the shelf.</span></p>
+              <div class="shelf" id="demo-shelf" aria-hidden="true" inert>
+                <div class="shelf-boards">
+                  <div class="shelf-capture" id="shelf-panel-home" role="tabpanel" aria-labelledby="shelf-tab-home">
+                    <img src="media/v0310-site/home-en.webp" srcset="media/v0310-site/home-en-1x.webp 1x, media/v0310-site/home-en.webp 2x" width="380" height="232" alt="Home shelf with a sample date, Paris time, a quick note, and the most recent file" loading="lazy" decoding="async">
+                  </div>
+                  <div class="shelf-capture" id="shelf-panel-files-tab" role="tabpanel" aria-labelledby="shelf-tab-files-tab" hidden>
+                    <img src="media/v0310-site/files-tab-en.webp" srcset="media/v0310-site/files-tab-en-1x.webp 1x, media/v0310-site/files-tab-en.webp 2x" width="380" height="152" alt="Files tab showing two files in the tray and buttons to choose files or add copied files" loading="lazy" decoding="async">
+                  </div>
+                  <div class="shelf-capture" id="shelf-panel-tools-tab" role="tabpanel" aria-labelledby="shelf-tab-tools-tab" hidden>
+                    <img src="media/v0310-site/tools-tab-en.webp" srcset="media/v0310-site/tools-tab-en-1x.webp 1x, media/v0310-site/tools-tab-en.webp 2x" width="380" height="272" alt="Tools tab showing Find a Tool and the pinned Quick Note, Calendar, Translator, and Prompter" loading="lazy" decoding="async">
+                  </div>
+                  <div class="shelf-tabs" role="tablist" aria-label="Shelf tabs">
+                    <button type="button" role="tab" id="shelf-tab-home" aria-controls="shelf-panel-home" aria-selected="true" tabindex="0" aria-label="Home"></button>
+                    <button type="button" role="tab" id="shelf-tab-files-tab" aria-controls="shelf-panel-files-tab" aria-selected="false" tabindex="-1" aria-label="Files"></button>
+                    <button type="button" role="tab" id="shelf-tab-tools-tab" aria-controls="shelf-panel-tools-tab" aria-selected="false" tabindex="-1" aria-label="Tools"></button>
+                  </div>
+                </div>
+                <div class="shelf-details" hidden>
+                  <button class="shelf-back" type="button" aria-label="Back to shelf tabs"></button>
+                </div>
+              </div>
             </div>
-          </div>
-          <details class="transcript" id="transcript"><summary>Video description</summary>
-            <p>Home shows the date, the time in Paris, and a note. The file tray holds two sample files. In Tools, a search for “convert” opens the unpinned Unit Converter. It shows 25.4 cm as 10 in. Back returns to the search results and Tools before the recording ends on Home.</p>
-            <div class="caption-options">
-              <label hidden><input type="checkbox" data-captions> Show scene captions</label>
-              <a href="media/v039/hero-en.vtt" download>Download scene captions (.vtt)</a>
+            <div class="stage-copy">
+              <div class="stage-intro">
+                <p class="eyebrow">For the OLED MacBook Pro</p>
+                <h1>Your shelf beneath<br>the Island</h1>
+                <p>Calendar, files, and tools in one place.</p>
+              </div>
+              <div class="stage-scene-copy" aria-hidden="true" inert hidden></div>
             </div>
-          </details>
-        </figcaption>
-      </figure>
-    </section>
-
-    <section class="tour" id="features" aria-labelledby="tour-title">
-      <div class="wrap">
-        <div class="tour-intro"><p class="eyebrow">Explore the shelf</p><h2 id="tour-title">From Home to your tools.</h2></div>
-        <div class="story" data-story>
-          <div class="story-art">
-            <div class="story-screen" aria-hidden="true"></div>
-            <nav class="chapter-nav" aria-label="Explore features">
-              <a href="#dashboard" data-story-link="dashboard">Dashboard</a>
-              <a href="#files" data-story-link="files">Files</a>
-              <a href="#tools" data-story-link="tools">Find a Tool</a>
-              <a href="#converter" data-story-link="converter">Unit Converter</a>
-            </nav>
-          </div>
-          <div class="story-text">
-          <article class="chapter" id="dashboard" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">Dashboard</p>
-              <h3>Start with your day.</h3>
-              <p>See today’s date, the time in Paris, and a quick note. Add Calendar, Reminders, or Weather and arrange the widgets your way. Open Calendar to see events for any date.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/dashboard-en.webp" width="1280" height="800" alt="The Home dashboard with the date, a Paris world clock, a quick note, and the file tray" loading="lazy" decoding="async">
-          </article>
-          <article class="chapter" id="files" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">Files</p>
-              <h3>Send it now, or set it aside.</h3>
-              <p>Drop a Finder file on the Island to open the macOS AirDrop window. Hold Option as you drop to keep it in the tray, where you can preview it or pick it up later.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/files-en.webp" width="1280" height="800" alt="A sample text file and a Markdown file in the app’s file tray" loading="lazy" decoding="async">
-          </article>
-          <article class="chapter" id="tools" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">Find a Tool</p>
-              <h3>Reach beyond your shortcuts.</h3>
-              <p>Keep everyday shortcuts on the Tools tab. For other tools, open Find a Tool, type a name, and select a result. When there’s a single match, press Return to open it.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/search-en.webp" width="1280" height="800" alt="A search for “convert” in Find a Tool returns Unit Converter" loading="lazy" decoding="async">
-          </article>
-          <article class="chapter" id="converter" data-chapter>
-            <div class="chapter-copy"><p class="eyebrow">Unit Converter</p>
-              <h3>Get the answer right there.</h3>
-              <p>Open Unit Converter from search to see how many inches are in 25.4 centimeters. Use Back in the upper-left corner to return to your search results.</p>
-            </div>
-            <img class="chapter-photo" src="media/v039/detail-en.webp" width="1280" height="800" alt="Unit Converter showing that 25.4 centimeters is 10 inches" loading="lazy" decoding="async">
-          </article>
           </div>
         </div>
+        <nav class="scene-nav" aria-label="Demo scenes"><a href="#device-position">The Island</a><a href="#dashboard">Home</a><a href="#files">Files</a><a href="#tools">Find a Tool</a><a href="#converter">Unit Converter</a><a href="#ask-ai-demo">Ask AI</a></nav>
       </div>
-    </section>
 
-    <section class="ai-section wrap" id="ask-ai-demo" aria-labelledby="ai-title">
-      <div class="ai-copy"><p class="eyebrow">AI connections</p><h2 id="ai-title">Ask a question. Check your usage.</h2><p>Enable Ask AI in Labs to ask a short question and copy the reply on the shelf.</p><p>Choose your question model in Settings under Connections. To display remaining limits from Codex, Claude, or Antigravity, connect those accounts separately under AI Usage.</p><a class="quiet-link" href="manual-en.html#ask-ai">Connect an AI model</a></div>
-      <figure class="ai-figure"><div class="ai-image"><img src="media/v038/ask-ai-en.png" width="920" height="460" alt="Actual Ask AI screen showing an English question, its answer, and the Copy button" loading="lazy" decoding="async"></div>
-        <figcaption>App version 0.3.8 · Sample question and simulated reply</figcaption>
+      <div class="story-steps">
+        <section class="scene" id="device-position" aria-labelledby="device-position-title">
+          <div class="scene-copy">
+            <p class="eyebrow">The Island</p>
+            <h2 id="device-position-title">Where the shelf opens</h2>
+            <p>Dynamic Continent unfolds directly below the system Island.</p>
+          </div>
+          <figure class="scene-image"><picture><source type="image/avif" srcset="media/v0310-site/hardware-en-1x.avif 1x, media/v0310-site/hardware-en.avif 2x"><img src="media/v0310-site/hardware-en.webp" srcset="media/v0310-site/hardware-en-1x.webp 1x, media/v0310-site/hardware-en.webp 2x" width="456" height="300" alt="The Home shelf open underneath the system Dynamic Island on an OLED MacBook Pro" loading="lazy" decoding="async"></picture></figure>
+        </section>
+        <section class="scene" id="dashboard" aria-labelledby="dashboard-title">
+          <div class="scene-copy">
+            <p class="eyebrow">Home</p>
+            <h2 id="dashboard-title">Your next event at a glance</h2>
+            <p>Open Calendar to see what’s next. Keep the time in cities like Paris on Home.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/calendar-en.webp" srcset="media/v0310-site/calendar-en-1x.webp 1x, media/v0310-site/calendar-en.webp 2x" width="520" height="298" alt="Calendar showing two sample events and the next-event label" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="files" aria-labelledby="files-title">
+          <div class="scene-copy">
+            <p class="eyebrow">Files</p>
+            <h2 id="files-title">Send it now or save it for later</h2>
+            <p>Drop a Finder file on the Island to open AirDrop. Hold Option as you drop to keep it in the tray.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/tray-en.webp" srcset="media/v0310-site/tray-en-1x.webp 1x, media/v0310-site/tray-en.webp 2x" width="400" height="179" alt="File tray with two sample files and AirDrop actions" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="tools" aria-labelledby="tools-title">
+          <div class="scene-copy">
+            <p class="eyebrow">Find a Tool</p>
+            <h2 id="tools-title">Open a tool from search</h2>
+            <p>Find tools you haven’t pinned. Press Return when there’s a single match.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/search-en.webp" srcset="media/v0310-site/search-en-1x.webp 1x, media/v0310-site/search-en.webp 2x" width="436" height="164" alt="Searching for “convert” returns Unit Converter" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="converter" aria-labelledby="converter-title">
+          <div class="scene-copy">
+            <p class="eyebrow">Unit Converter</p>
+            <h2 id="converter-title">Convert it on the shelf</h2>
+            <p>Convert 25.4 centimeters to 10 inches. Go back to pick up your search where you left off.</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/converter-en.webp" srcset="media/v0310-site/converter-en-1x.webp 1x, media/v0310-site/converter-en.webp 2x" width="436" height="124" alt="Unit Converter showing 25.4 centimeters as 10 inches" loading="lazy" decoding="async"></figure>
+        </section>
+        <section class="scene" id="ask-ai-demo" aria-labelledby="ask-ai-demo-title">
+          <div class="scene-copy">
+            <p class="eyebrow">Ask AI</p>
+            <h2 id="ask-ai-demo-title">Ask and copy the reply</h2>
+            <p>Enable Ask AI in Labs to ask your connected model a question. <a class="scene-guide" href="manual-en.html#ask-ai">Connect an AI model</a></p>
+            <p class="capture-note">Sample question · Simulated reply</p>
+          </div>
+          <figure class="scene-image"><img src="media/v0310-site/ask-ai-en.webp" srcset="media/v0310-site/ask-ai-en-1x.webp 1x, media/v0310-site/ask-ai-en.webp 2x" width="460" height="226" alt="Ask AI showing a sample question, a simulated reply, and the Copy button" loading="lazy" decoding="async"></figure>
+        </section>
+      </div>
+    </div>
+
+    <section class="film-section wrap" id="demo" aria-labelledby="film-title">
+      <h2 id="film-title">Watch the shelf in action</h2>
+      <figure class="film">
+        <picture class="film-poster">
+          <source type="image/avif" srcset="media/v0310-site/film-poster-en-1x.avif 1x, media/v0310-site/film-poster-en.avif 2x">
+          <img src="media/v0310-site/film-poster-en.webp" srcset="media/v0310-site/film-poster-en-1x.webp 1x, media/v0310-site/film-poster-en.webp 2x" width="832" height="520" alt="Home" loading="lazy" decoding="async">
+        </picture>
+        <video id="demo-video" width="1664" height="1040" muted playsinline loop preload="none" data-motion="media/v0310-site/film-en.mp4" aria-hidden="true">
+          <track kind="descriptions" srclang="en" label="English scene descriptions" src="media/v0310-site/film-en.vtt">
+        </video>
+        <button class="film-toggle" type="button" aria-controls="demo-video" data-play="Play shelf demo" data-pause="Pause shelf demo" hidden><span aria-hidden="true"></span></button>
+        <figcaption class="visually-hidden">The demo opens Home and the file tray, then finds Unit Converter and converts 25.4 centimeters to 10 inches.</figcaption>
       </figure>
     </section>
 
     <section class="press" id="media" aria-labelledby="press-title">
       <div class="wrap">
-        <div class="press-head"><div><p class="eyebrow">Media kit</p><h2 id="press-title">Product imagery and recordings.</h2><p class="intro">Use these app images in an article, presentation, or social post. The kit includes Korean and English originals and landscape, square, and portrait artwork.</p></div>
+        <div class="press-head"><div><h2 id="press-title">Media kit</h2><p>Korean and English captures, original recordings, and press artwork.</p></div>
           <a class="button primary" href="media/v039/press-kit.zip" download>Download media kit <span class="format">ZIP</span></a>
         </div>
         <div class="gallery" role="group" aria-label="Media downloads">
           <a class="press-item" href="media/v039/dashboard-en.webp">
             <img src="media/v039/dashboard-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Home dashboard<small>Open image</small></span>
+            <span>Home dashboard</span>
           </a>
           <a class="press-item" href="media/v039/files-en.webp">
             <img src="media/v039/files-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>File tray<small>Open image</small></span>
+            <span>File tray</span>
           </a>
           <a class="press-item" href="media/v039/tools-en.webp">
             <img src="media/v039/tools-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Tools board<small>Open image</small></span>
+            <span>Tools board</span>
           </a>
           <a class="press-item" href="media/v039/search-en.webp">
             <img src="media/v039/search-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Find a Tool<small>Open image</small></span>
+            <span>Find a Tool</span>
           </a>
           <a class="press-item" href="media/v039/detail-en.webp">
             <img src="media/v039/detail-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Unit Converter<small>Open image</small></span>
+            <span>Unit Converter</span>
           </a>
           <a class="press-item" href="media/v039/social/landscape-en.png">
-            <img src="media/v039/social/landscape-en.png" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Landscape artwork<small>Open image</small></span>
+            <img src="media/v0310-site/landscape-preview-en.webp" width="920" height="483" loading="lazy" decoding="async" alt="">
+            <span>Landscape artwork</span>
           </a>
         </div>
       </div>
     </section>
 
     <section class="release wrap" id="release" aria-labelledby="release-title">
-      <div class="device-context"><h2 id="release-title">Compatibility and availability</h2>
-        <figure id="device-position"><a href="media/v039/hardware-context-en.webp"><img src="media/v039/hardware-context-en.webp" width="912" height="600" loading="lazy" decoding="async" alt="The Home shelf open directly below the smaller system Island on an OLED MacBook Pro"></a><figcaption>Captured on an OLED MacBook Pro. The system Island sits above the Dynamic Continent shelf.</figcaption></figure>
-      </div>
+      <h2 id="release-title">Compatibility and availability</h2>
       <dl class="release-list">
-        <div><dt>Supported Macs</dt><dd>The shelf requires macOS 27.2 or later. It is designed for Dynamic Island on MacBook Pro with PROLED XDR display and also works on notched MacBook models.</dd></div>
-        <div><dt>App availability</dt><dd>The public download is in preparation. If you already have the app, check for updates in General or About in Settings.</dd></div>
+        <div><dt>Supported Macs</dt><dd>Requires macOS 27.2 or later. Designed for Dynamic Island on MacBook Pro with PROLED XDR display, with support for compatible notched MacBooks.</dd></div>
+        <div><dt>App availability</dt><dd>Public download coming. If you already have the app, check for updates in General or About in Settings.</dd></div>
         <div><dt>Live Activity</dt><dd>The tray’s system Live Activity requires macOS 27.3 or later and an app build that includes the extension.</dd></div>
       </dl>
     </section>
