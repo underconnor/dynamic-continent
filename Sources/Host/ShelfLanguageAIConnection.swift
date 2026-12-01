@@ -23,7 +23,7 @@ enum ShelfAskAIProvider: String, Sendable {
     var title: String {
         switch self {
         case .apple: "Apple Intelligence"
-        case .openai: "OpenAI (ChatGPT)"
+        case .openai: "OpenAI API"
         case .claude: "Claude"
         case .gemini: "Gemini"
         case .ollama: "Ollama"

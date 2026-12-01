@@ -1,6 +1,6 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.10 (build 17)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.10 (build 18)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
@@ -118,7 +118,7 @@ Check your language pair in **Settings → Connections → Translator**. If it s
    | Provider | Setup |
    | --- | --- |
    | Apple Intelligence | Turn on Apple Intelligence in System Settings on a supported Mac and wait for the on-device model to be ready. Your question is processed on this Mac. |
-   | OpenAI API, Claude, Gemini | Select a provider and use **Save Key** to register its API key. Choose **OpenAI (ChatGPT)** in the app for the OpenAI API. The preset's default model appears in settings. API access and charges depend on the provider. |
+   | OpenAI API, Claude, Gemini | Select a provider and use **Save Key** to register its API key. The preset's default model appears in settings. API access and charges depend on the provider. |
    | Custom | Select **OpenAI-compatible** or **Ollama** in **API Format**. Enter the server address and model name. Use HTTPS for remote servers. A server on this Mac can use HTTP. Save an API key for an OpenAI-compatible server if needed, or use **Load Models** to list models from a running Ollama server. |
 
 3. Below the provider controls, use **Customize Answers** to set **Default Context** (up to 1,200 characters) and **Default Instructions** (up to 1,000 characters). Both are optional and apply to each question.

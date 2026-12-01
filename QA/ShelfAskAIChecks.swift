@@ -12,6 +12,7 @@ func check(_ condition: Bool, _ message: String) throws {
 @main
 struct ShelfAskAIChecks {
     @MainActor static func main() async throws {
+        try check(ShelfAskAIProvider.openai.title == "OpenAI API", "The OpenAI preset must use its API label")
         let address = "http://127.0.0.1:\(CommandLine.arguments[1])"
         let endpoint = try ShelfAskAIEndpoint(address + "/api/")
         for invalid in ["http://example.invalid", "file:///tmp/server", "https://user:pass@example.invalid", "https://example.invalid?key=x",

@@ -41,9 +41,10 @@ struct ShelfAboutSettings: View {
                 Link("Apple Maps", destination: URL(string: "https://www.apple.com/legal/internet-services/maps/terms-en.html")!)
             }
         }
-        Section(DCText("서비스 로고")) {
-            LabeledContent("Codex", value: "OpenAI")
-            LabeledContent("Claude", value: "Anthropic")
+        Section(DCText("제3자 상표")) {
+            Text(DCText("Dynamic Continent는 정지원(flyjung.kr)이 독립적으로 개발한 앱입니다. Codex는 OpenAI, Claude는 Anthropic, Gemini와 Google Antigravity는 Google의 상표입니다. 각 이름은 앱에서 다루는 제품을 식별하기 위해 사용합니다. Dynamic Continent는 이들 업체와 제휴 관계가 없으며 후원이나 승인을 받지 않았습니다."))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -1288,8 +1288,7 @@ private final class ShelfUsageRow: NSView {
     init(provider: ShelfProvider) {
         self.provider = provider
         name = NSTextField(labelWithString: provider.rawValue)
-        icon = NSHostingView(rootView: AIProviderMark(provider: provider.mark)
-            .foregroundStyle(.primary).frame(width: 19, height: 19))
+        icon = NSHostingView(rootView: AIProviderMark(provider: provider.mark).frame(width: 19, height: 19))
         super.init(frame: .zero)
         icon.setAccessibilityElement(false)
         configureLabel(name, size: 12, weight: .semibold)
