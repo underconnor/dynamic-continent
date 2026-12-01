@@ -10,7 +10,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs"
 PAGES = {"index.html", "promo-ko.html", "promo-en.html", "manual-ko.html", "manual-en.html"}
 STATIC = {"promo.css", "manual.css", "promo.js"}
 PUBLIC_MEDIA = {".png", ".webp", ".avif", ".mp4", ".gif", ".vtt"}
-PRESS_KIT = "media/v039/press-kit.zip"
+PRESS_KIT = "media/v0310-site/press-kit-v039-no-ai-usage.zip"
 PUBLIC_METADATA = "<!-- public-page-metadata -->"
 
 

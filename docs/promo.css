@@ -192,6 +192,19 @@ button { font: inherit; }
   font-weight: 600;
 }
 .island[aria-expanded="true"] + .island-hint { opacity: 0; }
+.island-demo-label {
+  position: absolute;
+  top: calc(var(--island-top) + var(--island-height) / 2);
+  left: calc(50% + var(--island-width) / 2 + 12px);
+  width: max-content;
+  transform: translateY(-50%);
+  padding: .1rem .35rem;
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: .75rem;
+  line-height: 1.35;
+}
 .island-hint::before {
   content: "↑";
   display: block;
@@ -416,6 +429,9 @@ button.island:focus-visible { outline-offset: 2px; }
 .press h2, .release h2 { font-size: clamp(1.8rem, 4.1vw, 3.25rem); line-height: 1.08; letter-spacing: -.052em; }
 .press h2 { margin-bottom: .55rem; }
 .press-head p, .release dd { color: var(--muted); }
+.press-terms, .legal-notice { color: var(--muted); font-size: .875rem; }
+.press-terms { max-width: 85ch; margin-top: 1rem; }
+.press-terms p + p { margin-top: .45rem; }
 .button {
   display: inline-flex;
   align-items: center;
@@ -453,7 +469,7 @@ button.island:focus-visible { outline-offset: 2px; }
 .press-item span { padding: .65rem .8rem; font-size: .875rem; }
 .press-item:hover span { text-decoration: underline; }
 .release { padding-block: clamp(42px, 8vw, 95px); }
-.release-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 28px; margin-top: 1.6rem; }
+.release-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; margin-top: 1.6rem; }
 .release-list > div { padding-top: .8rem; border-top: 1px solid var(--line); }
 .release dt { margin-bottom: .25rem; font-weight: 700; }
 .release dd { max-width: 43ch; }
