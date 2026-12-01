@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import ScreenCaptureKit
 
-enum StudioError: Error { case invalidInput, locked, noPrivateHost, captureUnavailable, outputExists, unexpectedEnd }
+enum StudioError: Error { case invalidInput, locked, noPrivateHost, captureUnavailable, outputExists, unexpectedEnd, pointerMoved }
 
 /// ScreenCaptureKit emits a new complete sample whenever the window changes. Preserve the
 /// original presentation timestamps, holding the preceding screen frame between samples.
@@ -22,11 +22,13 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
     let width: Int
     let height: Int
     let fps: Int
+    let parkedPointer: CGPoint?
     var error: Error?
 
-    init(url: URL, width: Int, height: Int, fps: Int) throws {
+    init(url: URL, width: Int, height: Int, fps: Int, parkedPointer: CGPoint?) throws {
         self.width = width; self.height = height
         self.fps = fps
+        self.parkedPointer = parkedPointer
         guard let ffmpeg = ProcessInfo.processInfo.environment["DC_PRESS_FFMPEG"], ffmpeg.hasPrefix("/") else {
             throw StudioError.invalidInput
         }
@@ -49,6 +51,13 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
               let meta = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary:false) as? [[SCStreamFrameInfo:Any]],
               let status = meta.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
               CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height else { return }
+        if let parkedPointer {
+            guard let position = CGEvent(source: nil)?.location, abs(position.x - parkedPointer.x) < 1,
+                  abs(position.y - parkedPointer.y) < 1 else {
+                error = StudioError.pointerMoved
+                return
+            }
+        }
         let stamp = CMSampleBufferGetPresentationTimeStamp(sample).seconds
         completeSamples += 1
         if firstStamp == nil { firstStamp = stamp }
@@ -106,6 +115,7 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
         guard encoder.terminationStatus == 0, frames > 0 else { throw StudioError.unexpectedEnd }
         print("actual WindowServer samples=\(samples) encoded frames=\(frames) at \(fps) fps")
         print("complete=\(completeSamples) accepted=\(samples) distinct=\(distinctFrames) held=\(frames - samples) unchanged=\(samples - distinctFrames) motionRun60=\(longestMotionRun)")
+        if parkedPointer != nil { print("Stationary pointer verified on \(completeSamples) complete samples") }
     }
 }
 
@@ -229,7 +239,10 @@ private enum Studio {
         guard let duration = Double(a[2]), duration > 0, duration <= 90 else { throw StudioError.invalidInput }
         config.pixelFormat = kCVPixelFormatType_32BGRA
         let capture = SCStream(filter:filter, configuration:config, delegate:nil)
-        let output = try Writer(url:target,width:config.width,height:config.height,fps:fps)
+        let bounds = CGDisplayBounds(display.displayID)
+        let parking = ProcessInfo.processInfo.environment["DC_PRESS_UNPINNED"] == "1"
+            ? CGPoint(x: bounds.midX, y: bounds.minY + 52) : nil
+        let output = try Writer(url:target,width:config.width,height:config.height,fps:fps,parkedPointer:parking)
         try capture.addStreamOutput(output,type:.screen,sampleHandlerQueue:output.queue)
         try await capture.startCapture()
         for _ in 0..<120 where output.queue.sync(execute:{ output.frames == 0 }) {
@@ -242,6 +255,10 @@ private enum Studio {
         let directory = target.deletingLastPathComponent()
         let keys = ["dashboard", "files-tab", "files", "tools", "library", "search", "detail"]
         while ProcessInfo.processInfo.systemUptime - start < duration {
+            if let error = output.queue.sync(execute: { output.error }) {
+                try await capture.stopCapture()
+                throw error
+            }
             for key in keys {
                 let request = directory.appendingPathComponent(key + ".request")
                 if FileManager.default.fileExists(atPath:request.path) {

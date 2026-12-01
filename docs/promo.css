@@ -50,7 +50,7 @@ button { font: inherit; }
   position: sticky;
   top: 0;
   z-index: 3;
-  background: #0c1018f5;
+  background: var(--page);
 }
 .navbar, .site-footer .wrap {
   display: flex;
@@ -476,6 +476,7 @@ button.island:focus-visible { outline-offset: 2px; }
 .site-footer { border-top: 1px solid var(--line); }
 .site-footer .wrap { flex-wrap: wrap; padding-block: 10px; }
 .locale-entry { display: grid; place-content: center; justify-items: center; gap: 1rem; min-height: 100svh; }
+.error-entry { padding: 1rem; text-align: center; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; }
 
 @media (max-width: 720px) {

@@ -3,15 +3,17 @@ import argparse
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+import re
 from shutil import copy2
 from urllib.parse import unquote, urljoin, urlsplit
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
-PAGES = {"index.html", "promo-ko.html", "promo-en.html", "manual-ko.html", "manual-en.html"}
+PAGES = {"404.html", "index.html", "promo-ko.html", "promo-en.html", "manual-ko.html", "manual-en.html"}
 STATIC = {"promo.css", "manual.css", "promo.js"}
 PUBLIC_MEDIA = {".png", ".webp", ".avif", ".mp4", ".gif", ".vtt"}
-PRESS_KIT = "media/v0310-site/press-kit-v039-no-ai-usage.zip"
+PRESS_KIT = "media/v0310-site/press-kit-v0310.zip"
 PUBLIC_METADATA = "<!-- public-page-metadata -->"
+ALTERNATE_HREF = re.compile(r'(<link rel="alternate" hreflang="[^"]+" href=")([^"]+)(")')
 
 
 class LocalURLs(HTMLParser):
@@ -46,7 +48,7 @@ def normalize_base_url(value):
 
 
 def page_metadata(page, base_url):
-    if not base_url:
+    if not base_url or page == "404.html":
         return ""
     canonical = urljoin(base_url, "" if page == "index.html" else page)
     tags = [f'<link rel="canonical" href="{escape(canonical, quote=True)}">']
@@ -55,6 +57,21 @@ def page_metadata(page, base_url):
         image = escape(urljoin(base_url, f"media/v039/social/landscape-{language}.png"), quote=True)
         tags += [f'<meta property="og:image" content="{image}">', f'<meta name="twitter:image" content="{image}">']
     return "\n  ".join(tags)
+
+
+def render_page(relative, base_url):
+    page = (DOCS / relative).read_text(encoding="utf-8")
+    if relative == "404.html":
+        start = escape(urlsplit(base_url).path or "/", quote=True) if base_url else "/"
+        return page.replace('href="./"', f'href="{start}"').replace('href="promo.css"', f'href="{start}promo.css"')
+    metadata = page_metadata(relative, base_url)
+    if base_url:
+        page = ALTERNATE_HREF.sub(lambda match: match[1] + escape(urljoin(base_url, match[2]), quote=True) + match[3], page)
+    if PUBLIC_METADATA in page:
+        return page.replace(PUBLIC_METADATA, metadata)
+    if metadata:
+        return page.replace("</head>", f"  {metadata}\n</head>", 1)
+    return page
 
 
 def package(destination, base_url=None):
@@ -76,9 +93,8 @@ def package(destination, base_url=None):
     for relative in sorted(files):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        if relative in {"index.html", "promo-ko.html", "promo-en.html"}:
-            page = (DOCS / relative).read_text(encoding="utf-8")
-            target.write_text(page.replace(PUBLIC_METADATA, page_metadata(relative, base_url)), encoding="utf-8")
+        if relative in PAGES:
+            target.write_text(render_page(relative, base_url), encoding="utf-8")
         else:
             copy2(DOCS / relative, target)
     (destination / ".nojekyll").touch()

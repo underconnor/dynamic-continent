@@ -43,6 +43,8 @@ def main():
     def pause(seconds):
         time.sleep(seconds)
     def snapshot(key):
+        if unpinned:
+            operation("verify-pointer")
         (out / (key + ".request")).touch(exist_ok=False)
         for _ in range(60):
             if (out / (key + ".png")).is_file(): break
@@ -65,7 +67,9 @@ def main():
     else:
         press("선반 고정", "Keep Shelf Open")
     wait_for(word("날짜 위젯", "Date Widget"))
-    if unpinned or args.context_only:
+    if unpinned:
+        operation("verify-pointer")
+    if args.context_only:
         pause(.5)
         with (out / "hardware.log").open("w") as log:
             subprocess.run([studio, lang, out / "hardware.png", "context"], stdout=log, stderr=log,
@@ -143,6 +147,8 @@ def main():
         pause(.6)
         press("홈", "Home")
         wait_for(word("날짜 위젯","Date Widget"))
+        if unpinned:
+            operation("verify-pointer")
         marks["home"] = round(time.monotonic() - start, 3)
         (out / "timing.json").write_text(json.dumps(marks, indent=2))
         pause(1.4)
