@@ -9,7 +9,7 @@ case $# in
 esac
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 identity='Developer ID Application: HYUNHUN JUNG (W5CNT3DMCU)'
-derived="${DERIVED_DATA_PATH:-"$repo/build/V0310b19Distribution"}"
+derived="${DERIVED_DATA_PATH:-"$repo/build/V0310b20Distribution"}"
 output="$repo/build/dist"
 version="$(awk '$1 == "MARKETING_VERSION" && $2 == "=" { sub(/;$/, "", $3); print $3 }' \
     "$repo/DynamicContinent.xcodeproj/project.pbxproj" | sort -u)"
@@ -57,6 +57,13 @@ host="$derived/Build/Products/Release/Dynamic Continent.app"
 plist="$host/Contents/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = kr.flyjung.DynamicContinent
+executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
+xcrun python3 "$repo/QA/check-release-executable.py" "$host/Contents/MacOS/$executable"
+dsym="$host.dSYM"
+executable_uuids="$(xcrun dwarfdump --uuid "$host/Contents/MacOS/$executable" | awk '{print $2}')"
+dsym_uuids="$(xcrun dwarfdump --uuid "$dsym" | awk '{print $2}')"
+test -n "$executable_uuids" && test "$executable_uuids" = "$dsym_uuids"
+printf 'Crash symbols: %s\nUUID: %s\n' "$dsym" "$dsym_uuids"
 
 work="$(mktemp -d "$output/.dynamic-continent.XXXXXX")"
 volume="$work/volume"
@@ -65,6 +72,27 @@ image="$work/$name.dmg"
 archive="$work/$name.zip"
 mount="$work/mounted"
 mkdir -p "$volume" "$mount"
+
+notarize_and_staple() {
+    local submission_archive=$1 staple_target=$2 response submission result
+    date -u '+Notary submission started %Y-%m-%dT%H:%M:%SZ'
+    response="$(xcrun notarytool submit "$submission_archive" --keychain-profile "$profile" --output-format json)"
+    printf '%s\n' "$response"
+    submission="$(printf '%s' "$response" | /usr/bin/plutil -extract id raw -o - -)"
+    result="$work/$submission.json"
+    local wait_status=0
+    xcrun notarytool wait "$submission" --keychain-profile "$profile" --output-format json --timeout 20m > "$result" || wait_status=$?
+    cat "$result"
+    if (( wait_status != 0 )) || [[ "$(/usr/bin/plutil -extract status raw -o - "$result")" != Accepted ]]; then
+        xcrun notarytool log "$submission" --keychain-profile "$profile" || true
+        return 1
+    fi
+    xcrun notarytool info "$submission" --keychain-profile "$profile" --output-format json
+    date -u '+Notary acceptance confirmed %Y-%m-%dT%H:%M:%SZ'
+    xcrun stapler staple "$staple_target"
+    xcrun stapler validate "$staple_target"
+}
+
 ditto --norsrc --noqtn "$host" "$app"
 # Re-sign signed or unsigned nested code from the innermost leaf out. A
 # Mach-O owned by a bundle gets its final signature when we sign that bundle.
@@ -129,6 +157,12 @@ PY
 codesign --force --sign "$identity" --timestamp --options runtime \
     --entitlements "$repo/Config/Host.entitlements" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+if [[ -n "$profile" ]]; then
+    submission_zip="$work/Dynamic-Continent-$version-app-submission.zip"
+    ditto -c -k --norsrc --noqtn --keepParent "$app" "$submission_zip"
+    notarize_and_staple "$submission_zip" "$app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+fi
 ln -s /Applications "$volume/Applications"
 
 # Write a one-leaf Finder metadata store. This avoids launching Finder or
@@ -209,6 +243,9 @@ if [[ -n "$attributes" ]]; then
     printf 'Unexpected staging volume attributes:\n%s\n' "$attributes" >&2
     exit 1
 fi
+if [[ -n "$profile" ]]; then
+    xcrun stapler validate "$mount/Dynamic Continent.app"
+fi
 hdiutil detach "$mount" >/dev/null
 mounted=false
 hdiutil convert "$work/writable.dmg" -quiet -format UDZO -o "$image"
@@ -216,12 +253,7 @@ codesign --sign "$identity" --timestamp --identifier kr.flyjung.DynamicContinent
 codesign --verify --strict --verbose=2 "$image"
 
 if [[ -n "$profile" ]]; then
-    # Apple issues tickets for the outer DMG and its nested signed app.
-    xcrun notarytool submit "$image" --keychain-profile "$profile" --wait
-    xcrun stapler staple "$image"
-    xcrun stapler validate "$image"
-    xcrun stapler staple "$app"
-    xcrun stapler validate "$app"
+    notarize_and_staple "$image" "$image"
 else
     echo "Notarization not requested. The DMG and updater ZIP will be signed without stapled tickets."
 fi

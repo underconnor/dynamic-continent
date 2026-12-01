@@ -1,6 +1,6 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.10 (build 19)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.10 (build 20)**. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
@@ -136,6 +136,10 @@ When you use a server, the selected API receives your question, default context,
 ## AI account allowances
 
 In **Settings → AI Usage**, connect each service and choose what to show on the shelf. You can turn off **All → Show AI Usage Tab** and continue using the Home widget and Tools tile. If the summary is empty, choose **Settings** to connect a service or select one to display. Choose **Details** for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes **0% remaining**, an unavailable reading, and a previous reading.
+
+The public download does not yet include the Codex, Claude, or Antigravity usage helpers. You can still read Codex usage from local session records. Open **Settings → AI Usage → Codex → Connect Session Folder…** and select your Codex `sessions` folder.
+
+### Usage helpers for source builds
 
 | Service | How to connect |
 | --- | --- |

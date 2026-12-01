@@ -46,6 +46,7 @@ from zipfile import ZipFile
 mount, archive = map(Path, sys.argv[1:])
 assert {path.name for path in mount.iterdir()} == {"Dynamic Continent.app", "Applications", ".DS_Store"}
 assert not any(path.name.startswith("._") for path in mount.rglob("*")), "AppleDouble in DMG"
+assert not any(path.suffix == ".dSYM" for path in mount.rglob("*")), "Debug symbols in DMG"
 attributes = subprocess.check_output(["/usr/bin/xattr", "-r", "-s", mount], text=True)
 assert not attributes.strip(), f"Extended attributes in DMG:\n{attributes}"
 with ZipFile(archive) as distribution:
@@ -53,6 +54,7 @@ with ZipFile(archive) as distribution:
         parts = PurePosixPath(name).parts
         assert parts and parts[0] == "Dynamic Continent.app" and ".." not in parts, name
         assert not any(part.startswith("._") or part == "__MACOSX" for part in parts), name
+        assert not any(part.endswith(".dSYM") for part in parts), name
 print("PASS DMG has exactly three root items and both archives are free of extended metadata")
 PY
 
@@ -121,6 +123,7 @@ for bundled_app in "$mount/Dynamic Continent.app" "$unpacked"; do
     xcrun python3 "$repo/QA/check-provider-mark-integrity.py" "$bundled_app/Contents/Resources/ProviderMarks"
 done
 cmp "$app/Contents/MacOS/Dynamic Continent" "$unpacked/Contents/MacOS/Dynamic Continent"
+xcrun python3 "$repo/QA/check-release-executable.py" "$app/Contents/MacOS/Dynamic Continent"
 codesign -d --entitlements - --xml "$app" > "$scratch/entitlements.plist"
 xcrun python3 - "$entitlements" "$scratch/entitlements.plist" <<'PY'
 import plistlib
@@ -143,3 +146,9 @@ printf 'Gatekeeper disk image assessment exit: %d\n' "$assessment"
 ticket=0
 xcrun stapler validate "$dmg" || ticket=$?
 printf 'Stapled ticket validation exit: %d\n' "$ticket"
+if (( ticket == 0 )); then
+    xcrun stapler validate "$mount/Dynamic Continent.app"
+    xcrun stapler validate "$unpacked"
+    cmp "$app/Contents/CodeResources" "$unpacked/Contents/CodeResources"
+    printf 'PASS mounted and unzipped apps contain the same stapled ticket\n'
+fi

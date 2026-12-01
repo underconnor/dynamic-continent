@@ -34,7 +34,7 @@
 </div>
 </nav>
     <main id="main" class="guide"><h1 id="dynamic-continent-사용-매뉴얼">Dynamic Continent 사용 매뉴얼</h1>
-<p>이 문서는 Dynamic Continent <strong>0.3.10 빌드 19</strong>을 기준으로 합니다. 기본 앱에는 macOS 27.2 이상이 필요합니다. 설치된 앱의 버전과 빌드는 <strong>설정 → 앱 정보</strong>에서 볼 수 있습니다.</p>
+<p>이 문서는 Dynamic Continent <strong>0.3.10 빌드 20</strong>을 기준으로 합니다. 기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요합니다. 설치된 앱의 버전과 빌드는 <strong>설정 → 앱 정보</strong>에서 볼 수 있습니다.</p>
 <p><a href="manual-en.html">English user guide</a> · <a href="promo-ko.html#demo">앱 데모</a></p>
 <h2 id="디스크-이미지에서-설치하기">디스크 이미지에서 설치하기</h2>
 <p>내려받은 DMG를 열고 창에서 <strong>Dynamic Continent</strong>를 <strong>응용 프로그램</strong> 폴더로 끌어 놓습니다. 디스크 이미지를 꺼낸 뒤 응용 프로그램 폴더에서 복사한 앱을 엽니다. 기존 앱을 교체하려면 먼저 실행 중인 앱을 종료합니다. 앱의 설정에서 내려받는 업데이트는 ZIP 형식입니다.</p>
@@ -288,6 +288,8 @@
 
 <h2 id="ai-계정-사용량">AI 계정 사용량</h2>
 <p><strong>설정 → AI 사용량</strong>에서 서비스별 연결과 선반 표시를 고릅니다. <strong>전체</strong> 설정에서 탭을 숨겨도 홈 위젯과 도구는 따로 사용할 수 있습니다. 표시할 서비스가 없으면 요약의 <strong>설정</strong>에서 서비스를 연결하거나 표시할 서비스를 고릅니다. <strong>상세 보기</strong>에서 제공된 기간, 초기화 시각, 마지막 조회 시각을 봅니다. 기간별 데이터가 없는 계정은 제공된 구간만 표시됩니다. <strong>0% 남음</strong>, 조회 불가, 이전 조회 기록은 서로 다른 상태입니다.</p>
+<p>공개 다운로드에는 Codex, Claude, Antigravity 사용량 도우미가 아직 포함되어 있지 않습니다. Codex 사용량은 로컬 세션 기록으로 확인할 수 있습니다. <strong>설정 → AI 사용량 → Codex → 세션 폴더 연결…</strong>에서 Codex의 <code>sessions</code> 폴더를 선택하세요.</p>
+<h3 id="소스에서-빌드할-때-사용하는-도우미">소스에서 빌드할 때 사용하는 도우미</h3>
 <table>
 <thead>
 <tr>
@@ -371,7 +373,7 @@
 <p>업데이트 확인은 통계 공유와 별도이며, 설치나 사용자 식별값 없이 게시 정보를 조회합니다. Cloudflare는 통계 공유를 끈 Mac의 요청을 포함해 자동·수동 확인의 요청 총량을 집계할 수 있습니다. 자동 요청을 중단하려면 <strong>소프트웨어 업데이트 → 자동으로 업데이트 확인</strong>을 끕니다. 이후에 <strong>지금 업데이트 확인</strong>을 누르면 그 요청도 총량에 포함될 수 있습니다.</p>
 <h2 id="현재-지원-범위">현재 지원 범위</h2>
 <ul>
-<li>기본 선반과 파일 동작의 앱 요구 버전은 macOS 27.2 이상입니다. 포인터와 클릭 조작은 OLED MacBook Pro의 다이내믹 아일랜드와 노치가 있는 MacBook을 지원합니다. 다른 디스플레이에서는 Finder·Spotlight 재실행이나 메뉴 막대의 <strong>선반 열기</strong>를 사용합니다.</li>
+<li>포인터와 클릭 조작은 OLED MacBook Pro의 다이내믹 아일랜드와 노치가 있는 MacBook을 지원합니다. 다른 디스플레이에서는 Finder·Spotlight 재실행이나 메뉴 막대의 <strong>선반 열기</strong>를 사용합니다.</li>
 <li>보관함은 단일 목록입니다. 범용 클립보드 기록, 폴더 보관, 영상 자르기, 여러 이미지 일괄 변환은 지원하지 않습니다.</li>
 <li>전체 일정 편집, 새 미리 알림 작성, 타이머, 음악 재생, 단축어 실행은 각 macOS 앱이나 서비스에서 합니다.</li>
 <li>선반에는 음악 재생 위젯, 시스템 음량·밝기 표시 대체, 알림 수집·답장, 주변기기 배터리, 음성 추적 프롬프터, AI 작업 승인 기능이 없습니다.</li>
