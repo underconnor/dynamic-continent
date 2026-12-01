@@ -20,6 +20,7 @@
   <div class="guide-layout wrap">
     <nav aria-label="Contents" class="guide-contents"><strong>Contents</strong><div class="toc">
 <ul>
+<li><a href="#install-from-a-disk-image">Install from a disk image</a></li>
 <li><a href="#open-and-navigate-the-shelf">Open and navigate the shelf</a></li>
 <li><a href="#home-widgets">Home widgets</a></li>
 <li><a href="#airdrop-and-file-tray">AirDrop and File Tray</a></li>
@@ -28,12 +29,15 @@
 <li><a href="#ai-account-allowances">AI account allowances</a></li>
 <li><a href="#settings-updates-and-statistics">Settings, updates, and statistics</a></li>
 <li><a href="#feature-scope">Feature scope</a></li>
+<li><a href="#independence-and-trademarks">Independence and trademarks</a></li>
 </ul>
 </div>
 </nav>
     <main id="main" class="guide"><h1 id="dynamic-continent-user-guide">Dynamic Continent user guide</h1>
-<p>This guide covers <strong>Dynamic Continent 0.3.9 (build 13)</strong>. The main app requires macOS 27.2 or later. To check your installed version and build, open <strong>Settings → About</strong>.</p>
+<p>This guide covers <strong>Dynamic Continent 0.3.10 (build 16)</strong>. The main app requires macOS 27.2 or later. To check your installed version and build, open <strong>Settings → About</strong>.</p>
 <p><a href="manual-ko.html">한국어 매뉴얼</a> · <a href="promo-en.html#demo">App demo</a></p>
+<h2 id="install-from-a-disk-image">Install from a disk image</h2>
+<p>Open the downloaded DMG and drag <strong>Dynamic Continent</strong> to <strong>Applications</strong> in the disk image window. Eject the disk image and open the copied app from Applications. When upgrading, quit the running app before replacing it. Updates downloaded from Settings still use a ZIP.</p>
 <h2 id="open-and-navigate-the-shelf">Open and navigate the shelf</h2>
 <ol>
 <li>Open <strong>Dynamic Continent</strong> from Finder or Spotlight. On a MacBook Pro with an OLED display, hover over or click the Dynamic Island to open the shelf directly below it. On a MacBook with a notch, use the center of the notch. Reopen the running app from Finder or Spotlight to use the shelf with the keyboard.</li>
@@ -41,7 +45,8 @@
 <li>Select a card to open its detail view in the shelf. Use <strong>Back</strong> in the top-left corner to return. Use the pin in the top-right corner, labeled <strong>Keep Shelf Open</strong>, to leave the shelf open when the pointer moves away. The macOS volume or brightness display closes and unpins the shelf.</li>
 <li>Use the gear or press <strong>Command–Comma</strong> from the shelf to open settings. Choose the interface language under <strong>Settings → General → Language</strong>. The menu bar icon starts hidden. Turn on <strong>Show icon in menu bar</strong> in General to access commands such as <strong>Open Shelf</strong> and <strong>Settings</strong> from the menu bar.</li>
 </ol>
-<p>Under <strong>Settings → General → Open shelf</strong>, choose <strong>Island</strong>, <strong>Island and below</strong>, or <strong>Manually</strong>. The second option lets you hover over the Dynamic Island or notch, or just below it. Under <strong>Open Island To</strong>, choose <strong>Home</strong> or <strong>Last Tab</strong>. <strong>Last Tab</strong> restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.</p>
+<p>Under <strong>Settings → General → Open shelf</strong>, choose <strong>Island</strong>, <strong>Wide Island</strong>, <strong>Island and below</strong>, or <strong>Manually</strong>. <strong>Island</strong> is the default. <strong>Wide Island</strong> uses a fixed 117-point hover and click zone for when a system activity expands the island. Shelf placement and file drop targets follow the physical notch. <strong>Island and below</strong> also opens on hover just below the island or notch. Under <strong>Open Island To</strong>, choose <strong>Home</strong> or <strong>Last Tab</strong>. <strong>Last Tab</strong> restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.</p>
+<p>The shelf handles taps that macOS delivers as primary clicks. In synthetic input testing, a center press opened the unpinned shelf even with the pointer elsewhere, and a press outside closed it. Physical touchscreen behavior still needs device testing. When macOS shows a system control over the island, wait for it to close before opening the shelf again.</p>
 <p>Use <strong>Tab</strong> and <strong>Shift–Tab</strong> to move between controls, and <strong>Return</strong> or <strong>Space</strong> to activate a control. Use the arrow keys to navigate search results and dates in the monthly calendar. Press <strong>Esc</strong> in a detail view to go back, or from a top-level tab to close the shelf. Finish or cancel any text composition first. The shelf supports VoiceOver labels and follows the macOS settings for Reduce Motion, Reduce Transparency, and Increase Contrast.</p>
 <h2 id="home-widgets">Home widgets</h2>
 <p>Go to <strong>Home → Edit Widgets → Add Widget</strong> to search or browse the widget catalog. Drag widgets into order or use the move commands in the editing menu. In <strong>Settings → Dashboard</strong>, choose <strong>Home Columns</strong> for two or three columns, rearrange the same widgets, or restore the default layout.</p>
@@ -107,6 +112,7 @@
 </ul>
 <h3 id="choose-the-weather-location">Choose the weather location</h3>
 <p>Add the <strong>Weather</strong> widget and open <strong>Settings → Dashboard → Weather Location</strong>. Search for a city or choose <strong>Use My Location</strong> and grant macOS location access. <strong>Stop Using My Location</strong> returns to your saved city. The city search term and the selected city's coordinates, or the approximate coordinates of your location, go to Open-Meteo. The shelf indicates when it is showing an older forecast or cannot load the current forecast.</p>
+<p>Weather data from <a href="https://open-meteo.com/en/terms">Open-Meteo</a>. City search uses <a href="https://open-meteo.com/en/docs/geocoding-api">Open-Meteo geocoding</a> with location data from <a href="https://www.geonames.org/export/">GeoNames</a>. Data licence <a href="https://creativecommons.org/licenses/by/4.0/legalcode.en">CC BY 4.0</a>.</p>
 <h2 id="airdrop-and-file-tray">AirDrop and File Tray</h2>
 <table>
 <thead>
@@ -195,7 +201,7 @@
 </tr>
 <tr>
 <td>Music</td>
-<td>Choose Apple Music, Spotify, or YouTube Music in <strong>Settings → Tools → Music Service</strong> or through the Music tile in edit mode. Use the selected player to control playback.</td>
+<td>Choose Apple Music, Spotify, or YouTube Music in <strong>Settings → Tools → Music Service</strong> or through the Music tile in edit mode. The tile opens the selected player or its website. Playback happens there.</td>
 </tr>
 <tr>
 <td>Screen Capture</td>
@@ -259,8 +265,8 @@
 <td>Turn on Apple Intelligence in System Settings on a supported Mac and wait for the on-device model to be ready. Your question is processed on this Mac.</td>
 </tr>
 <tr>
-<td>OpenAI (ChatGPT), Claude, Gemini</td>
-<td>Select a provider and use <strong>Save Key</strong> to register its API key. The preset's default model appears in settings. API access and charges depend on the provider.</td>
+<td>OpenAI API, Claude, Gemini</td>
+<td>Select a provider and use <strong>Save Key</strong> to register its API key. Choose <strong>OpenAI (ChatGPT)</strong> in the app for the OpenAI API. The preset's default model appears in settings. API access and charges depend on the provider.</td>
 </tr>
 <tr>
 <td>Custom</td>
@@ -275,7 +281,11 @@
 <li>Choose <strong>New Question</strong> to clear the question and answer and start a fresh input. To revise the current question instead, edit the text in place. Its old answer is labeled <strong>Answer to previous question</strong>, and you can choose <strong>Send</strong> to submit the edited text. Use <strong>Try Again</strong> when offered after an error, or open <strong>AI Settings</strong> to check the connection.</li>
 </ol>
 <p>When you use a server, the selected API receives your question, default context, and default instructions. API keys are stored in macOS Keychain. Use <strong>Delete Saved Key</strong> to remove the key. The Ask AI provider, API credentials, and usage charges are configured independently of AI Usage and sign-ins to companion apps. Ask AI returns a short text response to an individual question.</p>
-<p><img alt="Example question and mock answer in the 0.3.8 Ask AI panel" src="media/v038/ask-ai-en.png" /></p>
+<figure>
+  <img src="media/v038/ask-ai-en.png" alt="Example question and mock answer in the 0.3.8 Ask AI panel">
+  <figcaption>Sample question · Simulated reply for demonstration</figcaption>
+</figure>
+
 <h2 id="ai-account-allowances">AI account allowances</h2>
 <p>In <strong>Settings → AI Usage</strong>, connect each service and choose what to show on the shelf. You can turn off <strong>All → Show AI Usage Tab</strong> and continue using the Home widget and Tools tile. If the summary is empty, choose <strong>Settings</strong> to connect a service or select one to display. Choose <strong>Details</strong> for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes <strong>0% remaining</strong>, an unavailable reading, and a previous reading.</p>
 <table>
@@ -288,15 +298,15 @@
 <tbody>
 <tr>
 <td>Codex</td>
-<td>Sign in to Codex CLI and connect the usage helper to read account allowances from the Codex App Server. Alternatively, use <strong>Connect Session Folder…</strong> to read limit events from Codex session records on this Mac.</td>
+<td>Sign in to the Codex CLI and connect Dynamic Continent’s usage helper. The helper reads the limits reported by Codex App Server. You can also use <strong>Connect Session Folder…</strong> to read limit events from Codex session records on this Mac.</td>
 </tr>
 <tr>
 <td>Claude</td>
-<td>Sign in to Claude Code and connect the usage helper. The helper reads the allowances shown by the official CLI.</td>
+<td>Sign in to Claude Code and connect Dynamic Continent’s usage helper. It reads the remaining limits displayed by the CLI when available.</td>
 </tr>
 <tr>
 <td>Antigravity</td>
-<td>Sign in to the <code>agy</code> CLI and connect the usage helper. The helper reads allowance periods for model groups.</td>
+<td>Sign in to the <code>agy</code> CLI and connect Dynamic Continent’s usage helper. It reads the model-group allowance periods reported by the CLI when available.</td>
 </tr>
 </tbody>
 </table>
@@ -364,7 +374,10 @@
 <li>The pointer and click controls work with the Dynamic Island on OLED MacBook Pro and with the notch on compatible MacBooks. On other displays, reopen Dynamic Continent from Finder or Spotlight, or use <strong>Open Shelf</strong> from the menu bar.</li>
 <li>The app provides one file tray for regular files and supports converting one still image at a time. The system apps handle full calendar editing, new reminders, timers, playback controls, and running shortcuts.</li>
 <li>Quick Note and Checklist data stay on this Mac. Prompter scrolls at the speed you choose. Ask AI accepts a text question and returns a short text answer.</li>
-</ul></main>
+</ul>
+<h2 id="independence-and-trademarks">Independence and trademarks</h2>
+<p>Dynamic Continent is independently developed by Jiwon Jung (flyjung.kr). It is not affiliated with, sponsored by, or endorsed by Apple, OpenAI, Anthropic, Google, Spotify, or the other service providers mentioned here.</p>
+<p>AirDrop, Apple, Apple Music, Dynamic Island, Finder, Force Touch, Keychain, Live Activities, Mac, MacBook, MacBook Pro, macOS, and Spotlight are trademarks of Apple Inc., registered in the U.S. and other countries and regions. Apple Intelligence is a trademark of Apple Inc. Other marks belong to their respective owners.</p></main>
   </div>
 </body>
 </html>

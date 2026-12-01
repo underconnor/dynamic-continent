@@ -10,7 +10,7 @@ func localizedNotchFileCount(_ count: Int) -> String {
 }
 
 enum ShelfHoverPlacement: String, CaseIterable {
-    case notch, belowMenuBar, manual
+    case notch, wideIsland, belowMenuBar, manual
     static let defaultsKey = "shelfHoverPlacement"
     static func current(in defaults: UserDefaults = .standard) -> Self {
         defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .notch
@@ -123,25 +123,29 @@ struct NotchDropGeometry {
         return NSRect(x: hoverFrame.midX - 47, y: shelfTop - 6, width: 94, height: 12)
     }
 
-    func allowsIslandClick(at point: NSPoint) -> Bool {
-        hasPhysicalIsland && containsPrimaryHoverPoint(point)
+    func allowsIslandClick(at point: NSPoint, placement: ShelfHoverPlacement = .notch) -> Bool {
+        hasPhysicalIsland && containsPrimaryHoverPoint(point, placement: placement)
     }
 
     func allowsHover(at point: NSPoint, placement: ShelfHoverPlacement, continuing: Bool = false) -> Bool {
-        let inIsland = continuing ? notchApproachFrame.contains(point) : containsPrimaryHoverPoint(point)
+        let primary = containsPrimaryHoverPoint(point, placement: placement)
+        let inIsland = primary || (continuing && notchApproachFrame.contains(point))
         switch placement {
-        case .notch: return inIsland
+        case .notch, .wideIsland: return inIsland
         case .belowMenuBar:
             return inIsland || belowMenuBarHoverFrame(continuing: continuing).contains(point)
         case .manual: return false
         }
     }
 
-    private func containsPrimaryHoverPoint(_ point: NSPoint) -> Bool {
+    private func containsPrimaryHoverPoint(_ point: NSPoint, placement: ShelfHoverPlacement) -> Bool {
         guard hasPhysicalIsland else { return hoverFrame.contains(point) }
+        // Approximate the wider activity capsule while preserving the physical notch height and anchor.
+        let extraWidth = placement == .wideIsland ? max(0, 117 - hoverFrame.width) : 0
+        let frame = hoverFrame.insetBy(dx: -extraWidth / 2, dy: 0)
         // The topmost screen row belongs to the notch. The first row below its safe area does not.
-        return point.x >= hoverFrame.minX && point.x < hoverFrame.maxX
-            && point.y > hoverFrame.minY && point.y <= hoverFrame.maxY
+        return point.x >= frame.minX && point.x < frame.maxX
+            && point.y > frame.minY && point.y <= frame.maxY
     }
 
     // Expanded system surfaces can extend below the menu bar. Inspect bounds and

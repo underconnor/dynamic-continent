@@ -89,6 +89,14 @@ enum NotchPickerChecks {
             checkEmptyUsageCaptions()
             return
         }
+        if CommandLine.arguments.contains("--touch-click") {
+            await checkTouchClickCoordinates(geometry)
+            return
+        }
+        if CommandLine.arguments.contains("--wide-island") {
+            await checkWideIslandZone(geometry)
+            return
+        }
         if CommandLine.arguments.contains("--advanced") {
             checkAdvancedInteraction(geometry)
             await checkNativeHapticDriver(geometry)
@@ -125,6 +133,8 @@ enum NotchPickerChecks {
         checkAdvancedInteraction(geometry)
         await checkIndependentHoverPolling(geometry)
         await checkIslandClick(geometry)
+        await checkTouchClickCoordinates(geometry)
+        await checkWideIslandZone(geometry)
         await checkReopeningAndFeedback(geometry)
         await checkInlineDetails(geometry)
         checkShelfFocusModality()
@@ -1301,6 +1311,127 @@ enum NotchPickerChecks {
         controller.setIndicatorFallbackForCheck(false)
         let afterFallback = await waitForVisibility(true)
         check(afterFallback, "entering from outside during a frame-less HUD works after it clears without a second exit")
+    }
+
+    private static func checkTouchClickCoordinates(_ geometry: NotchDropGeometry) async {
+        let center = NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.midY)
+        check(geometry.allowsIslandClick(at: center), "the touch-coordinate fixture uses the physical notch")
+        let defaults = UserDefaults.standard
+        let priorPlacement = defaults.object(forKey: ShelfHoverPlacement.defaultsKey)
+        let priorCloseDelay = defaults.object(forKey: ShelfCloseDelay.defaultsKey)
+        defaults.set(ShelfHoverPlacement.manual.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
+        defaults.set(ShelfCloseDelay.standard.rawValue, forKey: ShelfCloseDelay.defaultsKey)
+        defer {
+            defaults.set(priorPlacement, forKey: ShelfHoverPlacement.defaultsKey)
+            defaults.set(priorCloseDelay, forKey: ShelfCloseDelay.defaultsKey)
+            fixtureMouse = .zero
+            fixtureLeft = false
+        }
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
+                                             performHaptic: { _ in })
+        defer {
+            controller.setHoverPollingForCheck(false)
+            controller.dismissForSettings()
+        }
+        controller.refresh()
+        controller.setHoverPollingForCheck(true)
+        controller.islandTouchClickForCheck(.leftMouseDown, at: center, pointer: .zero)
+        controller.islandTouchClickForCheck(.leftMouseUp, at: center, pointer: .zero)
+        try? await Task.sleep(for: .milliseconds(130))
+        check(controller.isShelfVisible && !controller.isShelfPinned,
+              "a mouse-compatible tap opens at its event coordinates with a stale system cursor")
+        try? await Task.sleep(for: .milliseconds(1_550))
+        check(controller.isShelfVisible && !controller.isShelfPinned,
+              "the real hover timer keeps the press-opened shelf visible for 1.5 seconds with a stale cursor")
+        controller.settleForCheck()
+        let window = controller.shelfWindowForCheck
+        let files = button(in: window.contentView!, labeled: DCText("파일"))!
+        let local = files.convert(NSPoint(x: files.bounds.midX, y: files.bounds.midY), to: nil)
+        controller.shelfMouseForCheck(.leftMouseDown, at: local, pointer: .zero)
+        controller.shelfMouseForCheck(.leftMouseUp, at: local, pointer: .zero)
+        files.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(400))
+        check(controller.isShelfVisible && !controller.isShelfPinned && !controller.isDashboardVisible,
+              "the Files control changes tabs and the real hover timer keeps the new tab open after its press")
+        fixtureMouse = NSPoint(x: 10, y: 10)
+        try? await Task.sleep(for: .milliseconds(400))
+        check(controller.isShelfVisible, "moving the pointer outside the shelf does not count as entering it")
+        fixtureMouse = window.convertPoint(toScreen: local)
+        try? await Task.sleep(for: .milliseconds(100))
+        fixtureMouse = .zero
+        try? await Task.sleep(for: .milliseconds(400))
+        check(!controller.isShelfVisible, "the real hover timer closes after the pointer enters and then leaves the shelf")
+        await finishKeyboardDismissal(controller)
+
+        controller.islandTouchClickForCheck(.leftMouseDown, at: center, pointer: .zero)
+        controller.islandTouchClickForCheck(.leftMouseUp, at: center, pointer: .zero)
+        try? await Task.sleep(for: .milliseconds(160))
+        check(controller.isShelfVisible, "the press hold is restored on a new tap")
+        controller.globalKeyForCheck(key("\u{1B}", code: 53, to: window))
+        await finishKeyboardDismissal(controller)
+        check(!controller.isShelfVisible, "the existing global Escape handler dismisses an unfocused press-opened shelf")
+
+        defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
+        controller.refresh()
+        controller.islandTouchClickForCheck(.leftMouseDown, at: center, pointer: center)
+        controller.islandTouchClickForCheck(.leftMouseUp, at: center, pointer: center)
+        try? await Task.sleep(for: .milliseconds(160))
+        check(controller.isShelfVisible, "island mode opens by primary press with the pointer on the notch")
+        controller.islandTouchClickForCheck(.leftMouseDown, at: .zero, pointer: center)
+        controller.islandTouchClickForCheck(.leftMouseUp, at: .zero, pointer: center)
+        try? await Task.sleep(for: .milliseconds(450))
+        check(!controller.isShelfVisible && !controller.isShelfPinned,
+              "an outside tap dismisses without hover reopening under a stale cursor on the notch")
+    }
+
+    private static func checkWideIslandZone(_ geometry: NotchDropGeometry) async {
+        let frame = geometry.hoverFrame
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        guard geometry.allowsIslandClick(at: center), frame.width < 117 else { return }
+        let wide = ShelfHoverPlacement.wideIsland
+        let left = NSPoint(x: frame.midX - 58.5, y: frame.maxY)
+        let right = NSPoint(x: frame.midX + 58.25, y: frame.minY + 0.25)
+        let outside = NSPoint(x: frame.midX + 58.5, y: frame.midY)
+        let below = NSPoint(x: frame.midX, y: frame.minY)
+        check([left, right].allSatisfy { geometry.allowsHover(at: $0, placement: wide) },
+              "wide island hover reaches both wings inside a centered 117-point zone")
+        check([outside, below].allSatisfy { !geometry.allowsHover(at: $0, placement: wide) },
+              "the wide opening zone ends at 117 points and keeps the island height")
+        for placement in [ShelfHoverPlacement.notch, .belowMenuBar, .manual] {
+            check([left, right].allSatisfy { !geometry.allowsHover(at: $0, placement: placement) },
+                  "\(placement.rawValue) mode keeps existing hover width")
+        }
+        fixtureNotchless = true
+        let fallback = NotchDropGeometry.current()!
+        fixtureNotchless = false
+        check(!fallback.allowsHover(at: right, placement: wide) && !fallback.allowsIslandClick(at: center, placement: wide),
+              "the wide option does not widen or enable clicks on a notchless display")
+
+        let defaults = UserDefaults.standard
+        let priorPlacement = defaults.object(forKey: ShelfHoverPlacement.defaultsKey)
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
+                                             performHaptic: { _ in })
+        defer {
+            controller.dismissForSettings()
+            defaults.set(priorPlacement, forKey: ShelfHoverPlacement.defaultsKey)
+            fixtureMouse = .zero
+            fixtureLeft = false
+        }
+        for placement in [ShelfHoverPlacement.notch, .belowMenuBar, .manual, wide] {
+            defaults.set(placement.rawValue, forKey: ShelfHoverPlacement.defaultsKey)
+            controller.refresh()
+            controller.islandMouseForCheck(.leftMouseDown, at: right)
+            controller.islandMouseForCheck(.leftMouseUp, at: right)
+            try? await Task.sleep(for: .milliseconds(145))
+            check(controller.isShelfVisible == (placement == wide), "\(placement.rawValue) mode applies its own click width")
+            if controller.isShelfVisible {
+                check(controller.shelfWindowForCheck.frame.midX == geometry.dropFrame.midX &&
+                      controller.shelfWindowForCheck.frame.maxY == geometry.shelfTop,
+                      "wide island input leaves the shelf at its existing anchor")
+            }
+        }
     }
 
     private static func checkIslandClick(_ geometry: NotchDropGeometry) async {

@@ -272,6 +272,7 @@ struct HostSettingsView: View {
                 Picker(DCText("선반 열기 방식"), selection: $hoverPlacement) {
                     Text(DCText("아일랜드와 바로 아래")).tag(ShelfHoverPlacement.belowMenuBar)
                     Text(DCText("아일랜드")).tag(ShelfHoverPlacement.notch)
+                    Text(language.languageCode == "ko" ? "넓은 아일랜드" : "Wide Island").tag(ShelfHoverPlacement.wideIsland)
                     Text(DCText("수동으로 열기")).tag(ShelfHoverPlacement.manual)
                 }
                 Picker(DCText("열 때 표시할 화면"), selection: $openingScreen) {
@@ -286,6 +287,11 @@ struct HostSettingsView: View {
                 Text(DCText("선반"))
             } footer: {
                 if let shelfEntryHint { Text(shelfEntryHint) }
+                if hoverPlacement == .wideIsland {
+                    Text(language.languageCode == "ko"
+                         ? "시스템 활동으로 아일랜드가 넓어질 때를 위한 고정된 열기 범위입니다."
+                         : "Uses a fixed wider opening zone for when a system activity expands the island.")
+                }
             }
             Section {
                 LabeledContent {

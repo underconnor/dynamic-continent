@@ -33,7 +33,7 @@ fi
 build_args=(-project "$root_dir/DynamicContinent.xcodeproj" -scheme "$scheme"
     -configuration "$configuration" -destination 'platform=macOS' -derivedDataPath "$derived_data")
 if [[ -n ${DEVELOPMENT_TEAM:-} ]]; then
-    build_args+=("DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM" "CODE_SIGN_IDENTITY=Apple Development")
+    build_args+=("DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM" "CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY:-Apple Development}")
 fi
 xcodebuild "${build_args[@]}" build
 echo "$derived_data/Build/Products/$configuration/Dynamic Continent.app"

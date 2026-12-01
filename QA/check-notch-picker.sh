@@ -110,6 +110,7 @@ extension NotchDropController {
     func settleForCheck() { shelfView.setExpanded(true, animated: false) }
     func recheckForCheck() { systemPriority = ShelfSystemPriority(); sampleHover() }
     func sampleHoverForCheck(at time: TimeInterval) { systemPriority = ShelfSystemPriority(); sampleHover(at: time) }
+    func globalKeyForCheck(_ event: NSEvent) { handleGlobalKey(event) }
     func togglePinForCheck() { toggleShelfPin() }
     var activeShelfFrameForCheck: NSRect { activeShelfFrame(geometry!) }
     func setHoverPollingForCheck(_ enabled: Bool) {
@@ -125,6 +126,26 @@ extension NotchDropController {
         NotchPickerChecks.fixtureLeft = type != .leftMouseUp
         let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: 0,
                                       windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        handle(event)
+    }
+    func islandTouchClickForCheck(_ type: CGEventType, at point: NSPoint, pointer: NSPoint) {
+        NotchPickerChecks.fixtureMouse = pointer
+        NotchPickerChecks.fixtureLeft = type == .leftMouseDown
+        let screenTop = NSScreen.screens.first!.frame.maxY
+        let location = CGPoint(x: point.x, y: screenTop - point.y)
+        let click = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: location, mouseButton: .left)!
+        click.setIntegerValueField(.mouseEventSubtype, value: Int64(NSEvent.EventSubtype.touch.rawValue))
+        let event = NSEvent(cgEvent: click)!
+        precondition(event.subtype == .touch && event.locationInWindow == point)
+        handle(event)
+    }
+    func shelfMouseForCheck(_ type: NSEvent.EventType, at location: NSPoint, pointer: NSPoint) {
+        NotchPickerChecks.fixtureMouse = pointer
+        NotchPickerChecks.fixtureLeft = type == .leftMouseDown
+        let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                                      windowNumber: shelfPanel.windowNumber, context: nil,
+                                      eventNumber: 0, clickCount: 1, pressure: 1)!
+        precondition(event.window === shelfPanel)
         handle(event)
     }
     func suspendForCheck() { setAvailable(\.sessionActive, false) }

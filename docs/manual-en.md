@@ -1,8 +1,12 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.9 (build 13)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.10 (build 16)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
+
+## Install from a disk image
+
+Open the downloaded DMG and drag **Dynamic Continent** to **Applications** in the disk image window. Eject the disk image and open the copied app from Applications. When upgrading, quit the running app before replacing it. Updates downloaded from Settings still use a ZIP.
 
 ## Open and navigate the shelf
 
@@ -11,7 +15,9 @@ This guide covers **Dynamic Continent 0.3.9 (build 13)**. The main app requires 
 3. Select a card to open its detail view in the shelf. Use **Back** in the top-left corner to return. Use the pin in the top-right corner, labeled **Keep Shelf Open**, to leave the shelf open when the pointer moves away. The macOS volume or brightness display closes and unpins the shelf.
 4. Use the gear or press **Command–Comma** from the shelf to open settings. Choose the interface language under **Settings → General → Language**. The menu bar icon starts hidden. Turn on **Show icon in menu bar** in General to access commands such as **Open Shelf** and **Settings** from the menu bar.
 
-Under **Settings → General → Open shelf**, choose **Island**, **Island and below**, or **Manually**. The second option lets you hover over the Dynamic Island or notch, or just below it. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
+Under **Settings → General → Open shelf**, choose **Island**, **Wide Island**, **Island and below**, or **Manually**. **Island** is the default. **Wide Island** uses a fixed 117-point hover and click zone for when a system activity expands the island. Shelf placement and file drop targets follow the physical notch. **Island and below** also opens on hover just below the island or notch. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
+
+The shelf handles taps that macOS delivers as primary clicks. In synthetic input testing, a center press opened the unpinned shelf even with the pointer elsewhere, and a press outside closed it. Physical touchscreen behavior still needs device testing. When macOS shows a system control over the island, wait for it to close before opening the shelf again.
 
 Use **Tab** and **Shift–Tab** to move between controls, and **Return** or **Space** to activate a control. Use the arrow keys to navigate search results and dates in the monthly calendar. Press **Esc** in a detail view to go back, or from a top-level tab to close the shelf. Finish or cancel any text composition first. The shelf supports VoiceOver labels and follows the macOS settings for Reduce Motion, Reduce Transparency, and Increase Contrast.
 
@@ -42,6 +48,8 @@ Go to **Home → Edit Widgets → Add Widget** to search or browse the widget ca
 ### Choose the weather location
 
 Add the **Weather** widget and open **Settings → Dashboard → Weather Location**. Search for a city or choose **Use My Location** and grant macOS location access. **Stop Using My Location** returns to your saved city. The city search term and the selected city's coordinates, or the approximate coordinates of your location, go to Open-Meteo. The shelf indicates when it is showing an older forecast or cannot load the current forecast.
+
+Weather data from [Open-Meteo](https://open-meteo.com/en/terms). City search uses [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) with location data from [GeoNames](https://www.geonames.org/export/). Data licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode.en).
 
 ## AirDrop and File Tray
 
@@ -79,7 +87,7 @@ Open **Tools → Find a Tool** to search and launch tools, including ones that a
 | Reminders | View and complete incomplete reminders after connecting Apple Reminders. |
 | Shortcuts | Opens the macOS Shortcuts app. |
 | Clock | Opens the macOS Clock app for timers and the stopwatch. |
-| Music | Choose Apple Music, Spotify, or YouTube Music in **Settings → Tools → Music Service** or through the Music tile in edit mode. Use the selected player to control playback. |
+| Music | Choose Apple Music, Spotify, or YouTube Music in **Settings → Tools → Music Service** or through the Music tile in edit mode. The tile opens the selected player or its website. Playback happens there. |
 | Screen Capture | Opens the macOS Screenshot toolbar (**Shift–Command–5**) for both screenshots and screen recording. |
 | Screen Color Picker | Sample a color with the macOS color picker. |
 | Copy Color | Copy the HEX code for the most recently selected color. |
@@ -110,7 +118,7 @@ Check your language pair in **Settings → Connections → Translator**. If it s
    | Provider | Setup |
    | --- | --- |
    | Apple Intelligence | Turn on Apple Intelligence in System Settings on a supported Mac and wait for the on-device model to be ready. Your question is processed on this Mac. |
-   | OpenAI (ChatGPT), Claude, Gemini | Select a provider and use **Save Key** to register its API key. The preset's default model appears in settings. API access and charges depend on the provider. |
+   | OpenAI API, Claude, Gemini | Select a provider and use **Save Key** to register its API key. Choose **OpenAI (ChatGPT)** in the app for the OpenAI API. The preset's default model appears in settings. API access and charges depend on the provider. |
    | Custom | Select **OpenAI-compatible** or **Ollama** in **API Format**. Enter the server address and model name. Use HTTPS for remote servers. A server on this Mac can use HTTP. Save an API key for an OpenAI-compatible server if needed, or use **Load Models** to list models from a running Ollama server. |
 
 3. Below the provider controls, use **Customize Answers** to set **Default Context** (up to 1,200 characters) and **Default Instructions** (up to 1,000 characters). Both are optional and apply to each question.
@@ -120,7 +128,10 @@ Check your language pair in **Settings → Connections → Translator**. If it s
 
 When you use a server, the selected API receives your question, default context, and default instructions. API keys are stored in macOS Keychain. Use **Delete Saved Key** to remove the key. The Ask AI provider, API credentials, and usage charges are configured independently of AI Usage and sign-ins to companion apps. Ask AI returns a short text response to an individual question.
 
-![Example question and mock answer in the 0.3.8 Ask AI panel](media/v038/ask-ai-en.png)
+<figure>
+  <img src="media/v038/ask-ai-en.png" alt="Example question and mock answer in the 0.3.8 Ask AI panel">
+  <figcaption>Sample question · Simulated reply for demonstration</figcaption>
+</figure>
 
 ## AI account allowances
 
@@ -128,9 +139,9 @@ In **Settings → AI Usage**, connect each service and choose what to show on th
 
 | Service | How to connect |
 | --- | --- |
-| Codex | Sign in to Codex CLI and connect the usage helper to read account allowances from the Codex App Server. Alternatively, use **Connect Session Folder…** to read limit events from Codex session records on this Mac. |
-| Claude | Sign in to Claude Code and connect the usage helper. The helper reads the allowances shown by the official CLI. |
-| Antigravity | Sign in to the `agy` CLI and connect the usage helper. The helper reads allowance periods for model groups. |
+| Codex | Sign in to the Codex CLI and connect Dynamic Continent’s usage helper. The helper reads the limits reported by Codex App Server. You can also use **Connect Session Folder…** to read limit events from Codex session records on this Mac. |
+| Claude | Sign in to Claude Code and connect Dynamic Continent’s usage helper. It reads the remaining limits displayed by the CLI when available. |
+| Antigravity | Sign in to the `agy` CLI and connect Dynamic Continent’s usage helper. It reads the model-group allowance periods reported by the CLI when available. |
 
 In each service's settings, open **Helper Setup Instructions…** or **Helper Update Instructions…** and use **Copy Install Command**. Run the command in Terminal from the Dynamic Continent source checkout, then return to AI Usage to connect or refresh. Use the same command to update an existing helper. The helper verifies the app's distribution signature before running background checks. If macOS blocks the helper, check **System Settings → General → Login Items & Extensions**. Usage checks read account allowances. **Disconnect** cancels a check in progress and stops further checks.
 
@@ -168,3 +179,9 @@ Update lookups request the release information without an installation or user i
 - The pointer and click controls work with the Dynamic Island on OLED MacBook Pro and with the notch on compatible MacBooks. On other displays, reopen Dynamic Continent from Finder or Spotlight, or use **Open Shelf** from the menu bar.
 - The app provides one file tray for regular files and supports converting one still image at a time. The system apps handle full calendar editing, new reminders, timers, playback controls, and running shortcuts.
 - Quick Note and Checklist data stay on this Mac. Prompter scrolls at the speed you choose. Ask AI accepts a text question and returns a short text answer.
+
+## Independence and trademarks
+
+Dynamic Continent is independently developed by Jiwon Jung (flyjung.kr). It is not affiliated with, sponsored by, or endorsed by Apple, OpenAI, Anthropic, Google, Spotify, or the other service providers mentioned here.
+
+AirDrop, Apple, Apple Music, Dynamic Island, Finder, Force Touch, Keychain, Live Activities, Mac, MacBook, MacBook Pro, macOS, and Spotlight are trademarks of Apple Inc., registered in the U.S. and other countries and regions. Apple Intelligence is a trademark of Apple Inc. Other marks belong to their respective owners.
