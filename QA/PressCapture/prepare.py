@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import plistlib
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -27,7 +28,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--seed-executable", type=Path, help="Reuse an existing press fixture seeder.")
+    parser.add_argument("--scope", default="", help="Optional suffix for separate press containers.")
     args = parser.parse_args()
+    if args.scope and not re.fullmatch(r"[A-Za-z0-9]+", args.scope):
+        parser.error("Scope must contain only ASCII letters or digits.")
+    namespace = "kr.flyjung.DynamicContinent.QA.Press039" + ("." + args.scope if args.scope else "")
     app, out = args.app.resolve(), args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
@@ -39,11 +45,15 @@ def main():
     press_policy = out / "press-entitlements.plist"
     plist(press_policy, {"com.apple.security.app-sandbox": True})
     seed = out / "PressSeed"
-    run("xcrun", "swiftc", "-O", "-parse-as-library", *sorted((ROOT / "Sources/Core").glob("*.swift")), HERE / "Seed.swift", "-o", seed)
+    if args.seed_executable:
+        shutil.copy2(args.seed_executable, seed)
+    else:
+        run("xcrun", "swiftc", "-O", "-parse-as-library", *sorted((ROOT / "Sources/Core").glob("*.swift")), HERE / "Seed.swift", "-o", seed)
+    (out / "namespace").write_text(namespace)
     for language in ("ko", "en"):
         base = out / language
         base.mkdir(exist_ok=True)
-        identifier = "kr.flyjung.DynamicContinent.QA.Press039." + language
+        identifier = namespace + "." + language
         isolated = base / "Dynamic Continent Press.app"
         run("/usr/bin/ditto", app, isolated)
         data = dict(info)
@@ -63,7 +73,7 @@ def main():
         print(f"{language} product executable __text SHA-256 {original_code}")
     backdrop = out / "Press Backdrop.app/Contents"
     (backdrop / "MacOS").mkdir(parents=True, exist_ok=True)
-    plist(backdrop / "Info.plist", dict(CFBundleIdentifier="kr.flyjung.DynamicContinent.QA.Press039.StudioPaper",
+    plist(backdrop / "Info.plist", dict(CFBundleIdentifier=namespace + ".StudioPaper",
         CFBundlePackageType="APPL", CFBundleName="Press Backdrop", CFBundleExecutable="Backdrop", CFBundleVersion="1", LSBackgroundOnly=True))
     run("xcrun", "swiftc", "-O", "-parse-as-library", HERE / "Backdrop.swift", "-o", backdrop / "MacOS/Backdrop")
     run("codesign", "--force", "--sign", "-", backdrop.parent)

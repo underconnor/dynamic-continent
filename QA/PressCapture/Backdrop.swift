@@ -21,7 +21,9 @@ final class PaperWindow: NSPanel {
 @main @MainActor enum Backdrop {
     static func main() {
         let app = NSApplication.shared
-        guard Bundle.main.bundleIdentifier == "kr.flyjung.DynamicContinent.QA.Press039.StudioPaper",
+        guard let id = Bundle.main.bundleIdentifier,
+              id.hasPrefix("kr.flyjung.DynamicContinent.QA.Press039."),
+              id.hasSuffix(".StudioPaper"),
               let screen = NSScreen.screens.first(where: {
                   guard let number = $0.deviceDescription[.init("NSScreenNumber")] as? NSNumber else { return false }
                   return CGDisplayIsBuiltin(number.uint32Value) != 0

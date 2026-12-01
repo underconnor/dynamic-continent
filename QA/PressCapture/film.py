@@ -12,10 +12,14 @@ def main():
     parser.add_argument("stage", type=Path)
     parser.add_argument("language", choices=["ko", "en"])
     parser.add_argument("out", type=Path)
+    parser.add_argument("--context-only", action="store_true", help="Capture the live hardware position and exit.")
     args = parser.parse_args()
     stage, lang, out = args.stage.resolve(), args.language, args.out.resolve()
+    if (stage / "namespace").is_file():
+        os.environ["DC_PRESS_NAMESPACE"] = (stage / "namespace").read_text()
     out.mkdir(parents=True, exist_ok=False)
     korean = lang == "ko"
+    unpinned = os.environ.get("DC_PRESS_UNPINNED") == "1"
     def word(ko, en):
         return ko if korean else en
     app = stage / lang / "Dynamic Continent Press.app"
@@ -26,10 +30,13 @@ def main():
     def state():
         return subprocess.check_output([host, lang, "list"], text=True)
     def wait_for(value):
+        labels = ""
         for _ in range(50):
-            if value in state():
+            labels = state()
+            if value in labels:
                 return
             time.sleep(.08)
+        print(labels, flush=True)
         raise RuntimeError(f"Missing {value} in isolated product")
     def press(ko, en):
         operation("press", word(ko,en))
@@ -52,8 +59,20 @@ def main():
     subprocess.run(["open", "-gn", app], check=True)
     pause(.7)
     subprocess.run(["open", "-g", app], check=True)
-    press("선반 고정", "Keep Shelf Open")
+    if unpinned:
+        operation("pointer")
+        wait_for(word("선반 고정", "Keep Shelf Open"))
+    else:
+        press("선반 고정", "Keep Shelf Open")
     wait_for(word("날짜 위젯", "Date Widget"))
+    if unpinned or args.context_only:
+        pause(.5)
+        with (out / "hardware.log").open("w") as log:
+            subprocess.run([studio, lang, out / "hardware.png", "context"], stdout=log, stderr=log,
+                           check=args.context_only)
+    if args.context_only:
+        subprocess.run([host, lang, "quit"], check=True)
+        return
     # Start on the actual settled product so the first frame works as a poster.
     marks = {}
     video_log = (out / "stream.log").open("w")
@@ -71,8 +90,12 @@ def main():
         pause(.7)
         snapshot("dashboard")
         pause(1.15)
+        marks["files_tab_in"] = round(time.monotonic() - start, 3)
         press("파일", "Files")
         pause(.6)
+        if unpinned:
+            wait_for(word("선반 고정", "Keep Shelf Open"))
+            snapshot("files-tab")
         press("보관함 열기", "Open File Tray")
         wait_for(word("파일 담기", "Add Files"))
         pause(.65)
@@ -80,10 +103,13 @@ def main():
         pause(1.25)
         press("뒤로", "Back")
         pause(.5)
+        marks["tools_in"] = round(time.monotonic() - start, 3)
         press("도구", "Tools")
         wait_for("ShelfToolFinder")
         pause(.65)
         snapshot("tools")
+        if unpinned:
+            print("Tools accessibility controls:\n" + state(), flush=True)
         pause(.85)
         operation("press", "ShelfToolFinder")
         wait_for("ShelfCatalogSearch")
@@ -91,11 +117,13 @@ def main():
         snapshot("library")
         pause(.55)
         term = word("단위", "convert")
+        marks["search_in"] = round(time.monotonic() - start, 3)
         operation("type", "ShelfCatalogSearch", term)
         wait_for("unitConverter")
         pause(.52)
         snapshot("search")
         pause(.65)
+        marks["detail_in"] = round(time.monotonic() - start, 3)
         operation("press", "unitConverter")
         field = word("변환할 값", "Value to convert")
         wait_for(field)

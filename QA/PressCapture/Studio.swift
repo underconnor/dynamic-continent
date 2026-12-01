@@ -14,13 +14,19 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
     var lastImage: Data?
     var frames = 0
     var samples = 0
+    var completeSamples = 0
+    var distinctFrames = 0
+    var previousChange: Double?
+    var motionRun = 0
+    var longestMotionRun = 0
     let width: Int
     let height: Int
-    let fps = 30
+    let fps: Int
     var error: Error?
 
-    init(url: URL, width: Int, height: Int) throws {
+    init(url: URL, width: Int, height: Int, fps: Int) throws {
         self.width = width; self.height = height
+        self.fps = fps
         guard let ffmpeg = ProcessInfo.processInfo.environment["DC_PRESS_FFMPEG"], ffmpeg.hasPrefix("/") else {
             throw StudioError.invalidInput
         }
@@ -29,10 +35,12 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
         encoder.executableURL = URL(fileURLWithPath:ffmpeg)
         encoder.standardInput = pipe.fileHandleForReading
         encoder.standardOutput = FileHandle.nullDevice
+        let codec = fps == 60
+            ? ["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "0"]
+            : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
+               "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709"]
         encoder.arguments = ["-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "\(width)x\(height)",
-                             "-r", String(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "veryfast",
-                             "-crf", "17", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_trc", "bt709",
-                             "-color_primaries", "bt709", "-movflags", "+faststart", "-n", url.path]
+                             "-r", String(fps), "-i", "pipe:0", "-an"] + codec + ["-movflags", "+faststart", "-n", url.path]
         try encoder.run()
     }
 
@@ -42,6 +50,7 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
               let status = meta.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
               CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height else { return }
         let stamp = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        completeSamples += 1
         if firstStamp == nil { firstStamp = stamp }
         guard let firstStamp, stamp.isFinite else { return }
         let index = Int(((stamp - firstStamp) * Double(fps)).rounded())
@@ -59,6 +68,13 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
             else {
                 next = Data(capacity:width * height * 4)
                 for row in 0..<height { next.append(bytes.advanced(by:row * stride).assumingMemoryBound(to:UInt8.self),count:width * 4) }
+            }
+            if lastImage != next {
+                distinctFrames += 1
+                let delta = previousChange.map { stamp - $0 } ?? 0
+                motionRun = (0.012...0.020).contains(delta) ? motionRun + 1 : 1
+                longestMotionRun = max(longestMotionRun, motionRun)
+                previousChange = stamp
             }
             try input.write(contentsOf:next)
             lastImage = next
@@ -89,6 +105,7 @@ private final class Writer: NSObject, SCStreamOutput, @unchecked Sendable {
         encoder.waitUntilExit()
         guard encoder.terminationStatus == 0, frames > 0 else { throw StudioError.unexpectedEnd }
         print("actual WindowServer samples=\(samples) encoded frames=\(frames) at \(fps) fps")
+        print("complete=\(completeSamples) accepted=\(samples) distinct=\(distinctFrames) held=\(frames - samples) unchanged=\(samples - distinctFrames) motionRun60=\(longestMotionRun)")
     }
 }
 
@@ -114,7 +131,9 @@ private enum Studio {
         guard CGPreflightScreenCaptureAccess() else { throw StudioError.captureUnavailable }
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         guard session?["CGSSessionScreenIsLocked"] as? Bool != true else { throw StudioError.locked }
-        let id = "kr.flyjung.DynamicContinent.QA.Press039." + a[0]
+        let namespace = ProcessInfo.processInfo.environment["DC_PRESS_NAMESPACE"] ?? "kr.flyjung.DynamicContinent.QA.Press039"
+        guard namespace == "kr.flyjung.DynamicContinent.QA.Press039" || namespace.hasPrefix("kr.flyjung.DynamicContinent.QA.Press039.") else { throw StudioError.invalidInput }
+        let id = namespace + "." + a[0]
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter {
             $0.bundleURL?.lastPathComponent == "Dynamic Continent Press.app"
         }
@@ -124,7 +143,7 @@ private enum Studio {
               let host = content.applications.first(where: { $0.processID == privateHost.processIdentifier && $0.bundleIdentifier == id }),
               let screen = NSScreen.screens.first(where: { ($0.deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID })
         else { throw StudioError.captureUnavailable }
-        let paperID = "kr.flyjung.DynamicContinent.QA.Press039.StudioPaper"
+        let paperID = namespace + ".StudioPaper"
         let papers = NSRunningApplication.runningApplications(withBundleIdentifier:paperID)
         guard papers.count == 1, let pid = papers.first?.processIdentifier,
               let paper = content.applications.first(where: { $0.processID == pid && $0.bundleIdentifier == paperID })
@@ -133,6 +152,7 @@ private enum Studio {
         var sources = [host, paper]
         if hardware {
             guard let island = content.applications.first(where: { $0.bundleIdentifier == "com.apple.MenuBarAgent" }) else {
+                FileHandle.standardError.write(Data("MenuBarAgent is not available in ScreenCaptureKit's application list.\n".utf8))
                 throw StudioError.captureUnavailable
             }
             sources.append(island)
@@ -148,7 +168,8 @@ private enum Studio {
         config.sourceRect = .init(x:center - width / 2, y:sourceY, width:width, height:height)
         config.width = Int(width * 2)
         config.height = Int(height * 2)
-        config.minimumFrameInterval = CMTime(value:1, timescale:30)
+        let fps = ProcessInfo.processInfo.environment["DC_PRESS_FPS"] == "60" ? 60 : 30
+        config.minimumFrameInterval = CMTime(value:1, timescale:Int32(fps))
         config.showsCursor = false
         config.capturesAudio = false
         config.captureMicrophone = false
@@ -165,21 +186,42 @@ private enum Studio {
                 let reference = try await SCScreenshotManager.captureImage(contentFilter:base,configuration:config)
                 guard let imagePixels = rgba(cg), let basePixels = rgba(reference) else { throw StudioError.captureUnavailable }
                 var changedInside = 0, unexpected = 0
+                var internalMarks = 0
+                let middle = cg.width / 2
+                var cameraRows: [Int: ClosedRange<Int>] = [:]
+                for y in 6..<82 {
+                    let dark = (middle - 128..<middle + 128).filter { x in
+                        let ix = 4 * (y * cg.width + x)
+                        return (0..<3).allSatisfy { imagePixels[ix+$0] < 26 && basePixels[ix+$0] > 80 }
+                    }
+                    guard let left = dark.first, let right = dark.last, left < middle, right >= middle else { continue }
+                    cameraRows[y] = left...right
+                    changedInside += dark.count
+                    // The isolated hardware capture may contain a wider pill. Only preserve a solid
+                    // black capsule. Any glyph or activity inside the pill prevents publication.
+                    if right - left > 10 {
+                        for x in (left + 3)..<(right - 2) {
+                            let ix = 4 * (y * cg.width + x)
+                            if (0..<3).contains(where: { imagePixels[ix+$0] > 35 }) { internalMarks += 1 }
+                        }
+                    }
+                }
                 for y in 0..<cg.height {
+                    let adjacent = ((y-2)...(y+2)).compactMap { cameraRows[$0] }
                     for x in 0..<cg.width {
                         let ix = 4 * (y * cg.width + x)
-                        let radius = abs(x - cg.width / 2)
-                        if radius < 86, (6..<82).contains(y) {
-                            if imagePixels[ix] < 26 && imagePixels[ix+1] < 26 && imagePixels[ix+2] < 26 && basePixels[ix] > 80 {
-                                changedInside += 1
-                            }
-                        } else if (0..<3).contains(where: { abs(Int(imagePixels[ix+$0]) - Int(basePixels[ix+$0])) > 12 }) {
+                        guard (0..<3).contains(where: { abs(Int(imagePixels[ix+$0]) - Int(basePixels[ix+$0])) > 12 }) else { continue }
+                        let resemblesCapsuleEdge = adjacent.contains { (x >= $0.lowerBound - 3) && (x <= $0.upperBound + 3) }
+                            && (0..<3).allSatisfy { Int(imagePixels[ix+$0]) <= Int(basePixels[ix+$0]) + 12 }
+                        if !resemblesCapsuleEdge {
                             unexpected += 1
                         }
                     }
                 }
-                print("camera-area dark pixel difference=\(changedInside) exterior pixel difference=\(unexpected)")
-                guard changedInside > 1500, unexpected < 32 else { throw StudioError.captureUnavailable }
+                let capsuleWidth = cameraRows.values.map(\.count).max() ?? 0
+                print("camera-area dark pixel difference=\(changedInside) exterior pixel difference=\(unexpected) internal glyph pixels=\(internalMarks) capsule width=\(capsuleWidth)")
+                fflush(stdout)
+                guard changedInside > 1500, unexpected < 32, internalMarks == 0 else { throw StudioError.captureUnavailable }
             }
             try NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:])!.write(to:target)
             return
@@ -187,7 +229,7 @@ private enum Studio {
         guard let duration = Double(a[2]), duration > 0, duration <= 90 else { throw StudioError.invalidInput }
         config.pixelFormat = kCVPixelFormatType_32BGRA
         let capture = SCStream(filter:filter, configuration:config, delegate:nil)
-        let output = try Writer(url:target,width:config.width,height:config.height)
+        let output = try Writer(url:target,width:config.width,height:config.height,fps:fps)
         try capture.addStreamOutput(output,type:.screen,sampleHandlerQueue:output.queue)
         try await capture.startCapture()
         for _ in 0..<120 where output.queue.sync(execute:{ output.frames == 0 }) {
@@ -198,7 +240,7 @@ private enum Studio {
         fflush(stdout)
         let start = ProcessInfo.processInfo.systemUptime
         let directory = target.deletingLastPathComponent()
-        let keys = ["dashboard", "files", "tools", "library", "search", "detail"]
+        let keys = ["dashboard", "files-tab", "files", "tools", "library", "search", "detail"]
         while ProcessInfo.processInfo.systemUptime - start < duration {
             for key in keys {
                 let request = directory.appendingPathComponent(key + ".request")

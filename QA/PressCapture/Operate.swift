@@ -6,12 +6,27 @@ enum Operate {
     static func main() async {
         let a = Array(CommandLine.arguments.dropFirst())
         guard a.count >= 2, ["ko", "en"].contains(a[0]), AXIsProcessTrusted() else { exit(2) }
-        let id = "kr.flyjung.DynamicContinent.QA.Press039." + a[0]
+        let namespace = ProcessInfo.processInfo.environment["DC_PRESS_NAMESPACE"] ?? "kr.flyjung.DynamicContinent.QA.Press039"
+        guard namespace == "kr.flyjung.DynamicContinent.QA.Press039" || namespace.hasPrefix("kr.flyjung.DynamicContinent.QA.Press039.") else { exit(2) }
+        let id = namespace + "." + a[0]
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter {
             $0.bundleURL?.lastPathComponent == "Dynamic Continent Press.app"
         }
         guard apps.count == 1, let app = apps.first else { exit(3) }
         if a[1] == "quit" { _ = app.terminate(); return }
+        if a[1] == "pointer" {
+            guard let captureLock = ProcessInfo.processInfo.environment["DC_PRESS_SCREEN_LOCK"],
+                  FileManager.default.fileExists(atPath: captureLock),
+                  let screen = NSScreen.screens.first(where: {
+                      guard let number = $0.deviceDescription[.init("NSScreenNumber")] as? NSNumber else { return false }
+                      return CGDisplayIsBuiltin(number.uint32Value) != 0
+                  }),
+                  let screenNumber = screen.deviceDescription[.init("NSScreenNumber")] as? NSNumber
+            else { exit(8) }
+            let bounds = CGDisplayBounds(screenNumber.uint32Value)
+            guard CGWarpMouseCursorPosition(.init(x: bounds.midX + 154, y: bounds.minY + 65)) == .success else { exit(8) }
+            return
+        }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         for _ in 0..<35 {
             let tree = elements(root)
