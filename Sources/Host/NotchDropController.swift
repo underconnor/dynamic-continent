@@ -285,6 +285,7 @@ final class NotchDropController {
     var isShelfVisible: Bool { shelfPanel.isVisible && !isShelfClosing }
     var isKeyboardSession: Bool { keyboardSession && isShelfVisible }
     var isUsagePageVisible: Bool { isShelfVisible && !isInlineDetailVisible && !isReturningFromInline && shelfPage == .codex }
+    var visibleInlineUsageProviders: [ShelfProvider]? { (inlineDetails.last?.view as? ShelfUsageSummary)?.providers }
     var isDashboardVisible: Bool { isShelfVisible && !isInlineDetailVisible && !isReturningFromInline && shelfPage == .dashboard }
     var isNativeToolActive: Bool { nativeToolSession != nil }
     var isInlineDetailVisible: Bool { isShelfVisible && !inlineDetails.isEmpty }
@@ -433,6 +434,8 @@ final class NotchDropController {
                 mountInlineDetail(detail, frame: frame, geometry: geometry)
                 if let catalog = detail.view as? ShelfCatalogView {
                     catalog.update(entries: catalog.kind.entries(in: shelfState()))
+                } else if let summary = detail.view as? ShelfUsageSummary {
+                    updateUsageSummary(summary, state: shelfState())
                 }
             }
         } else {
@@ -485,7 +488,7 @@ final class NotchDropController {
         guard !shelfMustYield(geometry, proposedFrame: frame, recheck: true) else { return }
         previousPageRegion = (shelfPanel.frame, ProcessInfo.processInfo.systemUptime + 0.45)
         inlineDetails[index].size = size
-        inlineView.setDestinationSize(size)
+        inlineView.setDestinationSize(size, contentInsets: (view as? ShelfUsageSummary)?.inlineInsets)
         if mountingInlineDetail === view { return }
         let previous = inlineMotion
         moveInlinePanel(to: frame, revealStarted: previous?.revealStarted, progressed: previous?.progressed,
@@ -533,7 +536,8 @@ final class NotchDropController {
         shelfContainer.activeDetailSurface = inlineView
         setShelfInteractionEnabled(true)
         mountingInlineDetail = detail.view
-        inlineView.setDestinationSize(frame.size)
+        inlineView.setDestinationSize(frame.size, contentInsets: (detail.view as? ShelfUsageSummary)?.inlineInsets
+                                       ?? NotchInlineDetailView.defaultContentInsets)
         inlineView.display(detail.view, title: detail.title, symbol: detail.symbol)
         if !showsOrigin { inlineView.setDetailOpacity(0) }
         setShelfPanelFrame(startingFrame)
@@ -1208,6 +1212,8 @@ final class NotchDropController {
             inlineView.applyTheme(state.theme)
             if let catalog = inlineDetails.last?.view as? ShelfCatalogView {
                 catalog.update(entries: catalog.kind.entries(in: state))
+            } else if let summary = inlineDetails.last?.view as? ShelfUsageSummary {
+                updateUsageSummary(summary, state: state)
             }
             if isReturningFromInline { updateNormalShelf(state: state, animated: false) }
             if let detail = inlineDetails.last, inlineMotion == nil {
@@ -1301,15 +1307,35 @@ final class NotchDropController {
 
     private func performShelfAction(_ action: NotchShelfAction) {
         switch action {
+        case .openUsageSummary:
+            showUsageSummary()
+            return
         case .openSettings, .openClock, .openShortcuts, .openMusic:
             ignoreTriggerUntilExit = true
             hideShelf()
         case .openSystemCapture, .sampleColor, .chooseFiles, .openTray, .storeClipboardFiles, .copyLastColor, .openQuickNote, .openCalendar, .openWeather, .openReminders,
-             .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .openConnectedUsage, .convertUnits, .setMusicPlayer,
+             .openChecklist, .openPrompter, .openMirror, .openAntigravity, .openClaude, .openCodex, .openUsageDetails, .convertUnits, .setMusicPlayer,
              .openPackingList, .openShelfMap, .openTranslator, .openAskAI, .chooseWidgetPhoto, .setWidgets, .setTools:
             break
         }
         onShelfAction(action)
+    }
+
+    func showUsageSummary() {
+        if !isShelfVisible { showShelf(usingOpeningPreference: false) }
+        let state = shelfState()
+        let summary = ShelfUsageSummary { [weak self] action in self?.performShelfAction(action) }
+        summary.update(state: state, providers: state.inlineUsageProviders)
+        let tool = NotchShelfTool.aiUsage
+        if showInlineDetail(summary, title: tool.title, symbol: tool.symbol, size: summary.inlineSize,
+                            keepsSourceHeight: false, keepsSourceWidth: false) {
+            onShelfPresented()
+        }
+    }
+
+    private func updateUsageSummary(_ summary: ShelfUsageSummary, state: NotchShelfState) {
+        summary.update(state: state, providers: state.inlineUsageProviders)
+        resizeInlineDetail(summary, to: summary.inlineSize)
     }
 
     private func showCatalog(_ kind: ShelfCatalogKind) {

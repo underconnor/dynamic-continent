@@ -415,6 +415,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.density = defaults.string(forKey: NotchShelfPreferences.densityKey).flatMap(NotchShelfDensity.init(rawValue:)) ?? .comfortable
         state.homeColumns = NotchShelfPreferences.homeColumns(in: defaults)
         state.toolColumns = NotchShelfPreferences.toolColumns(in: defaults)
+        state.showsToolFinder = NotchShelfPreferences.showsToolFinder(in: defaults)
         state.tools = NotchShelfPreferences.tools(in: defaults)
         if let quota = claude.lastQuota {
             state.claude = .ready(limits: quota.windowsByRemainingQuota.map {
@@ -578,8 +579,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openSettings: showSettings()
         case .chooseFiles: chooseFiles()
         case .chooseWidgetPhoto(let photo): chooseWidgetPhoto(photo)
-        case .openUsageDetails: showUsageDetails(fromTab: true)
-        case .openConnectedUsage: showUsageDetails()
+        case .openUsageDetails(let providers): showUsageDetails(providers: providers)
+        case .openUsageSummary: break // Presented by NotchDropController.
         case .convertUnits:
             showTool(.unitConverter, width: 350, height: 124, focusesInput: true) { _ in ShelfUnitConverter() }
         case .openSystemCapture: openSystemCapture()
@@ -660,7 +661,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if makeShelfState().pages.contains(.codex) {
             notch.showShelf(page: .codex)
         } else {
-            showUsageDetails()
+            notch.showUsageSummary()
         }
     }
 
@@ -671,20 +672,12 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showSettings()
     }
 
-    private func showUsageDetails(fromTab: Bool = false) {
-        var filter: Set<ShelfUsageProvider>?
-        if fromTab {
-            let state = makeShelfState()
-            var selected = Set<ShelfUsageProvider>()
-            if state.showsCodexUsage { selected.insert(.codex) }
-            if state.showsClaude { selected.insert(.claude) }
-            if state.showsAntigravity { selected.insert(.antigravity) }
-            guard !selected.isEmpty else { showUsageSettings(.all); return }
-            filter = selected
-        }
-        let hasSources = usage.isConnected || claude.isEnabled || antigravity.isEnabled
-        let size = NSSize(width: 448, height: fromTab || hasSources ? 366 : 175)
-        showTool(title: DCText("AI 사용량"), symbol: "gauge.with.dots.needle.67percent", size: size) { _ in
+    private func showUsageDetails(providers: [ShelfProvider]) {
+        guard !providers.isEmpty else { showUsageSettings(.all); return }
+        let filter = Set(providers.map(\.usageDetailsProvider))
+        let size = NSSize(width: 448, height: 366)
+        showTool(title: DCText("AI 사용량"), symbol: "gauge.with.dots.needle.67percent", size: size,
+                 pushes: notch.visibleInlineUsageProviders != nil) { _ in
             ShelfUsageDetailsView(usage: self.usage, claude: self.claude, antigravity: self.antigravity,
                                   allowedProviders: filter) { [weak self] provider in self?.showUsageSettings(provider) }
         }
@@ -717,10 +710,17 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         let showingWidget = widgets.contains(.aiUsage)
-        guard notch.isUsagePageVisible || showingWidget else { return }
-        if usage.isConnected && (showingWidget || HostSettingsView.showsCodex(sourceConfigured: true)) { usage.refreshIfNeeded() }
-        if claude.isEnabled && (showingWidget || HostSettingsView.showsClaude(sourceConfigured: true)) { claude.refreshIfNeeded() }
-        if antigravity.isEnabled && (showingWidget || HostSettingsView.showsAntigravity(sourceConfigured: true)) { antigravity.refreshIfNeeded() }
+        let inline = notch.visibleInlineUsageProviders
+        guard notch.isUsagePageVisible || showingWidget || inline != nil else { return }
+        if usage.isConnected && (showingWidget || (inline?.contains(.codex) ?? HostSettingsView.showsCodex(sourceConfigured: true))) {
+            usage.refreshIfNeeded()
+        }
+        if claude.isEnabled && (showingWidget || (inline?.contains(.claude) ?? HostSettingsView.showsClaude(sourceConfigured: true))) {
+            claude.refreshIfNeeded()
+        }
+        if antigravity.isEnabled && (showingWidget || (inline?.contains(.antigravity) ?? HostSettingsView.showsAntigravity(sourceConfigured: true))) {
+            antigravity.refreshIfNeeded()
+        }
     }
 
     private static let weatherDetailID = NSUserInterfaceItemIdentifier("weatherDetail")

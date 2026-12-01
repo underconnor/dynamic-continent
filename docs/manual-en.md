@@ -25,7 +25,7 @@ Go to **Home → Edit Widgets → Add Widget** to search or browse the widget ca
 | Tray | Shows the file count and most recent file. Select it to open the file list. It is on Home by default. |
 | Quick Note | Shows the note stored on this Mac. Select it to edit the note. It is on Home by default. |
 | Reminders | Shows incomplete items from Apple Reminders after you connect it. It is on Home by default. |
-| AI Usage | Opens the remaining allowances for the services you connect and choose to show. You can add it independently of the AI Usage tab. |
+| AI Usage | Opens the same remaining-allowance summary as the **AI Usage** tab. If the tab is hidden, the summary shows your connected services. Use **Back** to return to Home. |
 | Tray Checklist | Opens a Markdown checklist of tray files. Turn on **Settings → Files → Enable Tray Checklist** first. |
 | Weather | Shows the temperature and conditions for a selected city or your location. Select it for weather details. |
 | Date | Shows the current date and day of the week. Select it to open Calendar. |
@@ -67,6 +67,8 @@ Turn off **Settings → Files → Accept file drops on the shelf** to turn off d
 
 Open **Tools → Find a Tool** to search and launch tools, including ones that are not on your board. For example, type **convert** to open **Unit Converter**. To keep a shortcut on your board, choose **Edit Tools → Add Tool**. In edit mode, use the minus button to remove a tool or drag it to reorder it. You can also reorder with the arrow keys. Under **Settings → Tools**, choose three or four **Tool Columns**, arrange the same tools, or choose **Restore Default Tools**.
 
+**Settings → Tools → Find a Tool** controls whether the search entry appears on the Tools board. It is on by default. You can still search for shortcuts to pin in **Edit Tools → Add Tool**.
+
 | Tool | How to use it |
 | --- | --- |
 | Quick Note | Write a note stored on this Mac. Use **Copy** or **Open in Prompter**. The app asks before replacing an existing script. Quick Note is a default tool. |
@@ -86,7 +88,7 @@ Open **Tools → Find a Tool** to search and launch tools, including ones that a
 | Map | Turn on **Settings → Labs → Enable Map**. Search for a place or address and view it in the shelf or open it in Apple Maps. Searches use Apple Maps. |
 | Translator | Choose the source and target languages, enter text, and select **Translate**. You can copy the result or swap languages. |
 | Ask AI | Enable it in **Settings → Labs** to ask short questions. See the setup below. |
-| AI Usage | View remaining allowances for connected services even when the AI Usage tab is hidden. |
+| AI Usage | Opens the same remaining-allowance summary as the **AI Usage** tab. Use **Details** for a closer look or **Back** to return to Tools. If the tab is hidden, the summary shows your connected services. |
 
 ### Take a screenshot or record the screen
 
@@ -122,7 +124,7 @@ When you use a server, the selected API receives your question, default context,
 
 ## AI account allowances
 
-In **Settings → AI Usage**, connect each service and choose what to show on the shelf. You can turn off **All → Show AI Usage Tab** and continue using the Home widget and Tools tile. Choose **Details** for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes **0% remaining**, an unavailable reading, and a previous reading.
+In **Settings → AI Usage**, connect each service and choose what to show on the shelf. You can turn off **All → Show AI Usage Tab** and continue using the Home widget and Tools tile. If the summary is empty, choose **Settings** to connect a service or select one to display. Choose **Details** for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes **0% remaining**, an unavailable reading, and a previous reading.
 
 | Service | How to connect |
 | --- | --- |
@@ -141,7 +143,7 @@ In each service's settings, open **Helper Setup Instructions…** or **Helper Up
 | Dashboard | Home columns, widget arrangement and defaults, and weather location. |
 | Files | File drops, Tray Checklist, Live Activity, and temporary AirDrop copies. |
 | AI Usage | Helper connections, provider visibility, the AI Usage tab, and allowance details. |
-| Tools | Column count, tool arrangement and defaults, and music service. |
+| Tools | Find a Tool visibility, column count, tool arrangement and defaults, and music service. |
 | Connections | Translation languages, Ask AI provider and defaults, Calendar and Reminders, and camera access. |
 | Labs | Map, photo widgets, and Ask AI. |
 | Advanced | Hover sensitivity, close delay, and separate haptics for opening the shelf and dragging files. To test haptics, rest a finger on a supported Force Touch trackpad. |

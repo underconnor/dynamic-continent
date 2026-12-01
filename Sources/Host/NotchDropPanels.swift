@@ -390,6 +390,8 @@ final class NotchInlineBackControl: ShelfControl {
 
 @MainActor
 final class NotchInlineDetailView: NSView {
+    static let defaultContentInsets = NSEdgeInsets(top: 42, left: 12, bottom: 12, right: 12)
+
     private let material = NSVisualEffectView()
     private let mask = CAShapeLayer()
     private let outline = CAShapeLayer()
@@ -400,6 +402,7 @@ final class NotchInlineDetailView: NSView {
     private let content = NSView()
     private(set) var detail: NSView?
     private var destinationSize: NSSize?
+    private var contentInsets = defaultContentInsets
     private var theme = NotchShelfTheme.current()
     private var showsSurface = true
 
@@ -462,8 +465,9 @@ final class NotchInlineDetailView: NSView {
 
     func setDetailOpacity(_ opacity: CGFloat) { content.alphaValue = opacity }
 
-    func setDestinationSize(_ size: NSSize) {
+    func setDestinationSize(_ size: NSSize, contentInsets: NSEdgeInsets? = nil) {
         destinationSize = size
+        if let contentInsets { self.contentInsets = contentInsets }
         needsLayout = true
     }
 
@@ -548,8 +552,10 @@ final class NotchInlineDetailView: NSView {
         // Lay the destination out once at its reading width. Animating the mask
         // reveals it without switching Calendar between stacked and split layouts.
         let size = destinationSize ?? bounds.size
-        content.frame = NSRect(x: bounds.midX - size.width / 2 + 12, y: bounds.maxY - size.height + 12,
-                               width: max(0, size.width - 24), height: max(0, size.height - 54))
+        content.frame = NSRect(x: bounds.midX - size.width / 2 + contentInsets.left,
+                               y: bounds.maxY - size.height + contentInsets.bottom,
+                               width: max(0, size.width - contentInsets.left - contentInsets.right),
+                               height: max(0, size.height - contentInsets.top - contentInsets.bottom))
         detail?.frame = content.bounds
         let path = NotchDropGeometry.shelfOutline(in: convertToLayer(bounds))
         CATransaction.begin()

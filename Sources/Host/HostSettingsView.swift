@@ -101,6 +101,7 @@ struct HostSettingsView: View {
     @AppStorage(NotchShelfPreferences.widgetsKey) private var widgetPreference: String?
     @AppStorage(NotchShelfPreferences.homeColumnsKey) private var homeColumns = NotchShelfHomeColumns.two
     @AppStorage(NotchShelfPreferences.toolColumnsKey) private var toolColumns = NotchShelfToolColumns.three
+    @AppStorage(NotchShelfPreferences.showsToolFinderKey) private var showsToolFinder = true
     @AppStorage(ShelfPackingListPreference.preferenceKey) private var packingListEnabled = false
     @AppStorage(ShelfMapExperiment.preferenceKey) private var mapEnabled = false
     @AppStorage(ShelfLanguageLabs.askAIKey) private var askAIEnabled = false
@@ -174,6 +175,7 @@ struct HostSettingsView: View {
         .onChange(of: widgetPreference) { refreshDrop() }
         .onChange(of: homeColumns) { refreshDrop() }
         .onChange(of: toolColumns) { refreshDrop() }
+        .onChange(of: showsToolFinder) { refreshDrop() }
         .onChange(of: packingListEnabled) {
             if !packingListEnabled { showsPackingListSheet = false }
             refreshDrop()
@@ -544,6 +546,7 @@ struct HostSettingsView: View {
 
     private var toolsSettings: some View {
         Section {
+            Toggle(DCText("도구 찾기"), isOn: $showsToolFinder)
             Picker(DCText("도구 열 개수"), selection: $toolColumns) {
                 ForEach(NotchShelfToolColumns.allCases, id: \.self) { columns in
                     Text(DCText("%d열", columns.rawValue)).tag(columns)

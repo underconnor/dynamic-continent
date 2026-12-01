@@ -84,6 +84,11 @@ enum NotchPickerChecks {
             await checkReopeningAndFeedback(geometry)
             return
         }
+        if CommandLine.arguments.contains("--usage-tool") {
+            checkUsageTool()
+            checkEmptyUsageCaptions()
+            return
+        }
         if CommandLine.arguments.contains("--advanced") {
             checkAdvancedInteraction(geometry)
             await checkNativeHapticDriver(geometry)
@@ -125,12 +130,221 @@ enum NotchPickerChecks {
         checkShelfFocusModality()
         checkDetailSizeFloor(geometry)
         try! checkCatalogs()
+        checkUsageTool()
+        checkEmptyUsageCaptions()
         await checkNativeHapticDriver(geometry)
         await checkKeyboardShelf()
         checkNativeToolFocus(geometry)
         checkFirstDropTheme(geometry)
         checkReadingPrompter(geometry)
         await runPickerChecks(geometry)
+    }
+
+    private static func checkEmptyUsageCaptions() {
+        let defaults = UserDefaults.standard
+        let previousLanguage = defaults.object(forKey: DCLanguage.defaultsKey)
+        let previousPage = defaults.object(forKey: "lastNotchShelfPage")
+        let priorMotion = reducesMotion
+        reducesMotion = true
+        defer {
+            defaults.set(previousLanguage, forKey: DCLanguage.defaultsKey)
+            defaults.set(previousPage, forKey: "lastNotchShelfPage")
+            reducesMotion = priorMotion
+        }
+        func caption(named title: String, in view: NSView) -> NSTextField? {
+            guard !view.isHiddenOrHasHiddenAncestor else { return nil }
+            if let field = view as? NSTextField, field.stringValue == title { return field }
+            return view.subviews.lazy.compactMap { caption(named: title, in: $0) }.first
+        }
+        for language in [DCLanguage.korean, .english] {
+            defaults.set(language.rawValue, forKey: DCLanguage.defaultsKey)
+            for density in NotchShelfDensity.allCases {
+                for connected in [false, true] {
+                    var state = NotchShelfState(density: density, tools: [.aiUsage])
+                    state.usageTabOverride = true
+                    state.connectedProviders = connected ? [.codex] : []
+                    let fixture = state
+                    let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                                         shelfState: { fixture }, onShelfAction: { _ in })
+                    defer { controller.dismissForSettings() }
+                    controller.refresh()
+                    let root = controller.shelfWindowForCheck.contentView!
+                    let title = DCText(connected ? "표시할 서비스를 선택하세요." : "AI 사용량 설정에서 서비스를 연결하세요.")
+                    let condition = connected ? "nothing selected" : "nothing connected"
+                    for page in [NotchShelfPage.codex, .tools] {
+                        controller.openPassiveShelfForCheck(page: page)
+                        controller.settleForCheck()
+                        if page == .tools {
+                            button(in: root, labeled: DCText("%@ 열기", NotchShelfTool.aiUsage.title))!.performClick(nil)
+                            precondition(controller.isInlineDetailVisible)
+                        }
+                        root.layoutSubtreeIfNeeded()
+                        guard let field = caption(named: title, in: root), let cell = field.cell else {
+                            preconditionFailure("Missing \(language.rawValue) \(density.rawValue) \(page) empty caption")
+                        }
+                        let required = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: 10_000, height: field.bounds.height)).width
+                        let available = field.bounds.width
+                        check(required > 0 && required <= available,
+                              "\(language.rawValue) \(density.rawValue) \(page) empty caption fits with \(condition) " +
+                              "(needs \(String(format: "%.1f", required))pt, has \(available)pt)")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func checkUsageTool() {
+        let defaults = UserDefaults.standard
+        let savedOpening = defaults.object(forKey: ShelfOpeningScreen.defaultsKey)
+        let savedPage = defaults.object(forKey: "lastNotchShelfPage")
+        let priorMotion = reducesMotion
+        defaults.set(ShelfOpeningScreen.last.rawValue, forKey: ShelfOpeningScreen.defaultsKey)
+        reducesMotion = true
+        defer {
+            defaults.set(savedOpening, forKey: ShelfOpeningScreen.defaultsKey)
+            defaults.set(savedPage, forKey: "lastNotchShelfPage")
+            reducesMotion = priorMotion
+        }
+        var state = NotchShelfState()
+        state.tools = [.aiUsage]
+        state.showsCodexUsage = true
+        state.showsClaude = true
+        state.showsAntigravity = true
+        state.connectedProviders = [.claude]
+        state.codex = .ready(fiveHourRemaining: 0, weeklyRemaining: 72, observedAt: .now, isStale: false)
+        state.claude = .ready(limits: [NotchShelfLimit(period: "주간", remaining: 49)], isStale: true)
+        state.antigravity = .status("사용량 조회 불가")
+        var actions: [NotchShelfAction] = []
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { state }, onShelfAction: { actions.append($0) })
+        defer { controller.dismissForSettings() }
+        controller.refresh()
+        let root = controller.shelfWindowForCheck.contentView!
+
+        func visibleViews(in view: NSView) -> [NSView] {
+            guard !view.isHiddenOrHasHiddenAncestor else { return [] }
+            return [view] + view.subviews.flatMap { visibleViews(in: $0) }
+        }
+        func visibleButton(_ label: String) -> NSButton? {
+            visibleViews(in: root).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label }
+        }
+        func metrics() -> [String] {
+            visibleViews(in: root).filter { $0.accessibilityRole() == .progressIndicator }.compactMap { view in
+                guard let label = view.accessibilityLabel(), let value = view.accessibilityValue() as? NSNumber else { return nil }
+                return "\(label): \(value)"
+            }
+        }
+        func hasCaption(_ label: String = "남은 한도") -> Bool {
+            visibleViews(in: root).compactMap { $0 as? NSTextField }.contains { $0.stringValue == DCText(label) }
+        }
+        let usageTile = DCText("%@ 열기", NotchShelfTool.aiUsage.title)
+        let details = DCText("AI 사용량 상세 보기")
+        let unavailable = DCText("%@ 상세 보기 · %@", "Antigravity", DCText("사용량 조회 불가"))
+        controller.openPassiveShelfForCheck(page: .codex)
+        controller.settleForCheck()
+        let tabMetrics = metrics()
+        check(tabMetrics.count == 3 && hasCaption() && visibleButton(unavailable) != nil,
+              "the usage tab fixture includes zero, weekly, stale and unavailable data")
+        visibleButton(details)!.performClick(nil)
+        let tabDetailsAction = actions.last
+        visibleButton(NotchShelfPage.tools.title)!.performClick(nil)
+        controller.settleForCheck()
+        let tool = visibleButton(usageTile)!
+        tool.performClick(nil)
+        check(controller.isInlineDetailVisible && hasCaption() && metrics() == tabMetrics && visibleButton(unavailable) != nil,
+              "the Tools usage tile opens the usage tab layout with matching states and values")
+        visibleButton(details)!.performClick(nil)
+        check(actions.last == tabDetailsAction && actions.count == 2, "usage summary routes Details with the same provider selection as the tab")
+        visibleButton(DCText("뒤로"))!.performClick(nil)
+        check(!controller.isInlineDetailVisible && visibleButton(usageTile) === tool, "usage summary Back restores the Tools board")
+        tool.performClick(nil)
+        controller.dismissForSettings()
+        controller.showShelf()
+        controller.settleForCheck()
+        check(!controller.isInlineDetailVisible && visibleButton(usageTile) === tool, "Last Tab reopens Tools without restoring the usage summary")
+
+        state.usageTabOverride = false
+        controller.refresh()
+        controller.settleForCheck()
+        tool.performClick(nil)
+        check(controller.isInlineDetailVisible && hasCaption() && metrics() == [tabMetrics[2]] &&
+              visibleButton(unavailable) == nil && visibleButton(details) != nil,
+              "with its tab hidden, the usage tool shows only connected providers")
+        state.claude = .ready(limits: [NotchShelfLimit(period: "주간", remaining: 12)], isStale: false)
+        controller.refresh()
+        check(metrics().count == 1 && metrics().first?.hasSuffix(": 12") == true, "inline usage updates as quotas refresh")
+        visibleButton(DCText("뒤로"))!.performClick(nil)
+
+        state = NotchShelfState(tools: [.aiUsage])
+        let settings = DCText("AI 사용량 설정…")
+        let connect = "AI 사용량 설정에서 서비스를 연결하세요."
+        for (override, connected, caption, name): (Bool?, [ShelfProvider], String, String) in [
+            (nil, [], connect, "fresh install without connected services"),
+            (true, [.codex], "표시할 서비스를 선택하세요.", "forced tab with a connection and nothing selected"),
+            (false, [], connect, "hidden tab without connected services")
+        ] {
+            state.usageTabOverride = override
+            state.connectedProviders = connected
+            controller.refresh()
+            controller.settleForCheck()
+            visibleButton(usageTile)!.performClick(nil)
+            check(controller.isInlineDetailVisible && controller.shelfWindowForCheck.frame.height >= 96 &&
+                  hasCaption(caption) && metrics().isEmpty && visibleButton(settings) != nil,
+                  "the Tools usage tile shows a sized empty summary for \(name)")
+            visibleButton(settings)!.performClick(nil)
+            check(actions.last == .openUsageDetails([]), "the empty usage summary opens AI Usage settings for \(name)")
+            visibleButton(DCText("뒤로"))!.performClick(nil)
+        }
+
+        visibleButton(DCText("도구 찾기"))!.performClick(nil)
+        visibleButton(usageTile)!.performClick(nil)
+        check(controller.isInlineDetailVisible && hasCaption(connect) && visibleButton(settings) != nil,
+              "Find a Tool opens the empty usage summary")
+        visibleButton(DCText("뒤로"))!.performClick(nil)
+        check(visibleViews(in: root).contains { $0 is ShelfCatalogView }, "usage Back restores Find a Tool")
+
+        state.widgets = [.aiUsage]
+        state.widgetContent[.aiUsage] = state.usageWidgetSummary
+        controller.refresh()
+        controller.showShelf(page: .dashboard)
+        controller.settleForCheck()
+        let widget = visibleButton(DCText("AI 사용량 위젯"))!
+        widget.performClick(nil)
+        check(controller.isInlineDetailVisible && hasCaption(connect) && visibleButton(settings) != nil,
+              "the Home widget opens the same usage summary")
+        visibleButton(DCText("뒤로"))!.performClick(nil)
+        check(!controller.isInlineDetailVisible && visibleButton(DCText("AI 사용량 위젯")) === widget,
+              "usage Back restores the Home widget")
+
+        state.usageTabOverride = true
+        state.showsCodexUsage = true
+        for (density, width, bottom): (NotchShelfDensity, CGFloat, CGFloat) in [(.comfortable, 338, 16), (.compact, 316, 12)] {
+            state.density = density
+            controller.showShelf(page: .codex)
+            controller.settleForCheck()
+            let tab = visibleViews(in: root).compactMap { $0 as? ShelfUsageSummary }.first!
+            let tabSize = tab.bounds.size
+            visibleButton(NotchShelfPage.tools.title)!.performClick(nil)
+            controller.settleForCheck()
+            visibleButton(usageTile)!.performClick(nil)
+            let summary = visibleViews(in: root).compactMap { $0 as? ShelfUsageSummary }.first!
+            let inline = visibleViews(in: root).compactMap { $0 as? NotchInlineDetailView }.first!
+            let frame = inline.convert(summary.bounds, from: summary)
+            check(frame.size == tabSize && frame.width == width && frame.minY == bottom,
+                  "the inline usage summary matches the tab content width and bottom inset in \(density.rawValue) mode " +
+                  "(inline \(frame), tab \(tabSize))")
+        }
+
+        let inline = visibleViews(in: root).compactMap { $0 as? NotchInlineDetailView }.first!
+        let detailsControl = visibleButton(details)!
+        detailsControl.highlight(true)
+        inline.appearance = NSAppearance(named: .aqua)
+        let lightFill = detailsControl.layer?.backgroundColor
+        inline.appearance = NSAppearance(named: .darkAqua)
+        let darkFill = detailsControl.layer?.backgroundColor
+        detailsControl.highlight(false)
+        check(lightFill != nil && darkFill != nil && lightFill != darkFill,
+              "the open summary repaints its highlighted Details link when the effective appearance changes")
     }
 
     private static func checkCatalogs(output: URL? = nil) throws {

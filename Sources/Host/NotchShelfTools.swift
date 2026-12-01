@@ -84,8 +84,12 @@ final class NotchShelfTools: NSView {
     }
 
     static func height(for state: NotchShelfState) -> CGFloat {
-        finderHeight + gridGap + gridHeight(toolCount: state.visibleTools.count, columns: state.toolColumns.rawValue,
+        finderInset(for: state) + gridHeight(toolCount: state.visibleTools.count, columns: state.toolColumns.rawValue,
                    density: state.density) + toolbarHeight
+    }
+
+    private static func finderInset(for state: NotchShelfState) -> CGFloat {
+        state.showsToolFinder ? finderHeight + gridGap : 0
     }
 
     private static func tileHeight(for density: NotchShelfDensity) -> CGFloat { density == .compact ? 64 : 68 }
@@ -97,6 +101,7 @@ final class NotchShelfTools: NSView {
 
     func update(state: NotchShelfState) {
         self.state = state
+        finder.isHidden = !state.showsToolFinder
         let shown = state.visibleTools
         for (tool, tile) in tiles {
             tile.isHidden = !shown.contains(tool)
@@ -134,7 +139,7 @@ final class NotchShelfTools: NSView {
 
     private var grid: ShelfBoardGrid {
         let gridBounds = NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
-                                height: max(0, bounds.height - Self.finderHeight - Self.gridGap))
+                                height: max(0, bounds.height - Self.finderInset(for: state)))
         return ShelfBoardGrid(bounds: gridBounds, columns: state.toolColumns.rawValue,
                               tileHeight: Self.tileHeight(for: state.density), gap: Self.gridGap)
     }
@@ -143,7 +148,7 @@ final class NotchShelfTools: NSView {
         super.layout()
         let width = bounds.width
         let grid = self.grid
-        place(finder, x: 0, top: 0, width: width, height: Self.finderHeight)
+        if state.showsToolFinder { place(finder, x: 0, top: 0, width: width, height: Self.finderHeight) }
         let tools = state.visibleTools
         for (index, tool) in tools.enumerated() {
             guard let tile = tiles[tool] else { continue }
@@ -151,7 +156,7 @@ final class NotchShelfTools: NSView {
             removeButtons[tool]?.frame = NSRect(x: tile.frame.maxX - 28, y: tile.frame.maxY - 27,
                                                width: 24, height: 24)
         }
-        let gridTop = Self.finderHeight + Self.gridGap
+        let gridTop = Self.finderInset(for: state)
         place(empty, x: 6, top: gridTop + 7, width: width - 12, height: 19)
         let top = gridTop + Self.gridHeight(toolCount: tools.count, columns: state.toolColumns.rawValue, density: state.density) + 3
         let addX: CGFloat = tools.isEmpty && !editing && footerMessage == nil ? (width - 100) / 2 : 0

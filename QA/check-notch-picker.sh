@@ -2,9 +2,15 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
 app="$work/NotchPickerChecks.app/Contents"
 bundle_id="kr.flyjung.DynamicContinent.QA.NotchPicker.$(uuidgen)"
+cleanup() {
+    # Clearing the domain in Swift can still leave an empty plist after exit.
+    /usr/bin/defaults delete "$bundle_id" 2>/dev/null || true
+    rm -f "$HOME/Library/Preferences/$bundle_id.plist"
+    rm -rf "$work"
+}
+trap cleanup EXIT
 mkdir -p "$app/MacOS" "$app/Resources/Localization"
 cp "$repo"/Resources/Localization/*-en.json "$app/Resources/Localization/"
 cp "$repo"/Resources/Localization/WorldClockCities.json "$app/Resources/Localization/"

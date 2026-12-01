@@ -9,10 +9,12 @@ private enum NotchAccessibilityChecks {
     static var inspectMenu: ((NSMenu) -> Void)?
     private static let completeToolList = Array(NotchShelfTool.allCases.reversed())
     private static let sampleColor = "#3A74D8"
+    private static let finderFixtureTools: [NotchShelfTool] = [.calendar, .checklist, .quickNote, .clock, .aiUsage]
 
     private enum NativeAXScenario: String {
-        case tools, dashboard, allTools
+        case tools, dashboard, allTools, finderOffThree, finderOffFour
         var page: NotchShelfPage { self == .dashboard ? .dashboard : .tools }
+        var hidesFinder: Bool { self == .finderOffThree || self == .finderOffFour }
     }
 
     static func main() {
@@ -24,6 +26,11 @@ private enum NotchAccessibilityChecks {
             let defaults = UserDefaults(suiteName: arguments[1])!
             let reopened = NotchShelfPreferences.tools(in: defaults).map(\.rawValue).joined(separator: ",")
             precondition(reopened == arguments[2], "Fresh process restored \(reopened)")
+            return
+        }
+        if arguments.count == 2, arguments.first == "--read-finder-preference" {
+            let defaults = UserDefaults(suiteName: arguments[1])!
+            precondition(!finderFixtureState(in: defaults).showsToolFinder, "Fresh process did not restore the hidden entry")
             return
         }
         if arguments.first == "--ax-fixture", arguments.count == 2,
@@ -67,6 +74,11 @@ private enum NotchAccessibilityChecks {
         var pinned = false
         var state = NotchShelfState(showsCodexUsage: true)
         state.tools = [.calendar, .checklist, .quickNote]
+        if scenario.hidesFinder {
+            state.tools = finderFixtureTools
+            state.showsToolFinder = false
+            state.toolColumns = scenario == .finderOffFour ? .four : .three
+        }
         if scenario == .allTools {
             state.tools = completeToolList
             state.showsPackingList = true
@@ -143,6 +155,17 @@ private enum NotchAccessibilityChecks {
                 precondition(axValue(control, kAXPositionAttribute) != nil && axValue(control, kAXSizeAttribute) != nil)
             }
             print("PASS cross-process AX exposes all \(completeToolList.count) controls once in saved order")
+            return
+        }
+        if scenario.hidesFinder {
+            let expected = ["Open Calendar", "Open Checklist", "Open Quick Note", "Open Clock", "Open AI Usage", "Edit Tools"]
+            let tracked = Set(expected + ["Find a Tool"])
+            let controls = nodes.filter { !axLabels($0).isDisjoint(with: tracked) }
+            precondition(controls.count == expected.count)
+            for (control, label) in zip(controls, expected) {
+                precondition(axLabels(control).contains(label) && axValue(control, kAXRoleAttribute) as? String == kAXButtonRole)
+            }
+            print("PASS cross-process AX omits Find a Tool and preserves saved order in \(scenario == .finderOffFour ? 4 : 3) columns")
             return
         }
         for title in ["Open Prompter", "Open Reminders", "Open Clock", "Open Unit Converter", "Remove Checklist"] {
@@ -334,7 +357,100 @@ private enum NotchAccessibilityChecks {
         print("PASS shelf destinations route file/usage/tool actions, keep provider periods exact, preserve the top anchor through density changes, and handle arrow keys and Escape")
         try checkWidgets(in: canvas, frame: shelf.frame, output: output)
         try checkToolsBoard(in: canvas, frame: shelf.frame, output: output)
+        try checkFinderVisibility(in: canvas, frame: shelf.frame)
         try checkEnglishShelf(in: canvas, shelfFrame: shelf.frame, dropFrame: drop.frame, output: output)
+    }
+
+    private static func finderFixtureState(in defaults: UserDefaults) -> NotchShelfState {
+        var state = NotchShelfState(showsCodexUsage: true)
+        state.tools = finderFixtureTools
+        state.showsToolFinder = NotchShelfPreferences.showsToolFinder(in: defaults)
+        return state
+    }
+
+    private static func checkFinderVisibility(in canvas: NSView, frame: NSRect) throws {
+        let key = ProcessInfo.processInfo.environment["DC_QA_TOOL_FINDER_SUITE"]!
+        let defaults = UserDefaults(suiteName: key)!
+        defer { defaults.removePersistentDomain(forName: key) }
+        for view in canvas.subviews where view is NotchShelfView { view.removeFromSuperview() }
+        let shelf = NotchShelfView(onAction: { _ in }, onPage: { _ in })
+        var catalog: ShelfCatalogKind?
+        shelf.onShowCatalog = { catalog = $0 }
+        canvas.addSubview(shelf)
+        shelf.frame = frame
+        let window = shelf.window!
+        let tileLabels = finderFixtureTools.map(toolActionLabel)
+        for columns in NotchShelfToolColumns.allCases {
+            defaults.removeObject(forKey: NotchShelfPreferences.showsToolFinderKey)
+            var state = finderFixtureState(in: defaults)
+            state.toolColumns = columns
+            shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+            shelf.setExpanded(true, animated: false)
+            let finder = button("도구 찾기", in: shelf)
+            let withFinder = shelf.bodySize
+            let originalFrames = tileLabels.map { shelf.convert(button($0, in: shelf).bounds, from: button($0, in: shelf)) }
+            let settings = button("설정", in: shelf)
+            window.makeFirstResponder(settings)
+            window.selectNextKeyView(nil)
+            precondition(window.firstResponder === finder)
+            assertToolAccessibilityOrder(["도구 찾기"] + tileLabels + ["도구 편집"], in: shelf)
+            assertKeyOrder(tileLabels + ["도구 편집"], after: finder, in: shelf)
+
+            defaults.set(false, forKey: NotchShelfPreferences.showsToolFinderKey)
+            state = finderFixtureState(in: defaults)
+            state.toolColumns = columns
+            window.makeFirstResponder(finder)
+            shelf.update(state: state, page: .tools, feedback: nil, animated: false)
+            precondition(!visibleViews(in: shelf).contains { $0.accessibilityLabel() == "도구 찾기" })
+            precondition(window.firstResponder === button("도구", in: shelf))
+            precondition(shelf.bodySize == NSSize(width: withFinder.width, height: withFinder.height - 37))
+            let tiles = tileLabels.map { button($0, in: shelf) }
+            let frames = tiles.map { shelf.convert($0.bounds, from: $0) }
+            precondition(zip(originalFrames, frames).allSatisfy { $0.offsetBy(dx: 0, dy: 37) == $1 })
+            precondition(frames[columns.rawValue - 1].minY == frames[0].minY &&
+                         frames[columns.rawValue].maxY < frames[0].minY)
+            assertToolAccessibilityOrder(tileLabels + ["도구 편집"], in: shelf)
+            assertKeyOrder(tileLabels + ["도구 편집"], after: settings, in: shelf)
+            print("PASS Find a Tool defaults on, reflows the \(columns.rawValue)-column board by 37 points when hidden, and preserves accessibility and forward and reverse Tab order")
+        }
+        precondition(defaults.synchronize())
+        let restart = Process()
+        restart.executableURL = Bundle.main.executableURL
+        restart.arguments = ["--read-finder-preference", key]
+        try restart.run()
+        restart.waitUntilExit()
+        precondition(restart.terminationStatus == 0)
+        var empty = finderFixtureState(in: defaults)
+        empty.tools = []
+        shelf.update(state: empty, page: .tools, feedback: nil, animated: false)
+        let add = button("도구 추가", in: shelf)
+        assertToolAccessibilityOrder(["도구 추가"], in: shelf)
+        assertKeyOrder(["도구 추가"], after: button("설정", in: shelf), in: shelf)
+        add.performClick(nil)
+        precondition(catalog == .tools)
+        print("PASS a fresh process restores the hidden finder and the empty board opens the Add Tool catalog")
+    }
+
+    private static func assertToolAccessibilityOrder(_ expected: [String], in shelf: NotchShelfView) {
+        let board = visibleViews(in: shelf).compactMap { $0 as? NotchShelfTools }.first!
+        let controls = board.subviews.compactMap { $0 as? ShelfControl }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        let labels = controls.compactMap { $0.accessibilityLabel() }
+        precondition(labels == expected, "Unexpected Tools accessibility order: \(labels), expected \(expected)")
+    }
+
+    private static func assertKeyOrder(_ labels: [String], after start: NSButton, in shelf: NotchShelfView) {
+        let window = shelf.window!
+        window.makeFirstResponder(start)
+        for label in labels {
+            window.selectNextKeyView(nil)
+            precondition(window.firstResponder === button(label, in: shelf))
+        }
+        for label in labels.dropLast().reversed() {
+            window.selectPreviousKeyView(nil)
+            precondition(window.firstResponder === button(label, in: shelf))
+        }
+        window.selectPreviousKeyView(nil)
+        precondition(window.firstResponder === start)
     }
 
     private static func checkShelfDestinations(on canvas: NSView, replacing previousShelf: NotchShelfView,
@@ -390,7 +506,7 @@ private enum NotchAccessibilityChecks {
             "이전 기록 · Antigravity 주간 · Claude 및 GPT 모델 가장 적게 남은 한도": 33
         ])
         button("AI 사용량 상세 보기", in: shelf).performClick(nil)
-        precondition(actions.last == .openUsageDetails)
+        precondition(actions.last == .openUsageDetails([.codex, .claude, .antigravity]))
         let usageShape = shape(in: shelf.layer!)
         precondition(fileShape.maxY == usageShape.maxY && fileShape.midX == usageShape.midX)
         precondition(fileShape.height < usageShape.height && fileShape.width == usageShape.width)
@@ -484,10 +600,10 @@ private enum NotchAccessibilityChecks {
                           width: content.width, height: content.height)
         try capture(shelf, named: "home-independent-widgets-ko", in: output, rect: crop)
         button("AI 사용량 위젯", in: shelf).performClick(nil)
-        precondition(actions.last == .openConnectedUsage)
+        precondition(actions.last == .openUsageSummary)
         shelf.update(state: standalone, page: .tools, feedback: nil, animated: false)
         button("AI 사용량 열기", in: shelf).performClick(nil)
-        precondition(actions.suffix(2) == [.openConnectedUsage, .openConnectedUsage] && !standalone.pages.contains(.codex))
+        precondition(actions.suffix(2) == [.openUsageSummary, .openUsageSummary] && !standalone.pages.contains(.codex))
         standalone.connectedProviders = []
         precondition(standalone.availableWidgets.contains(.aiUsage) && standalone.usageWidgetSummary.title == "서비스 연결")
         standalone.usageTabOverride = nil
@@ -587,7 +703,7 @@ private enum NotchAccessibilityChecks {
     }
 
     private static func checkToolsBoard(in canvas: NSView, frame: NSRect, output: URL) throws {
-        let key = "kr.flyjung.DynamicContinent.QA.ToolBoard.\(UUID())"
+        let key = ProcessInfo.processInfo.environment["DC_QA_TOOL_BOARD_SUITE"]!
         let defaults = UserDefaults(suiteName: key)!
         defer { defaults.removePersistentDomain(forName: key) }
         precondition(NotchShelfPreferences.tools(in: defaults) == NotchShelfTool.defaultTools)

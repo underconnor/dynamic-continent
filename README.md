@@ -44,6 +44,8 @@ Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실�
 
 ## 위젯과 고급 설정
 
+**설정 → 도구 → 도구 찾기**는 기본으로 켜져 있으며, 끄면 선반 도구판의 검색 항목을 숨긴다.
+
 **설정 → 실험실 → 사진 위젯**을 켜면 홈의 **위젯 추가 → 사진**에서 여러 장을 각각 배치할 수 있다. 파일을 고르면 앱이 축소 사본을 보관한다. **도구 → 도구 편집 → 음악**에서는 Apple Music, Spotify, YouTube Music을 선택한다. **설정 → 연결 → AI에게 묻기**에서 Apple Intelligence, OpenAI (ChatGPT)·Claude·Gemini API 또는 사용자 지정 서버를 고른다. 답변에 매번 사용할 기본 문맥과 지침도 여기에서 정한다. 선반에서는 질문을 입력하고 결과를 확인한다.
 
 홈에 날씨 위젯을 추가하고 **설정 → 대시보드 → 날씨 위치 → 내 위치 사용**을 누르면 현재 위치의 날씨를 본다. **위젯 추가 → 세계 시계**에서는 원하는 도시의 시계를 같은 지역까지 여러 개 배치할 수 있다. **설정 → 고급**에서 열기 민감도와 닫기 지연을 조절하고, 선반을 열 때와 파일을 끌 때의 햅틱을 따로 켜거나 끈다.
@@ -60,7 +62,7 @@ Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실�
 | 파일·세션 회귀 검사 | `swift test` |
 | Codex 한도·초기화·로그아웃 검사 | `bash QA/check-codex-usage.sh` |
 | 사용량 백그라운드 서비스 연결·인증·취소와 설치 복구 | `bash QA/check-usage-agent.sh` · `bash QA/check-usage-installation.sh` |
-| 노치·캡슐 간격 및 드롭 판정 | `xcrun swiftc -parse-as-library Sources/Host/DCLocalization.swift Sources/Host/NotchDropPanels.swift QA/NotchLayoutChecks.swift -o /tmp/dc-notch-layout && /tmp/dc-notch-layout` |
+| 노치·캡슐 간격 및 드롭 판정 | `xcrun swiftc -parse-as-library -swift-version 6 Sources/Host/{DCLocalization,NotchDropPanels,NotchShelfView,NotchShelfTools,NotchShelfDashboard,AIProviderMark,ShelfWorldClock,ShelfPhotoWidget,ShelfCatalog,ShelfWorldClockPicker}.swift QA/NotchLayoutChecks.swift -o /tmp/dc-notch-layout && /tmp/dc-notch-layout` |
 | AirDrop 창과 겹침·드롭 직전 좌표·피드백 복원 | `bash QA/check-notch-picker.sh` |
 | 네이티브 공유·재시도 액션 검사 | `bash QA/NativeShareActionChecks.sh` |
 | AirDrop 정상 종료·취소 때 알림 생략, 앞 앱 복귀 | `python3 QA/check-airdrop-presentation.py` · `bash QA/check-airdrop-focus.sh` |

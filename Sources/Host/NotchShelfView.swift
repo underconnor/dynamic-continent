@@ -25,8 +25,8 @@ enum NotchShelfAction: Equatable {
     case openCodex
     case openClaude
     case openAntigravity
-    case openUsageDetails
-    case openConnectedUsage
+    case openUsageDetails([ShelfProvider])
+    case openUsageSummary
     case openPackingList
     case openShelfMap
     case openTranslator
@@ -238,7 +238,7 @@ enum NotchShelfTool: String, CaseIterable, Identifiable {
         case .map: .openShelfMap
         case .translator: .openTranslator
         case .askAI: .openAskAI
-        case .aiUsage: .openConnectedUsage
+        case .aiUsage: .openUsageSummary
         }
     }
 }
@@ -262,6 +262,7 @@ enum NotchShelfPreferences {
     static let widgetsKey = "shelfDashboardWidgets"
     static let homeColumnsKey = "shelfHomeColumns"
     static let toolColumnsKey = "shelfToolColumns"
+    static let showsToolFinderKey = "shelfShowsToolFinder"
 
     static func homeColumns(in defaults: UserDefaults = .standard) -> NotchShelfHomeColumns {
         NotchShelfHomeColumns(rawValue: defaults.integer(forKey: homeColumnsKey)) ?? .two
@@ -269,6 +270,10 @@ enum NotchShelfPreferences {
 
     static func toolColumns(in defaults: UserDefaults = .standard) -> NotchShelfToolColumns {
         NotchShelfToolColumns(rawValue: defaults.integer(forKey: toolColumnsKey)) ?? .three
+    }
+
+    static func showsToolFinder(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: showsToolFinderKey) as? Bool ?? true
     }
 
     static func encodeWidgets(_ widgets: [NotchShelfWidget]) -> String {
@@ -384,6 +389,7 @@ struct NotchShelfState: Equatable {
     var tools = NotchShelfTool.defaultTools
     var homeColumns: NotchShelfHomeColumns = .two
     var toolColumns: NotchShelfToolColumns = .three
+    var showsToolFinder = true
     var showsPackingList = false
     var showsMap = false
     var showsAskAI = false
@@ -475,6 +481,10 @@ struct NotchShelfState: Equatable {
         }
     }
 
+    var inlineUsageProviders: [ShelfProvider] {
+        hasUsagePage ? providers : ShelfProvider.allCases.filter { connectedProviders.contains($0) }
+    }
+
     fileprivate var providers: [ShelfProvider] {
         ShelfProvider.allCases.filter {
             switch $0 {
@@ -520,7 +530,6 @@ final class NotchShelfView: NSView {
     private static let collapsedSize = NSSize(width: 78, height: 0)
     private static let navigationHeight: CGFloat = 31
     private static let sectionGap: CGFloat = 8
-    private static let sectionHeaderHeight: CGFloat = 25
     private static let rowInset: CGFloat = 4
     private static let textInset: CGFloat = 7
     private let mask = CAShapeLayer()
@@ -535,12 +544,7 @@ final class NotchShelfView: NSView {
     private let toolsPage = ShelfControl(title: NotchShelfPage.tools.title, style: .tab)
     private let pin = ShelfControl(icon: "pin", label: DCText("선반 고정"), style: .tab)
     private let settings = ShelfControl(icon: "gearshape", label: DCText("설정"))
-    private let codexContent = NSView()
-    private let usageCaption = NSTextField(labelWithString: DCText("남은 한도"))
-    private let detailButton = ShelfControl(title: DCText("상세 보기"), label: DCText("AI 사용량 상세 보기"), style: .link, trailingSymbol: "chevron.right")
-    private let providerRows: [ShelfProvider: ShelfUsageRow] = Dictionary(uniqueKeysWithValues: ShelfProvider.allCases.map {
-        ($0, ShelfUsageRow(provider: $0))
-    })
+    private let codexContent: ShelfUsageSummary
     private let trayContent = NSView()
     private let openTray = ShelfControl(label: DCText("보관함 열기"), style: .hero, trailingSymbol: "chevron.right")
     private let trayIconPlate = NSView()
@@ -587,6 +591,7 @@ final class NotchShelfView: NSView {
          onDismiss: @escaping () -> Void = {}, onTogglePin: @escaping () -> Void = {},
          photoLoader: ShelfPhotoThumbnailLoader = .shared) {
         dashboardContent = NotchShelfDashboard(photoLoader: photoLoader)
+        codexContent = ShelfUsageSummary(onAction: onAction)
         self.onAction = onAction
         self.onPage = onPage
         self.onDismiss = onDismiss
@@ -609,7 +614,7 @@ final class NotchShelfView: NSView {
         addSubview(content)
         configureNavigation()
         configureDashboard()
-        configureUsage()
+        content.addSubview(codexContent)
         configureTray()
         configureTools()
         configureLabel(feedback, size: 11, color: .secondaryLabelColor)
@@ -649,7 +654,7 @@ final class NotchShelfView: NSView {
         case .tray:
             (density.width, density.trayRowHeight + density.trayActionGap + density.trayActionHeight)
         case .codex:
-            (density.width, sectionHeaderHeight + CGFloat(state.providers.count) * density.rowHeight)
+            (density.width, ShelfUsageSummary.height(density: density, providerCount: state.providers.count))
         case .tools:
             (state.toolColumns == .four ? (density == .compact ? 410 : 440) : density.width,
              NotchShelfTools.height(for: state))
@@ -658,7 +663,7 @@ final class NotchShelfView: NSView {
                       height: sectionTop(for: density) + contentHeight + density.bottomInset)
     }
 
-    private static func sectionTop(for density: NotchShelfDensity) -> CGFloat {
+    fileprivate static func sectionTop(for density: NotchShelfDensity) -> CGFloat {
         density.navigationTop + navigationHeight + sectionGap
     }
 
@@ -697,7 +702,7 @@ final class NotchShelfView: NSView {
         toolsContent.setFooterMessage(page == .tools ? message : nil)
 
         dashboardContent.update(state: state)
-        updateUsage()
+        codexContent.update(state: state, providers: state.providers)
         updateTray()
         toolsContent.update(state: state)
         if themeChanged { updateAccessibilityAppearance() }
@@ -804,11 +809,10 @@ final class NotchShelfView: NSView {
             trayIcon.contentTintColor = accent
             dashboardContent.applyPalette(accent: accent, dark: dark)
             toolsContent.applyPalette(accent: accent, dark: dark)
-            for control in [dashboardPage, trayPage, codexPage, toolsPage, pin, settings, openTray, chooseFiles, pasteFiles,
-                            detailButton] {
+            for control in [dashboardPage, trayPage, codexPage, toolsPage, pin, settings, openTray, chooseFiles, pasteFiles] {
                 control.applyPalette(accent: accent, dark: dark)
             }
-            for row in providerRows.values { row.statusAction.applyPalette(accent: accent, dark: dark) }
+            codexContent.refreshPalette()
             CATransaction.commit()
         }
     }
@@ -862,7 +866,7 @@ final class NotchShelfView: NSView {
         let root = state.pages.map(pageControl) + [pin, settings]
         let actions: [ShelfControl] = switch page {
         case .dashboard: dashboardContent.keyControls
-        case .codex: [detailButton] + state.providers.compactMap { providerRows[$0]?.statusAction }
+        case .codex: codexContent.keyControls
         case .tray: [openTray, chooseFiles] + (pasteFiles.isEnabled ? [pasteFiles] : [])
         case .tools: toolsContent.keyControls
         }
@@ -899,12 +903,13 @@ final class NotchShelfView: NSView {
         }
         place(pin, x: pinX, top: navigationTop, width: headerButtonWidth, height: Self.navigationHeight)
         place(settings, x: settingsX, top: navigationTop, width: headerButtonWidth, height: Self.navigationHeight)
-        for section in [dashboardContent, codexContent, trayContent, toolsContent] {
+        for section in [dashboardContent, trayContent, toolsContent] {
             place(section, x: inset, top: contentTop, width: size.width - inset * 2, height: bodyHeight - contentTop)
         }
+        place(codexContent, x: inset, top: contentTop, width: size.width - inset * 2,
+              height: ShelfUsageSummary.height(density: density, providerCount: state.providers.count))
         place(feedback, x: inset + Self.textInset, top: bodyHeight - 3, width: size.width - (inset + Self.textInset) * 2,
               height: NotchDropGeometry.shelfFeedbackHeight - 5)
-        layoutUsage()
         layoutTray()
         drawPresentation()
     }
@@ -945,28 +950,13 @@ final class NotchShelfView: NSView {
             case .tray: onAction(.openTray)
             case .quickNote: onAction(.openQuickNote)
             case .reminders: onAction(.openReminders)
-            case .aiUsage: onAction(.openConnectedUsage)
+            case .aiUsage: onAction(.openUsageSummary)
             case .packingList: onAction(.openPackingList)
             case .weather: onAction(.openWeather)
             case .date: onAction(.openCalendar)
             case .clock: onAction(.openClock)
             case .worldClock(let clock): onConfigureWorldClock?(clock)
             case .photo(let photo): onAction(.chooseWidgetPhoto(photo))
-            }
-        }
-    }
-
-    private func configureUsage() {
-        codexContent.wantsLayer = true
-        content.addSubview(codexContent)
-        configureLabel(usageCaption, size: 11, weight: .semibold, color: .secondaryLabelColor)
-        detailButton.handler = { [weak self] in self?.onAction(.openUsageDetails) }
-        codexContent.addSubview(usageCaption)
-        codexContent.addSubview(detailButton)
-        for provider in ShelfProvider.allCases {
-            if let row = providerRows[provider] {
-                row.statusAction.handler = { [weak self] in self?.onAction(provider.action) }
-                codexContent.addSubview(row)
             }
         }
     }
@@ -1000,19 +990,6 @@ final class NotchShelfView: NSView {
         toolsContent.onShowCatalog = { [weak self] kind in self?.onShowCatalog?(kind) }
     }
 
-    private func updateUsage() {
-        let visible = state.providers
-        usageCaption.stringValue = visible.isEmpty ? DCText("표시할 서비스를 선택하세요.") : DCText("남은 한도")
-        detailButton.setLinkTitle(visible.isEmpty ? DCText("설정") : DCText("상세 보기"),
-                                  label: visible.isEmpty ? DCText("AI 사용량 설정…") : DCText("AI 사용량 상세 보기"))
-        for (provider, row) in providerRows {
-            row.isHidden = !visible.contains(provider)
-            row.showsDivider = provider != visible.last
-            guard !row.isHidden else { continue }
-            row.setUsage(state.usage(for: provider))
-        }
-    }
-
     private func updateTray() {
         let count = max(0, state.trayCount)
         trayCount.stringValue = count == 0 ? DCText("비어 있음") : localizedNotchFileCount(count)
@@ -1020,17 +997,6 @@ final class NotchShelfView: NSView {
         let accessibilityCount = count == 1 ? DCText("보관 중인 파일 1개") : DCText("보관 중인 파일 %@개", fileCount)
         openTray.setAccessibilityValue(accessibilityCount)
         pasteFiles.isEnabled = state.canStoreClipboardFiles
-    }
-
-    private func layoutUsage() {
-        let width = codexContent.bounds.width
-        layoutSectionHeader(width: width, caption: usageCaption, action: detailButton)
-        for (index, provider) in state.providers.enumerated() {
-            if let row = providerRows[provider] {
-                place(row, x: Self.rowInset, top: Self.sectionHeaderHeight + CGFloat(index) * state.density.rowHeight,
-                      width: width - Self.rowInset * 2, height: state.density.rowHeight)
-            }
-        }
     }
 
     private func layoutTray() {
@@ -1050,11 +1016,6 @@ final class NotchShelfView: NSView {
         let half = (width - gap) / 2
         place(chooseFiles, x: 0, top: actionsTop, width: half, height: density.trayActionHeight)
         place(pasteFiles, x: half + gap, top: actionsTop, width: half, height: density.trayActionHeight)
-    }
-
-    private func layoutSectionHeader(width: CGFloat, caption: NSTextField, action: ShelfControl) {
-        place(caption, x: Self.textInset, top: 5, width: width - 116, height: 17)
-        place(action, x: width - 100, top: 1, width: 100, height: 23)
     }
 
     private func drawPresentation() {
@@ -1210,6 +1171,104 @@ private struct ShelfSpring {
         let decay = exp(-frequency * elapsed)
         value = target + (delta + direction * elapsed) * decay
         velocity = (velocity - frequency * direction * elapsed) * decay
+    }
+}
+
+@MainActor
+final class ShelfUsageSummary: NSView {
+    private static let headerHeight: CGFloat = 25
+    private static let emptyHeight: CGFloat = 38
+    private static let rowInset: CGFloat = 4
+    private let caption = NSTextField(labelWithString: DCText("남은 한도"))
+    private let details = ShelfControl(title: DCText("상세 보기"), label: DCText("AI 사용량 상세 보기"),
+                                       style: .link, trailingSymbol: "chevron.right")
+    private let rows = Dictionary(uniqueKeysWithValues: ShelfProvider.allCases.map { ($0, ShelfUsageRow(provider: $0)) })
+    private var density = NotchShelfDensity.comfortable
+    private var accent = NotchShelfAccent.system
+    private(set) var providers: [ShelfProvider] = []
+
+    var keyControls: [ShelfControl] { [details] + providers.compactMap { rows[$0]?.statusAction } }
+    var inlineInsets: NSEdgeInsets {
+        NSEdgeInsets(top: NotchShelfView.sectionTop(for: density), left: density.inset,
+                     bottom: density.bottomInset, right: density.inset)
+    }
+    var inlineSize: NSSize {
+        NSSize(width: density.width, height: Self.height(density: density, providerCount: providers.count) +
+               inlineInsets.top + inlineInsets.bottom)
+    }
+
+    init(onAction: @escaping (NotchShelfAction) -> Void) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        configureLabel(caption, size: 11, weight: .semibold, color: .secondaryLabelColor)
+        details.handler = { [weak self] in
+            guard let self else { return }
+            onAction(.openUsageDetails(providers))
+        }
+        addSubview(caption)
+        addSubview(details)
+        for provider in ShelfProvider.allCases {
+            guard let row = rows[provider] else { continue }
+            row.statusAction.handler = { onAction(provider.action) }
+            addSubview(row)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    static func height(density: NotchShelfDensity, providerCount: Int) -> CGFloat {
+        providerCount == 0 ? emptyHeight : headerHeight + CGFloat(providerCount) * density.rowHeight
+    }
+
+    func update(state: NotchShelfState, providers: [ShelfProvider]) {
+        if self.providers != providers || density != state.density { needsLayout = true }
+        self.providers = providers
+        density = state.density
+        accent = state.accent
+        if providers.isEmpty {
+            caption.stringValue = state.connectedProviders.isEmpty
+                ? DCText("AI 사용량 설정에서 서비스를 연결하세요.")
+                : DCText("표시할 서비스를 선택하세요.")
+        } else {
+            caption.stringValue = DCText("남은 한도")
+        }
+        details.setLinkTitle(providers.isEmpty ? DCText("설정") : DCText("상세 보기"),
+                             label: providers.isEmpty ? DCText("AI 사용량 설정…") : DCText("AI 사용량 상세 보기"))
+        for (provider, row) in rows {
+            row.isHidden = !providers.contains(provider)
+            row.showsDivider = provider != providers.last
+            if !row.isHidden { row.setUsage(state.usage(for: provider)) }
+        }
+        refreshPalette()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshPalette()
+    }
+
+    func refreshPalette() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color = accent.color
+            details.applyPalette(accent: color, dark: dark)
+            for row in rows.values { row.statusAction.applyPalette(accent: color, dark: dark) }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        let detailWidth: CGFloat = providers.isEmpty ? 80 : 100
+        let offset = providers.isEmpty ? (Self.emptyHeight - Self.headerHeight) / 2 : 0
+        place(caption, x: 7, top: 5 + offset, width: width - detailWidth - 16, height: 17)
+        place(details, x: width - detailWidth, top: 1 + offset, width: detailWidth, height: 23)
+        for (index, provider) in providers.enumerated() {
+            guard let row = rows[provider] else { continue }
+            place(row, x: Self.rowInset, top: Self.headerHeight + CGFloat(index) * density.rowHeight,
+                  width: width - Self.rowInset * 2, height: density.rowHeight)
+        }
     }
 }
 

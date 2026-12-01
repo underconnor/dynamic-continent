@@ -25,6 +25,16 @@ enum ShelfUsageProvider: String, CaseIterable, Identifiable {
     }
 }
 
+extension ShelfProvider {
+    var usageDetailsProvider: ShelfUsageProvider {
+        switch self {
+        case .codex: .codex
+        case .claude: .claude
+        case .antigravity: .antigravity
+        }
+    }
+}
+
 private struct UsageOverviewMetric {
     let title: String
     let remaining: Double?
