@@ -1,6 +1,6 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.10 (build 18)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.10 (build 19)**. The main app requires macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
@@ -15,9 +15,9 @@ Open the downloaded DMG and drag **Dynamic Continent** to **Applications** in th
 3. Select a card to open its detail view in the shelf. Use **Back** in the top-left corner to return. Use the pin in the top-right corner, labeled **Keep Shelf Open**, to leave the shelf open when the pointer moves away. The macOS volume or brightness display closes and unpins the shelf.
 4. Use the gear or press **Command–Comma** from the shelf to open settings. Choose the interface language under **Settings → General → Language**. The menu bar icon starts hidden. Turn on **Show icon in menu bar** in General to access commands such as **Open Shelf** and **Settings** from the menu bar.
 
-Under **Settings → General → Open shelf**, choose **Island**, **Wide Island**, **Island and below**, or **Manually**. **Island** is the default. **Wide Island** uses a fixed 117-point hover zone for when a system activity expands the island. To open with a click or tap, use the island itself. Shelf placement and file drop targets follow the physical notch. **Island and below** also opens on hover just below the island or notch. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
+Under **Settings → General → Open shelf**, choose **Island**, **Wide Island**, **Island and below**, or **Manually**. **Island** is the default. **Wide Island** uses a fixed 117-point hover zone for when a system activity expands the island. Click the island with a trackpad or mouse to open the shelf. Shelf placement and file drop targets follow the physical notch. **Island and below** also opens on hover just below the island or notch. Under **Open Island To**, choose **Home** or **Last Tab**. **Last Tab** restores the last top-level tab when you reopen the shelf. Select the card again to return to a detail such as Calendar, Prompter, or Ask AI. If your last tab was AI Usage and it is now hidden, the shelf opens Home.
 
-The shelf handles taps that macOS delivers as primary clicks. In synthetic input testing, a center press opened the unpinned shelf even with the pointer elsewhere, and a press outside closed it. Physical touchscreen behavior still needs device testing. When macOS shows a system control over the island, wait for it to close before opening the shelf again.
+macOS handles finger taps on the island. When macOS shows a system control over the island, wait for it to close before opening the shelf again.
 
 Use **Tab** and **Shift–Tab** to move between controls, and **Return** or **Space** to activate a control. Use the arrow keys to navigate search results and dates in the monthly calendar. Press **Esc** in a detail view to go back, or from a top-level tab to close the shelf. Finish or cancel any text composition first. The shelf supports VoiceOver labels and follows the macOS settings for Reduce Motion, Reduce Transparency, and Increase Contrast.
 
@@ -141,7 +141,7 @@ In **Settings → AI Usage**, connect each service and choose what to show on th
 | --- | --- |
 | Codex | Sign in to the Codex CLI and connect Dynamic Continent’s usage helper. The helper reads the limits reported by Codex App Server. You can also use **Connect Session Folder…** to read limit events from Codex session records on this Mac. |
 | Claude | Sign in to Claude Code and connect Dynamic Continent’s usage helper. It reads the remaining limits displayed by the CLI when available. |
-| Antigravity | Sign in to the `agy` CLI and connect Dynamic Continent’s usage helper. It reads the model-group allowance periods reported by the CLI when available. |
+| Antigravity | Sign in to the `agy` CLI and connect Dynamic Continent’s usage helper. Keep slash commands enabled in the CLI settings. If the CLI does not return a usage report, the app shows usage as unavailable. |
 
 In each service's settings, open **Helper Setup Instructions…** or **Helper Update Instructions…** and use **Copy Install Command**. Run the command in Terminal from the Dynamic Continent source checkout, then return to AI Usage to connect or refresh. Use the same command to update an existing helper. The helper verifies the app's distribution signature before running background checks. If macOS blocks the helper, check **System Settings → General → Login Items & Extensions**. Usage checks read account allowances. **Disconnect** cancels a check in progress and stops further checks.
 

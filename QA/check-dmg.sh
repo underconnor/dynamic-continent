@@ -8,6 +8,7 @@ fi
 dmg=$1
 zip=$2
 entitlements=$3
+repo="$(cd "$(dirname "$0")/.." && pwd)"
 for artifact in "$dmg" "$zip" "$entitlements"; do
     if [[ ! -f "$artifact" ]]; then
         echo "Missing distribution artifact: $artifact" >&2
@@ -116,6 +117,9 @@ test "$(basename "$zip")" = "Dynamic-Continent-$version.zip"
 ditto -x -k "$zip" "$scratch/unzipped"
 unpacked="$scratch/unzipped/Dynamic Continent.app"
 codesign --verify --deep --strict --verbose=2 "$unpacked"
+for bundled_app in "$mount/Dynamic Continent.app" "$unpacked"; do
+    xcrun python3 "$repo/QA/check-provider-mark-integrity.py" "$bundled_app/Contents/Resources/ProviderMarks"
+done
 cmp "$app/Contents/MacOS/Dynamic Continent" "$unpacked/Contents/MacOS/Dynamic Continent"
 codesign -d --entitlements - --xml "$app" > "$scratch/entitlements.plist"
 xcrun python3 - "$entitlements" "$scratch/entitlements.plist" <<'PY'
@@ -128,6 +132,7 @@ assert actual == expected, sorted(actual)
 print("PASS signed entitlements match the host configuration exactly")
 PY
 printf 'PASS updater ZIP and mounted DMG contain the same signed executable, version %s build %s\n' "$version" "$build"
+printf 'Packaged executable SHA-256: %s\n' "$(shasum -a 256 "$app/Contents/MacOS/Dynamic Continent" | cut -d ' ' -f 1)"
 
 assessment=0
 spctl -a -t exec -vv "$app" || assessment=$?

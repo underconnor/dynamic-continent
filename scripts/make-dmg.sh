@@ -9,7 +9,7 @@ case $# in
 esac
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 identity='Developer ID Application: HYUNHUN JUNG (W5CNT3DMCU)'
-derived="${DERIVED_DATA_PATH:-"$repo/build/V0310b17Distribution"}"
+derived="${DERIVED_DATA_PATH:-"$repo/build/V0310b19Distribution"}"
 output="$repo/build/dist"
 version="$(awk '$1 == "MARKETING_VERSION" && $2 == "=" { sub(/;$/, "", $3); print $3 }' \
     "$repo/DynamicContinent.xcodeproj/project.pbxproj" | sort -u)"

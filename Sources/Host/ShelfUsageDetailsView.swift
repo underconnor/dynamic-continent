@@ -526,6 +526,9 @@ struct ShelfUsageDetailsView: View {
             }
             if antigravity.isRefreshing {
                 ProgressView(DCText("Antigravity 사용량 조회 중")).controlSize(.small)
+            } else if let problem = antigravity.problem, case .unavailable = problem {
+                Text(DCText("Antigravity 사용량을 조회할 수 없습니다. CLI 설정에서 슬래시 명령이 켜져 있는지 확인하고 터미널에서 /usage를 실행해 보세요."))
+                    .foregroundStyle(.secondary)
             } else if let problem = antigravity.problem {
                 statusMessage(problem.message)
             } else if antigravity.isEnabled && antigravity.lastQuota == nil {

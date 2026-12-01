@@ -4,6 +4,10 @@ import Foundation
 
 private enum QueryError: Error { case invalidResponse, timeout, cancelled }
 
+private struct AntigravityCLISettings: Decodable {
+    let disableSlashCommands: Bool?
+}
+
 @main
 private enum AntigravityUsageQuery {
     static func main() {
@@ -40,12 +44,18 @@ private enum AntigravityUsageQuery {
     private static func query(managed: Bool, fixtureExecutable: String?) throws -> AntigravityUsageResponse {
         let files = FileManager.default
         guard let directory = getpwuid(getuid())?.pointee.pw_dir else { throw QueryError.invalidResponse }
-        let home = String(cString: directory)
+        let loginHome = String(cString: directory)
+        #if ANTIGRAVITY_USAGE_QA
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? FileManager.default.temporaryDirectory.path
+        #else
+        let home = loginHome
+        #endif
         let candidates = fixtureExecutable.map { [$0] }
-            ?? [home + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
+            ?? [loginHome + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
         guard let executable = candidates.first(where: files.isExecutableFile(atPath:)) else {
             return .statusOnly(.cliUnavailable)
         }
+        guard try slashCommandsEnabled(in: home) else { return .statusOnly(.unavailable) }
 
         let work = files.temporaryDirectory.appendingPathComponent("dc-agy-usage-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -55,10 +65,8 @@ private enum AntigravityUsageQuery {
         }
         guard chdir(work.path) == 0 else { throw QueryError.invalidResponse }
         let output = Pipe(), diagnostics = Pipe()
-        // The CLI dispatches /usage internally; the invocation overrides the user's print-mode
-        // slash-command preference for this process so /usage always reaches that dispatcher.
+        // Use the CLI's built-in /usage dispatcher and leave the user's preferences intact.
         let arguments = ["-p", "/usage", "--output-format", "json", "--mode", "plan",
-                         "--settings", #"{"disableSlashCommands":false,"toolPermission":"strict"}"#,
                          "--print-timeout", "8s", "--log-file", work.appendingPathComponent("cli.log").path]
         try checkLifetime(managed)
         let child = try spawn(executable: executable, arguments: arguments, home: home,
@@ -89,6 +97,16 @@ private enum AntigravityUsageQuery {
         }
         let exitCode = status & 0x7f == 0 ? (status >> 8) & 0xff : EXIT_FAILURE
         return AntigravityUsageResponse.fromCLI(stdout: captured[0], stderr: captured[1], exitCode: exitCode)
+    }
+
+    private static func slashCommandsEnabled(in home: String) throws -> Bool {
+        let file = URL(fileURLWithPath: home).appendingPathComponent(".gemini/antigravity-cli/settings.json")
+        do {
+            let settings = try JSONDecoder().decode(AntigravityCLISettings.self, from: Data(contentsOf: file))
+            return settings.disableSlashCommands != true
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return true // The documented default for an absent setting is enabled.
+        }
     }
 
     private static func spawn(executable: String, arguments: [String], home: String,

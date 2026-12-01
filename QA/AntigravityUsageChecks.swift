@@ -70,6 +70,7 @@ private enum AntigravityUsageChecks {
         try await checkCancellation(managedHelper: nil)
         var livePaths = arguments
         if arguments.count >= 2, arguments[0] == "--fixture-helper" {
+            try await checkHeadlessUsage(helper: arguments[1], expectedReport: noQuota)
             try await checkCancellation(managedHelper: arguments[1])
             livePaths.removeFirst(2)
         }
@@ -84,6 +85,57 @@ private enum AntigravityUsageChecks {
             print("Live user script: \(live.status.rawValue), \(groups) groups, \(windows) windows")
             precondition(live.status == .available && groups > 0 && windows > 0)
         }
+    }
+
+    private static func checkHeadlessUsage(helper: String, expectedReport: String) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dc-agy-headless-\(UUID().uuidString)", isDirectory: true)
+        let settingsDirectory = directory.appendingPathComponent(".gemini/antigravity-cli")
+        try FileManager.default.createDirectory(at: settingsDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = settingsDirectory.appendingPathComponent("settings.json")
+        let invoked = directory.appendingPathComponent("invoked")
+        let output = directory.appendingPathComponent("output")
+        let fixture = directory.appendingPathComponent("fixture-cli")
+        try makeScript(at: fixture, contents: """
+        : > \(command([invoked.path]))
+        test "$#" -eq 10 && test "$1" = '-p' && test "$2" = '/usage' &&
+        test "$3" = '--output-format' && test "$4" = 'json' &&
+        test "$5" = '--mode' && test "$6" = 'plan' &&
+        test "$7" = '--print-timeout' && test "$8" = '8s' &&
+        test "$9" = '--log-file' && test "${10##*/}" = 'cli.log' &&
+        test "${10%/*}" -ef . || exit 9
+        exec /bin/cat \(command([output.path]))
+        """)
+        let script = directory.appendingPathComponent("run-helper")
+        try makeScript(at: script, contents: "HOME=\(command([directory.path])) exec \(command([helper, fixture.path]))")
+        func status() async throws -> AntigravityUsageResponse.Status {
+            let bytes = try await UsageAgent.read(using: script, maximumBytes: 8_192)
+            return try JSONDecoder().decode(AntigravityUsageResponse.self, from: bytes).status
+        }
+
+        try Data(expectedReport.utf8).write(to: output)
+        let supported = try await status()
+        guard supported == .noQuota, FileManager.default.fileExists(atPath: invoked.path) else {
+            throw CheckError.documentedInvocationRejected
+        }
+        print("PASS Antigravity usage invokes only documented headless flags")
+
+        try FileManager.default.removeItem(at: invoked)
+        let disabled = Data(#"{"disableSlashCommands":true}"#.utf8)
+        try disabled.write(to: settings)
+        let disabledStatus = try await status()
+        guard disabledStatus == .unavailable, !FileManager.default.fileExists(atPath: invoked.path),
+              try Data(contentsOf: settings) == disabled else { throw CheckError.disabledCommandsInvoked }
+        print("PASS Antigravity usage respects disabled slash commands without launching the CLI")
+
+        try Data(#"{"disableSlashCommands":false}"#.utf8).write(to: settings)
+        try Data(#"{"response":"fixture message","num_turns":1}"#.utf8).write(to: output)
+        let unexpected = try await status()
+        guard unexpected == .unavailable, FileManager.default.fileExists(atPath: invoked.path) else {
+            throw CheckError.unexpectedReportAccepted
+        }
+        print("PASS Antigravity usage reports unexpected headless output as unavailable")
     }
 
     private static func checkCancellation(managedHelper: String?) async throws {
@@ -104,7 +156,7 @@ private enum AntigravityUsageChecks {
             let descendantCommand = command([executable, "--fixture-descendant", descendantStarted.path, descendantCompleted.path])
             try makeScript(at: fixture, contents: "\(descendantCommand) &\nexec \(childCommand)")
             script = directory.appendingPathComponent("run-helper")
-            try makeScript(at: script, contents: "exec \(command([managedHelper, fixture.path]))")
+            try makeScript(at: script, contents: "HOME=\(command([directory.path])) exec \(command([managedHelper, fixture.path]))")
         } else {
             try makeScript(at: fixture, contents: "exec \(childCommand)")
             script = fixture
@@ -180,7 +232,10 @@ private enum AntigravityUsageChecks {
         }
     }
 
-    private enum CheckError: Error { case missing, notCancelled, descendantSurvived }
+    private enum CheckError: Error {
+        case missing, notCancelled, descendantSurvived
+        case documentedInvocationRejected, disabledCommandsInvoked, unexpectedReportAccepted
+    }
 
     private static func required<T>(_ value: T?) throws -> T {
         guard let value else { throw CheckError.missing }

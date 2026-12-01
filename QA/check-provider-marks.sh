@@ -10,8 +10,9 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 app="$work/ProviderMarksQA.app/Contents"
-mkdir -p "$app/Resources" "$app/MacOS"
-cp -R "$repo/Resources/ProviderMarks" "$app/Resources/ProviderMarks"
+xcrun python3 "$repo/QA/check-provider-mark-integrity.py" "$repo/Resources/ProviderMarks"
+mkdir -p "$app/Resources/ProviderMarks" "$app/MacOS"
+cp "$repo/Resources/ProviderMarks/"*.png "$app/Resources/ProviderMarks/"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -32,9 +32,17 @@
 			};
 		};
 		DC1000000000000000000002 /* Localization in Resources */ = {isa = PBXBuildFile; fileRef = DC1000000000000000000001; };
-		DC1100000000000000000002 /* ProviderMarks in Resources */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000001; };
+		DC1100000000000000000020 /* OAI_OpenAI-Blossom_Black.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000010 /* OAI_OpenAI-Blossom_Black.png */; };
+		DC1100000000000000000021 /* OAI_OpenAI-Blossom_White.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000011 /* OAI_OpenAI-Blossom_White.png */; };
+		DC1100000000000000000022 /* Claude Spark - Clay.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000012 /* Claude Spark - Clay.png */; };
+		DC1100000000000000000023 /* antigravity-icon__full-color.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000013 /* antigravity-icon__full-color.png */; };
+		DC1100000000000000000024 /* antigravity-icon__white.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000014 /* antigravity-icon__white.png */; };
 		DC1000000000000000000003 /* Localization in Resources */ = {isa = PBXBuildFile; fileRef = DC1000000000000000000001; };
-		DC1100000000000000000003 /* ProviderMarks in Resources */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000001; };
+		DC1100000000000000000030 /* OAI_OpenAI-Blossom_Black.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000010 /* OAI_OpenAI-Blossom_Black.png */; };
+		DC1100000000000000000031 /* OAI_OpenAI-Blossom_White.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000011 /* OAI_OpenAI-Blossom_White.png */; };
+		DC1100000000000000000032 /* Claude Spark - Clay.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000012 /* Claude Spark - Clay.png */; };
+		DC1100000000000000000033 /* antigravity-icon__full-color.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000013 /* antigravity-icon__full-color.png */; };
+		DC1100000000000000000034 /* antigravity-icon__white.png in Copy Provider Marks */ = {isa = PBXBuildFile; fileRef = DC1100000000000000000014 /* antigravity-icon__white.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,6 +65,36 @@
 				CAB301AFC6B663BE0E814D19,
 			);
 			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DC1100000000000000000004 /* Copy Provider Marks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = ProviderMarks;
+			dstSubfolderSpec = 7;
+			files = (
+				DC1100000000000000000020 /* OAI_OpenAI-Blossom_Black.png in Copy Provider Marks */,
+				DC1100000000000000000021 /* OAI_OpenAI-Blossom_White.png in Copy Provider Marks */,
+				DC1100000000000000000022 /* Claude Spark - Clay.png in Copy Provider Marks */,
+				DC1100000000000000000023 /* antigravity-icon__full-color.png in Copy Provider Marks */,
+				DC1100000000000000000024 /* antigravity-icon__white.png in Copy Provider Marks */,
+			);
+			name = "Copy Provider Marks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DC1100000000000000000005 /* Copy Provider Marks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = ProviderMarks;
+			dstSubfolderSpec = 7;
+			files = (
+				DC1100000000000000000030 /* OAI_OpenAI-Blossom_Black.png in Copy Provider Marks */,
+				DC1100000000000000000031 /* OAI_OpenAI-Blossom_White.png in Copy Provider Marks */,
+				DC1100000000000000000032 /* Claude Spark - Clay.png in Copy Provider Marks */,
+				DC1100000000000000000033 /* antigravity-icon__full-color.png in Copy Provider Marks */,
+				DC1100000000000000000034 /* antigravity-icon__white.png in Copy Provider Marks */,
+			);
+			name = "Copy Provider Marks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -115,7 +153,12 @@
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 		DC1000000000000000000001 /* Localization */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Localization; path = Resources/Localization; sourceTree = "<group>"; };
-		DC1100000000000000000001 /* ProviderMarks */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ProviderMarks; path = Resources/ProviderMarks; sourceTree = "<group>"; };
+		DC1100000000000000000010 /* OAI_OpenAI-Blossom_Black.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "OAI_OpenAI-Blossom_Black.png"; sourceTree = "<group>"; };
+		DC1100000000000000000011 /* OAI_OpenAI-Blossom_White.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "OAI_OpenAI-Blossom_White.png"; sourceTree = "<group>"; };
+		DC1100000000000000000012 /* Claude Spark - Clay.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Claude Spark - Clay.png"; sourceTree = "<group>"; };
+		DC1100000000000000000013 /* antigravity-icon__full-color.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "antigravity-icon__full-color.png"; sourceTree = "<group>"; };
+		DC1100000000000000000014 /* antigravity-icon__white.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "antigravity-icon__white.png"; sourceTree = "<group>"; };
+		DC1100000000000000000015 /* SOURCES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = SOURCES.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -209,6 +252,20 @@
 			);
 			sourceTree = "<group>";
 		};
+		DC1100000000000000000001 /* ProviderMarks */ = {
+			isa = PBXGroup;
+			children = (
+				DC1100000000000000000010 /* OAI_OpenAI-Blossom_Black.png */,
+				DC1100000000000000000011 /* OAI_OpenAI-Blossom_White.png */,
+				DC1100000000000000000012 /* Claude Spark - Clay.png */,
+				DC1100000000000000000013 /* antigravity-icon__full-color.png */,
+				DC1100000000000000000014 /* antigravity-icon__white.png */,
+				DC1100000000000000000015 /* SOURCES.md */,
+			);
+			name = ProviderMarks;
+			path = Resources/ProviderMarks;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -219,6 +276,7 @@
 				856B1CF65338F1EDB13918AB,
 				883FC947493B9AF05A327AF2,
 				88B2B5389810484AAFC0FFBD /* DynamicContinent resources */,
+				DC1100000000000000000004 /* Copy Provider Marks */,
 			);
 			buildRules = ();
 			dependencies = ();
@@ -243,6 +301,7 @@
 				6D439B355AA181C53F11CC6D,
 				466DD9B43A2DEC207F5B16B4,
 				B322209A8665498EA85AF227 /* DynamicContinentNative resources */,
+				DC1100000000000000000005 /* Copy Provider Marks */,
 				83BA866110DA1B5902155457,
 			);
 			buildRules = ();
@@ -322,7 +381,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				DC1000000000000000000002 /* Localization in Resources */,
-				DC1100000000000000000002 /* ProviderMarks in Resources */,
 				9AE7B92D96DA4F85830BEA0B /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -332,7 +390,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				DC1000000000000000000003 /* Localization in Resources */,
-				DC1100000000000000000003 /* ProviderMarks in Resources */,
 				DADC10DFEDBE46D5B066B3C3 /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -380,7 +437,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 27.2;
 				SWIFT_VERSION = 6.0;
 				MARKETING_VERSION = 0.3.10;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				SWIFT_OPTIMIZATION_LEVEL = -Onone;
 				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -399,7 +456,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 27.2;
 				SWIFT_VERSION = 6.0;
 				MARKETING_VERSION = 0.3.10;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = -O;
 				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
