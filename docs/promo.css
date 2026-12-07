@@ -449,6 +449,16 @@ button.island:focus-visible { outline-offset: 2px; }
 .button.primary { border-color: var(--accent); background: var(--accent); color: #13202d; }
 .button:hover { box-shadow: 0 0 0 2px var(--page), 0 0 0 3px var(--accent); }
 .format { font-size: .66rem; }
+.app-download .format { white-space: nowrap; }
+.navbar .app-download {
+  flex-direction: column;
+  gap: 0;
+  min-height: 44px;
+  padding: .25rem .65rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.product .nav-links { margin-inline-start: auto; }
 .gallery {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -473,15 +483,34 @@ button.island:focus-visible { outline-offset: 2px; }
 .release-list > div { padding-top: .8rem; border-top: 1px solid var(--line); }
 .release dt { margin-bottom: .25rem; font-weight: 700; }
 .release dd { max-width: 43ch; }
+.release-installer .app-download { flex-wrap: wrap; margin: .25rem 0 1rem; }
+.release-installer label { display: block; color: var(--ink); font-size: .875rem; font-weight: 620; }
+.release-checksum {
+  display: block;
+  width: 100%;
+  margin-block: .3rem 1rem;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: .8rem/1.45 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.install-steps { padding-inline-start: 1.25rem; }
 .site-footer { border-top: 1px solid var(--line); }
 .site-footer .wrap { flex-wrap: wrap; padding-block: 10px; }
 .locale-entry { display: grid; place-content: center; justify-items: center; gap: 1rem; min-height: 100svh; }
+.locale-entry > p { max-width: 38rem; margin: 0 1rem; text-align: center; }
 .error-entry { padding: 1rem; text-align: center; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; }
 
 @media (max-width: 720px) {
   :root { --header-height: 78px; }
+  .product { --header-height: 86px; }
   .navbar { flex-wrap: wrap; gap: 0 .6rem; padding-top: 6px; }
+  .navbar .app-download { padding-inline: .5rem; font-size: .78rem; }
   .nav-links { width: 100%; gap: .5rem; }
   .nav-pages a { white-space: nowrap; }
   .language { margin-inline-start: auto; padding-inline-start: 0; border: 0; }
@@ -497,6 +526,9 @@ button.island:focus-visible { outline-offset: 2px; }
   .release-list { grid-template-columns: 1fr; }
 }
 @media (max-width: 400px) {
+  .product .navbar { column-gap: .375rem; }
+  .product .navbar .brand { gap: .4rem; font-size: .85rem; }
+  .navbar .app-download { padding-inline: .375rem; }
   .nav-links a { font-size: .75rem; }
   .nav-pages, .language { gap: .5rem; }
   .stage-copy { padding-inline: 12px; }

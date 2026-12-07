@@ -1,0 +1,63 @@
+# Dynamic Continent
+
+## English
+
+Dynamic Continent is a free, independently developed utility for Mac. Its shelf opens below Dynamic Island or a compatible MacBook notch. The app requires Apple silicon and macOS 27.2 or later. The OLED MacBook Pro with M5 Pro running macOS 27.2.1 is the device tested for Island interaction.
+
+### Install
+
+0.3.10 · DMG · 3.8 MB (3753611 bytes) · Build 21 · Notarized by Apple
+SHA-256 `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
+
+1. [Download the DMG](download/Dynamic-Continent-0.3.10.dmg) and open it.
+2. Drag Dynamic Continent to Applications. If upgrading, quit the running copy before replacing it.
+3. Eject the disk image and launch the app from Applications.
+
+### Using the shelf
+
+- Hover over or click the Island or notch. Reopen the running app from Finder or Spotlight to navigate with the keyboard. The menu bar icon starts hidden and can be enabled under Settings → General. The pin keeps the shelf open. Esc goes back in a detail view and closes the shelf from a top-level tab.
+- Home has configurable widgets including Calendar, Reminders, quick notes, the tray, weather, photos, and world clocks. Calendar and Reminders ask for permission when you connect them.
+- Drop Finder files on the Island or notch to open the macOS AirDrop picker. Hold Option to add them to the tray instead. Preview with Quick Look, save a copy, convert a single still to PNG or JPEG, or export a tray checklist as Markdown. The tray holds references to up to 500 regular files.
+- Find a Tool searches the tools list, including tools you have yet to pin. Use Edit Tools to pin, remove, and reorder shortcuts. Settings → Tools controls whether Find a Tool appears on the shelf. Tools include Quick Note, Prompter, Checklist, Unit Converter, Translator, and Mirror. Mirror asks for camera access when enabled. Clock, Music, Shortcuts, and Screen Capture open the corresponding apps or macOS controls.
+- Labs includes Map, photo widgets, and Ask AI. Ask AI takes a text question and returns a short response for copying. Choose the on-device Apple Intelligence model on a supported Mac or configure a server provider in Connections. Server APIs receive the question and default context and instructions. The reply shown in the demo is simulated.
+- DMG users can read Codex allowances using Settings → AI Usage → Codex → Connect Session Folder… and selecting the local Codex sessions folder. The Codex, Claude, and Antigravity background helpers require the private source checkout.
+
+### FAQ and limits
+
+- **Other MacBooks or displays?** Other compatible notch MacBooks are supported by design and await device verification. Use Finder, Spotlight, or the menu bar command on other displays.
+- **Is this made by Apple?** Jiwon Jung develops the app independently. macOS provides Dynamic Island, handles AirDrop recipient selection and transfers, and determines where Live Activities appear. The File Tray Live Activity requires macOS 27.3 or later and the edition with that extension.
+- **Which data goes off the Mac?** AirDrop sends selected files to the chosen recipient. The weather widget sends city search terms and city coordinates or approximate location to Open-Meteo. The Map tool searches Apple Maps. Ask AI sends text to the selected server when you use one. Release checks contact apps.flyjung.kr without a user or installation identifier. On a new install, usage statistics are enabled by default. You can turn them off separately from automatic update checks in Settings → General.
+- **How do I quit?** Choose Settings → General → Quit Dynamic Continent or Quit from the menu bar icon. Command–Q also works when the app is active.
+
+[Product and web demo](promo-en.html) · [English user guide in Markdown](manual-en.md) · [Media kit terms](promo-en.html#media)
+
+## 한국어
+
+Dynamic Continent는 다이내믹 아일랜드나 호환 MacBook의 노치 아래에 일정, 파일, 도구를 여는 무료 Mac 앱입니다. Apple silicon Mac과 macOS 27.2 이상이 필요합니다. 아일랜드 동작은 M5 Pro와 OLED 디스플레이를 탑재한 MacBook Pro(macOS 27.2.1)에서 검증했습니다.
+
+### 설치
+
+0.3.10 · DMG · 3.8 MB (3753611 바이트) · 빌드 21 · Apple 공증 완료
+SHA-256 `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
+
+1. [DMG를 내려받아](download/Dynamic-Continent-0.3.10.dmg) 엽니다.
+2. Dynamic Continent를 응용 프로그램 폴더에 끌어 놓습니다. 업데이트할 때는 실행 중인 앱을 종료한 뒤 교체합니다.
+3. 디스크 이미지를 꺼낸 뒤 응용 프로그램 폴더에서 앱을 엽니다.
+
+### 선반 사용법
+
+- 아일랜드나 노치에 포인터를 올리거나 클릭하면 선반이 열립니다. Finder나 Spotlight에서 실행 중인 앱을 다시 열면 키보드로 탐색할 수 있습니다. 메뉴 막대 아이콘은 기본으로 숨겨져 있으며 설정 → 일반에서 켤 수 있습니다. 핀을 누르면 선반이 열린 상태를 유지합니다. Esc는 상세 화면에서 이전 화면으로 돌아가고 기본 탭에서는 선반을 닫습니다.
+- 홈에는 일정, 미리 알림, 빠른 메모, 보관함, 날씨, 사진, 세계 시계 등 원하는 위젯을 배치할 수 있습니다. 캘린더와 미리 알림은 연결할 때 접근 권한을 요청합니다.
+- Finder 파일을 아일랜드나 노치에 놓으면 macOS의 AirDrop 선택창이 열립니다. Option을 누르고 놓으면 파일을 보관함에 담습니다. 빠른 보기, 사본 저장, 정지 이미지 한 장의 PNG·JPEG 변환, 보관함의 Markdown 체크리스트를 지원합니다. 보관함은 일반 파일의 참조를 최대 500개 저장합니다.
+- 도구 찾기로 고정하지 않은 도구까지 검색할 수 있습니다. 도구 편집에서 바로가기를 고정하거나 순서를 바꾸고, 설정 → 도구에서 도구 찾기의 표시 여부를 정합니다. 빠른 메모, 프롬프터, 체크리스트, 단위 변환, 번역기, 거울 등을 사용할 수 있습니다. 거울을 켜면 카메라 권한을 요청합니다. 시계, 음악, 단축어, 화면 캡처는 해당 앱이나 macOS 기능을 엽니다.
+- 실험실에는 지도, 사진 위젯, AI에게 묻기가 있습니다. AI에게 묻기는 짧은 텍스트 답변을 표시합니다. 지원 Mac에서는 Apple Intelligence로 기기에서 처리하고, 연결에서 서버 API를 설정할 수도 있습니다. 서버에는 질문과 기본 문맥 및 지침을 보냅니다. 웹 데모의 답변은 모의 답변입니다.
+- DMG로 설치한 사용자는 설정 → AI 사용량 → Codex → 세션 폴더 연결…에서 이 Mac의 Codex sessions 폴더를 선택해 사용량을 볼 수 있습니다. Codex, Claude, Antigravity 백그라운드 도우미는 비공개 소스 저장소에서 설치할 수 있습니다.
+
+### 자주 묻는 질문과 지원 범위
+
+- **다른 MacBook이나 디스플레이에서도 쓸 수 있나요?** 호환되는 노치형 MacBook을 지원하도록 설계했으며 해당 기기에서의 검증은 남아 있습니다. 다른 디스플레이에서는 Finder, Spotlight 또는 메뉴 막대 명령을 사용하세요.
+- **Apple이 만든 앱인가요?** 정지원이 독립적으로 개발합니다. 다이내믹 아일랜드와 AirDrop 선택 및 전송은 macOS 기능입니다. 보관함 Live Activity는 macOS 27.3 이상과 해당 확장을 포함한 앱이 필요하며, 표시 위치는 macOS가 정합니다.
+- **Mac 밖으로 어떤 데이터를 보내나요?** AirDrop은 선택한 파일을 수신자에게 전송합니다. 날씨는 도시 검색어와 고른 도시의 좌표 또는 내 대략적인 위치를 Open-Meteo에 보냅니다. 지도 도구는 Apple 지도를 검색합니다. AI에게 묻기에서 서버를 쓰면 선택한 서버로 텍스트를 보냅니다. 업데이트 확인은 사용자나 설치 식별값 없이 apps.flyjung.kr에 접속합니다. 새로 설치하면 사용 통계 공유가 켜져 있으며 설정 → 일반에서 자동 업데이트 확인과 별도로 끌 수 있습니다.
+- **어떻게 종료하나요?** 설정 → 일반의 Dynamic Continent 종료 또는 메뉴 막대의 종료를 선택하세요. 앱이 활성화된 상태에서는 ⌘Q도 사용할 수 있습니다.
+
+[제품 소개와 웹 데모](promo-ko.html) · [한국어 사용 매뉴얼 Markdown](manual-ko.md) · [미디어 키트 이용 안내](promo-ko.html#media)

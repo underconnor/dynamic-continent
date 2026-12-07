@@ -196,14 +196,17 @@ if (story) {
     if (index !== activeStep) showStep(index);
     else if (scrolled && index > 0 && details.hidden) showDetail();
     const isInStory = story.getBoundingClientRect().bottom > waypoint;
-    if (scrolled && isInStory) {
-      const firstPreview = window.scrollY > 5 && !previewedOnScroll;
+    const atTop = window.scrollY <= 5;
+    if (atTop) {
+      if (openSource === "scroll") showShelf(false);
+    } else if (scrolled && isInStory) {
+      const firstPreview = !previewedOnScroll;
       if (openSource === "hover" || (firstPreview && !openSource)) showShelf(true, "scroll");
       if (firstPreview) previewedOnScroll = true;
     }
 
     const section = [...featureAnchors].reverse().find((anchor) => anchor.getBoundingClientRect().top <= waypoint);
-    const hash = window.scrollY <= 5 ? "" : `#${section?.id || steps[index].id}`;
+    const hash = atTop ? "" : `#${section?.id || steps[index].id}`;
     for (const link of languageLinks) {
       link.href = `promo-${link.dataset.language}.html${window.location.search}${hash}`;
     }

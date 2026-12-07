@@ -4,16 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dynamic Continent — 아일랜드 아래 나만의 선반</title>
-  <meta name="description" content="MacBook Pro 다이내믹 아일랜드 아래에서 일정, 파일, 도구를 여는 Dynamic Continent 선반을 웹 데모로 살펴보세요.">
+  <meta name="description" content="Mac용 Dynamic Continent 0.3.10을 무료로 내려받고, 다이내믹 아일랜드 아래에 열리는 선반을 웹 데모로 살펴보세요.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Dynamic Continent — 아일랜드 아래 나만의 선반">
-  <meta property="og:description" content="MacBook Pro 다이내믹 아일랜드 아래에서 일정, 파일, 도구를 여는 Dynamic Continent 선반을 웹 데모로 살펴보세요.">
+  <meta property="og:description" content="Mac용 Dynamic Continent 0.3.10을 무료로 내려받고, 다이내믹 아일랜드 아래에 열리는 선반을 웹 데모로 살펴보세요.">
   <meta name="twitter:card" content="summary_large_image">
   <!-- public-page-metadata -->
   <link rel="icon" href="media/app-icon.png">
-  <link rel="alternate" hreflang="en" href="promo-en.html">
-  <link rel="alternate" hreflang="ko" href="promo-ko.html">
-  <link rel="alternate" hreflang="x-default" href="./">
   <script>document.documentElement.classList.add("has-script");</script>
   <link rel="stylesheet" href="promo.css">
   <script defer src="promo.js" onerror="document.documentElement.classList.remove('has-script');"></script>
@@ -23,6 +20,9 @@
   <header class="site-header">
     <div class="navbar wrap">
       <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="35" height="35">Dynamic Continent</a>
+      <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>
+        <span>Mac용 다운로드</span> <span class="format">0.3.10 · DMG · 3.8 MB</span>
+      </a>
       <nav class="nav-links" aria-label="사이트 메뉴">
         <div class="nav-pages"><a href="#features">기능</a><a href="#media">미디어 키트</a><a href="manual-ko.html">사용 매뉴얼</a></div>
         <div class="language" role="group" aria-label="언어"><a href="promo-en.html" lang="en" hreflang="en" data-language="en">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko" aria-current="page">한국어</a></div>
@@ -66,7 +66,7 @@
               <div class="stage-intro">
                 <p class="eyebrow">OLED MacBook Pro용</p>
                 <h1>아일랜드 아래<br>나만의 선반</h1>
-                <p>일정과 파일, 도구를 한곳에서.</p>
+                <p id="app-description">일정과 파일, 도구를 한곳에서.</p>
               </div>
               <div class="stage-scene-copy" aria-hidden="true" inert hidden></div>
             </div>
@@ -149,7 +149,7 @@
           <a class="button primary" href="media/v0310-site/press-kit-v0310.zip" download>미디어 키트 받기 <span class="format">ZIP · 53.4 MB</span></a>
         </div>
         <div class="press-terms">
-          <p>앱의 무료 공개 다운로드를 준비 중입니다. 여기에서 내려받을 수 있는 ZIP은 미디어 키트입니다.</p>
+          <p>이 ZIP은 미디어 키트입니다. 무료 Mac 앱은 <a href="#release">다운로드 및 설치</a>에서 받으세요.</p>
           <p>정지원은 ‘이용 허락 자료’ 목록에 적힌 파일을 Dynamic Continent에 관한 기사, 리뷰 등 편집 콘텐츠에 복제·게시할 수 있도록 비독점적·무상으로 허락합니다. 출처는 “Dynamic Continent · 정지원 (flyjung.kr)”으로 표기해 주세요. 자료의 의미와 출처를 유지하는 범위에서 크기 조정과 자르기가 가능합니다. 허락 범위는 정지원이 보유한 권리에 한합니다. 제3자의 이름, 로고, UI 요소, 음원, 글꼴 및 데이터는 제외합니다. 제휴나 승인을 암시하는 사용, 유료 광고, 파일 자체의 재배포는 허용하지 않습니다. 그 밖의 권리는 권리자에게 있습니다.</p>
           <p><strong>이용 허락 자료</strong> · 앱 아이콘(<code>brand/</code>), 이 키트에 담긴 Dynamic Continent 화면 캡처와 영상, <code>README.md</code>의 설명문. 아래 갤러리에서 받는 파일에도 같은 이용 조건이 적용됩니다. 캡처에 보이는 제3자의 이름, 상표 및 UI 요소에는 이 키트의 이용 허락이 적용되지 않습니다.</p>
           <p>키트에는 0.3.10 촬영분이 들어 있습니다. 사이트의 기기 위치 사진과 홍보 이미지는 0.3.9, 캘린더 화면은 0.3.6, AI에게 묻기 모의 화면은 0.3.8입니다.</p>
@@ -184,10 +184,26 @@
     </section>
 
     <section class="release wrap" id="release" aria-labelledby="release-title">
-      <h2 id="release-title">호환성 및 배포</h2>
+      <h2 id="release-title">다운로드 및 설치</h2>
       <dl class="release-list">
-        <div><dt>지원하는 Mac</dt><dd>macOS 27.2 이상이 필요합니다. M5 Pro와 PROLED XDR 디스플레이를 탑재한 MacBook Pro(macOS 27.2.1)에서 만들고 테스트했습니다. 다른 노치형 MacBook도 지원하도록 설계했지만, 실제 기기에서는 아직 확인하지 못했습니다.</dd></div>
-        <div><dt>앱 배포</dt><dd>앱의 무료 공개 다운로드를 준비 중입니다.</dd></div>
+        <div><dt>지원하는 Mac</dt><dd>Apple silicon이 탑재된 Mac과 <span id="release-os">macOS 27.2 이상</span>이 필요합니다. M5 Pro와 PROLED XDR 디스플레이를 탑재한 MacBook Pro(macOS 27.2.1)에서 만들고 테스트했습니다. 다른 노치형 MacBook도 지원하도록 설계했지만, 실제 기기에서는 아직 확인하지 못했습니다.</dd></div>
+        <div class="release-installer">
+          <dt>무료 다운로드</dt>
+          <dd>
+            <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>
+              <span>Mac용 다운로드</span> <span class="format">0.3.10 · DMG · 3.8 MB</span>
+            </a>
+            <p>Mac 유틸리티 · 빌드 21 · Apple 공증 완료 · <span id="release-file-size">3753611 바이트</span></p>
+            <label for="release-sha256">SHA-256</label>
+            <textarea class="release-checksum" id="release-sha256" rows="2" readonly spellcheck="false" dir="ltr">b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4</textarea>
+            <ol class="install-steps">
+              <li>내려받은 디스크 이미지(.dmg)를 엽니다.</li>
+              <li>Dynamic Continent를 응용 프로그램 폴더로 끌어 놓습니다.</li>
+              <li>디스크 이미지를 꺼낸 뒤 응용 프로그램 폴더에서 Dynamic Continent를 엽니다.</li>
+            </ol>
+            <a href="manual-ko.html#디스크-이미지에서-설치하기">설치 및 업데이트 매뉴얼</a>
+          </dd>
+        </div>
       </dl>
     </section>
   </main>
