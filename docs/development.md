@@ -1,0 +1,104 @@
+# Dynamic Continent 개발 및 검증
+
+[English README](../README.md) · [한국어 README](../README.ko.md)
+
+명령은 저장소 루트에서 실행합니다. 검증 환경과 이전 데모 링크는 기록 당시 기준입니다.
+
+## 로컬 호스트 빌드
+
+기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요하다.
+
+이 저장소에서 다음 명령으로 현재 Xcode에 맞는 앱을 빌드한다. 외부 패키지 없이 Apple SDK를 사용한다.
+
+```sh
+./scripts/build.sh
+```
+
+마지막 줄의 `.app`을 Finder에서 연다. macOS 27.2용 호스트는 다음 명령으로 바로 실행할 수도 있다.
+
+```sh
+open "build/DerivedData/Build/Products/Debug/Dynamic Continent.app"
+```
+
+## 소스 체크아웃에서 사용량 도우미 연결
+
+아래 도우미 설치 스크립트는 소스 체크아웃에 있습니다. 배포 DMG에서 로컬 Codex 기록을 읽으려면 AI 사용량 설정의 **세션 폴더 연결…**을 사용합니다.
+
+### Codex 연결
+
+Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실행한다. 설치한 도우미는 필요한 때에만 공식 App Server의 `account/rateLimits/read`를 호출하고, 앱에 한도와 관측 시각을 전달한다. 주간 한도만 제공하는 계정도 있다. 설정에서 **연결 해제**를 누르면 이후 조회를 중단한다. 진행 중인 Codex 조회도 중지한다. [Codex App Server](https://developers.openai.com/codex/app-server/)
+
+도우미를 설치하지 않은 경우 설정에서 Codex의 `sessions` 폴더를 직접 선택할 수 있다. 앱은 로컬 한도 이벤트의 관측 시각을 사용한다. 현재 값을 읽지 못한 경우 마지막 조회 시각과 갱신 필요 상태를 표시한다.
+
+### Antigravity와 Claude
+
+로그인한 Mac에서 `./scripts/install-agy-usage-helper.sh` 또는 `./scripts/install-claude-usage-helper.sh`를 실행한다. **설정 → AI 사용량**에서 서비스를 선택해 연결한다. Antigravity는 슬래시 명령이 켜져 있을 때 `agy`의 `/usage`에서 모델 그룹별 잔여량을 가져온다. CLI가 사용량 보고서를 반환하지 않으면 조회 불가로 표시한다. Claude는 Claude Code의 대화형 `/usage`가 표시하는 세션·주간 사용률을 잔여율로 바꿔 표시한다. 계정이 제공하지 않는 기간에는 수치를 만들지 않는다. [Antigravity CLI](https://antigravity.google/docs/cli/headless/) · [Claude Code 명령](https://code.claude.com/docs/en/commands)
+
+기존 Codex·Claude·Antigravity 도우미는 같은 설치 명령을 다시 실행해 업데이트한다. 연결 설정은 유지된다. 새 버전은 macOS의 사용자별 백그라운드 서비스를 통해 조회를 요청하므로 이전의 스크립트 실행 상태가 메뉴 막대에 표시되지 않는다. macOS가 차단하면 **시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램**에서 도우미를 허용한 뒤 설치 명령을 다시 실행한다. 이 조회 경로는 배포용 Dynamic Continent의 서명을 확인한다. Claude와 Antigravity는 앱에서 연결을 해제하면 진행 중인 CLI 조회도 중지한다.
+
+## 업데이트 확인 기록
+
+2026년 11월 25일에 `apps.flyjung.kr` 업데이트 서버의 HTTPS 응답을 확인했습니다. 당시 앱 ZIP은 게시 대기 중이었습니다.
+
+[0.3.9 변경 사항과 검증](release-039.md) · [0.3.10 릴리스 노트](release-0310.md)
+
+## 배포용 디스크 이미지
+
+Developer ID 서명 환경에서 `./scripts/make-dmg.sh`를 실행하면 `build/dist/`에 DMG와 업데이트용 ZIP을 만든다. DMG를 열고 앱을 **응용 프로그램**에 끌어 놓는다. 기존 버전을 교체할 때는 먼저 실행 중인 앱을 종료한다.
+
+공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.10.dmg build/dist/Dynamic-Continent-0.3.10.zip Config/Host.entitlements`로 실행한다.
+
+업데이트를 준비할 때는 `server/scripts/prepare-release.mjs`의 `--zip` 옵션에 검증을 마친 `build/dist/`의 ZIP을 전달한다. 스크립트는 해당 ZIP의 바이트를 그대로 사용한다.
+
+## 빌드와 검증
+
+| 목적 | 실행 방법 |
+| --- | --- |
+| 호스트, Finder 서비스, 시스템 AirDrop | `./scripts/build.sh host` (검증 환경 macOS 27.2.1, Xcode 27.2) |
+| 시스템 Dynamic Island용 WidgetKit 확장 포함 | Xcode 27.3 beta 2(27C5035i)에서 `./scripts/build.sh native` 빌드 확인. 실행 기기는 macOS 27.3 이상 필요 |
+| 날씨 위치 전환·세계 시계 및 고급 설정 | `bash QA/check-weather.sh` · `bash QA/check-world-clock.sh build/world-clock-qa` · `bash QA/check-notch-picker.sh --advanced` |
+| 파일·세션 회귀 검사 | `swift test` |
+| Codex 한도·초기화·로그아웃 검사 | `bash QA/check-codex-usage.sh` |
+| 사용량 백그라운드 서비스 연결·인증·취소와 설치 복구 | `bash QA/check-usage-agent.sh` · `bash QA/check-usage-installation.sh` |
+| 노치·캡슐 간격 및 드롭 판정 | `xcrun swiftc -parse-as-library -swift-version 6 Sources/Host/{DCLocalization,NotchDropPanels,NotchShelfView,NotchShelfTools,NotchShelfDashboard,AIProviderMark,ShelfWorldClock,ShelfPhotoWidget,ShelfCatalog,ShelfWorldClockPicker}.swift QA/NotchLayoutChecks.swift -o /tmp/dc-notch-layout && /tmp/dc-notch-layout` |
+| AirDrop 창과 겹침·드롭 직전 좌표·피드백 복원 | `bash QA/check-notch-picker.sh` |
+| 네이티브 공유·재시도 액션 검사 | `bash QA/NativeShareActionChecks.sh` |
+| AirDrop 정상 종료·취소 때 알림 생략, 앞 앱 복귀 | `python3 QA/check-airdrop-presentation.py` · `bash QA/check-airdrop-focus.sh` |
+| Finder 서비스의 복수 선택·오류 반환 검사 | `xcrun swiftc Sources/Host/DCLocalization.swift Sources/Integration/FinderInputBridge.swift QA/FinderInputChecks.swift -o /tmp/dynamic-continent-finder-checks && /tmp/dynamic-continent-finder-checks` |
+| 일정, 미리 알림, 카메라 | `bash QA/check-agenda.sh build/agenda-qa` · `bash QA/MirrorChecks.sh` |
+| 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |
+| 프롬프터의 편집 단축키, 시스템 캡처 실행 방식 | `bash QA/check-inline-editing.sh` |
+| 업데이트 서명·새 버전 안내·통계 설정 및 철회 | `bash QA/check-app-distribution.sh` |
+| 앱별 통계·관리자 접근·라이선스 발급과 폐기 | `npm --prefix server ci` 후 `npm --prefix server test` · [서버 운영 안내](../server/README.md) · [배포·라이선스 검토](security-review.md) · [0.3.8 통계·운영 검토](security-review-038.md) |
+| 프롬프터를 다시 읽을 때 최근 사용한 앱으로 복귀 | `python3 QA/check-host-reading-memory.py` |
+| 이미지 변환·원본 보존 | `bash QA/check-image-conversion.sh` |
+| 노치 직접 드롭 및 AirDrop 실기 | [카메라 중앙·보관함·시스템 선택창 QA](notch-qa.md) |
+| Finder 서비스와 파일 복구 | [기존 QA 기록과 합성 파일 재현 방법](qa.md) |
+
+이 Mac에 별도로 설치한 베타 Xcode로 네이티브 Release 앱을 빌드하려면 다음 명령을 사용한다.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode-27.3-beta-2.app/Contents/Developer CONFIGURATION=Release ./scripts/build.sh native
+```
+
+개인 기기용 개발 서명을 적용하려면 위 명령에 `DEVELOPMENT_TEAM` 환경 변수로 본인의 Apple Developer 팀 ID를 전달한다. 키체인에 해당 팀의 Apple Development 인증서와 개인 키가 있어야 한다. 팀을 지정하지 않으면 로컬 실행용 ad hoc 서명을 사용한다.
+
+[NotchNook Pro·boring.notch 기능 비교](feature-coverage.md) · [Claude 시각·코드 검토](review-v3.md) · [프롬프터 후속 검토](review-v3-prompter-follow-up.md) · 독립 QA [1차](independent-v3-r1.md), [2차](independent-v3-r2.md), [3차](independent-v3-r3.md), [4차](independent-v3-r4.md) · [이전 버전 검토 기록](review-rounds.md)
+
+## Live Activity와 노치 드롭
+
+Apple의 Mac 시연 영상은 0:54부터 시스템 Live Activity의 모습, 5:38부터 버튼 동작을 보여준다. 앱 소유 드롭 영역에서 받은 파일을 macOS AirDrop에 넘기는 경로는 27.2.1에서도 실행할 수 있다. [Apple 영상 0:54](https://developer.apple.com/videos/play/tech-talks/111467/?time=54) · [Apple 영상 5:38](https://developer.apple.com/videos/play/tech-talks/111467/?time=338) · [NotchNook 공식 데모](https://getnotchnook.com/)
+
+[구현 방식 비교](plan-review.md) · [Live Activity 검증 범위](native.md)
+
+
+## 소개 페이지와 매뉴얼 빌드
+
+소개 페이지와 매뉴얼은 브라우저에서 바로 열 수 있다. 매뉴얼을 수정하면 다음 명령으로 한국어와 영어 HTML 및 배포용 사이트를 만든다. 마지막 명령에는 빈 출력 디렉터리를 지정한다.
+
+```sh
+python3 -m venv build/promo-env
+build/promo-env/bin/pip install Markdown==3.7
+build/promo-env/bin/python scripts/render-manuals.py
+python3 scripts/package-promo.py build/promo-dist --base-url https://underconnor.github.io/dynamic-continent/
+```
