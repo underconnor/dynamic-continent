@@ -1,6 +1,6 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.10 (build 20)**. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.10 (build 21)**. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
@@ -137,7 +137,7 @@ When you use a server, the selected API receives your question, default context,
 
 In **Settings → AI Usage**, connect each service and choose what to show on the shelf. You can turn off **All → Show AI Usage Tab** and continue using the Home widget and Tools tile. If the summary is empty, choose **Settings** to connect a service or select one to display. Choose **Details** for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes **0% remaining**, an unavailable reading, and a previous reading.
 
-The public download does not yet include the Codex, Claude, or Antigravity usage helpers. You can still read Codex usage from local session records. Open **Settings → AI Usage → Codex → Connect Session Folder…** and select your Codex `sessions` folder.
+Installing the Codex, Claude, or Antigravity usage helper requires the private source checkout for Dynamic Continent and the Xcode Command Line Tools. The public DMG cannot install these helpers. You can still read Codex usage from local session records. Open **Settings → AI Usage → Codex → Connect Session Folder…** and select your Codex `sessions` folder.
 
 ### Usage helpers for source builds
 
@@ -147,7 +147,7 @@ The public download does not yet include the Codex, Claude, or Antigravity usage
 | Claude | Sign in to Claude Code and connect Dynamic Continent’s usage helper. It reads the remaining limits displayed by the CLI when available. |
 | Antigravity | Sign in to the `agy` CLI and connect Dynamic Continent’s usage helper. Keep slash commands enabled in the CLI settings. If the CLI does not return a usage report, the app shows usage as unavailable. |
 
-In each service's settings, open **Helper Setup Instructions…** or **Helper Update Instructions…** and use **Copy Install Command**. Run the command in Terminal from the Dynamic Continent source checkout, then return to AI Usage to connect or refresh. Use the same command to update an existing helper. The helper verifies the app's distribution signature before running background checks. If macOS blocks the helper, check **System Settings → General → Login Items & Extensions**. Usage checks read account allowances. **Disconnect** cancels a check in progress and stops further checks.
+With the source checkout and command line tools available, open **Helper Setup Instructions…** or **Helper Update Instructions…** in each service's settings and use **Copy Install Command**. Run the command in Terminal from the source folder, then return to AI Usage to connect or refresh. Use the same command to update an existing helper. The helper verifies the app's distribution signature before running background checks. If macOS blocks the helper, check **System Settings → General → Login Items & Extensions**. Usage checks read account allowances. **Disconnect** cancels a check in progress and stops further checks.
 
 ## Settings, updates, and statistics
 

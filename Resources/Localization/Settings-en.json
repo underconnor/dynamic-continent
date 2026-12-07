@@ -94,7 +94,7 @@
   "%@ 사용량 도우미": "%@ usage helper",
   "설치 명령 복사": "Copy Install Command",
   "닫기": "Close",
-  "Dynamic Continent 소스 저장소에서 이 명령을 실행하세요.\n\n%@\n\n%@ 그런 다음 이 창에서 사용량을 조회하세요.": "Run this command from the Dynamic Continent source checkout.\n\n%@\n\n%@ Then return here to refresh usage.",
+  "DMG로 설치한 앱만으로는 이 도우미를 설치할 수 없습니다. 비공개 소스와 Xcode 명령어 도구가 필요합니다.\n\n소스 폴더에서 실행하세요.\n%@\n\n%@ 그런 다음 이 창에서 사용량을 조회하세요.": "You can’t install this helper from the DMG. Setup requires the private source checkout and Xcode Command Line Tools.\n\nRun in the source folder:\n%@\n\n%@ Then check usage here.",
   "도우미 설치 필요": "Helper required",
   "다른 도구로 교체": "Replace with Another Tool",
   "교체, 순서 변경 및 제거": "Replace, reorder, or remove favorite",

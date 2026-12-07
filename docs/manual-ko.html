@@ -34,7 +34,7 @@
 </div>
 </nav>
     <main id="main" class="guide"><h1 id="dynamic-continent-사용-매뉴얼">Dynamic Continent 사용 매뉴얼</h1>
-<p>이 문서는 Dynamic Continent <strong>0.3.10 빌드 20</strong>을 기준으로 합니다. 기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요합니다. 설치된 앱의 버전과 빌드는 <strong>설정 → 앱 정보</strong>에서 볼 수 있습니다.</p>
+<p>이 문서는 Dynamic Continent <strong>0.3.10 빌드 21</strong>을 기준으로 합니다. 기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요합니다. 설치된 앱의 버전과 빌드는 <strong>설정 → 앱 정보</strong>에서 볼 수 있습니다.</p>
 <p><a href="manual-en.html">English user guide</a> · <a href="promo-ko.html#demo">앱 데모</a></p>
 <h2 id="디스크-이미지에서-설치하기">디스크 이미지에서 설치하기</h2>
 <p>내려받은 DMG를 열고 창에서 <strong>Dynamic Continent</strong>를 <strong>응용 프로그램</strong> 폴더로 끌어 놓습니다. 디스크 이미지를 꺼낸 뒤 응용 프로그램 폴더에서 복사한 앱을 엽니다. 기존 앱을 교체하려면 먼저 실행 중인 앱을 종료합니다. 앱의 설정에서 내려받는 업데이트는 ZIP 형식입니다.</p>
@@ -288,7 +288,7 @@
 
 <h2 id="ai-계정-사용량">AI 계정 사용량</h2>
 <p><strong>설정 → AI 사용량</strong>에서 서비스별 연결과 선반 표시를 고릅니다. <strong>전체</strong> 설정에서 탭을 숨겨도 홈 위젯과 도구는 따로 사용할 수 있습니다. 표시할 서비스가 없으면 요약의 <strong>설정</strong>에서 서비스를 연결하거나 표시할 서비스를 고릅니다. <strong>상세 보기</strong>에서 제공된 기간, 초기화 시각, 마지막 조회 시각을 봅니다. 기간별 데이터가 없는 계정은 제공된 구간만 표시됩니다. <strong>0% 남음</strong>, 조회 불가, 이전 조회 기록은 서로 다른 상태입니다.</p>
-<p>공개 다운로드에는 Codex, Claude, Antigravity 사용량 도우미가 아직 포함되어 있지 않습니다. Codex 사용량은 로컬 세션 기록으로 확인할 수 있습니다. <strong>설정 → AI 사용량 → Codex → 세션 폴더 연결…</strong>에서 Codex의 <code>sessions</code> 폴더를 선택하세요.</p>
+<p>Codex, Claude, Antigravity 사용량 도우미를 설치하려면 Dynamic Continent 비공개 소스와 Xcode 명령어 도구가 필요합니다. 공개 DMG로 설치한 앱만으로는 도우미를 설치할 수 없습니다. Codex 사용량은 로컬 세션 기록으로 확인할 수 있습니다. <strong>설정 → AI 사용량 → Codex → 세션 폴더 연결…</strong>에서 Codex의 <code>sessions</code> 폴더를 선택하세요.</p>
 <h3 id="소스에서-빌드할-때-사용하는-도우미">소스에서 빌드할 때 사용하는 도우미</h3>
 <table>
 <thead>
@@ -312,7 +312,7 @@
 </tr>
 </tbody>
 </table>
-<p>제공자 설정의 <strong>도우미 설치 안내…</strong> 또는 <strong>도우미 업데이트 안내…</strong>에서 <strong>설치 명령 복사</strong>를 누릅니다. Dynamic Continent 소스 저장소 폴더에서 터미널로 명령을 실행한 뒤, AI 사용량 설정으로 돌아가 연결하거나 새로고침합니다. 기존 도우미도 같은 명령으로 업데이트합니다. 도우미는 배포용 앱 서명을 확인한 뒤 백그라운드에서 조회합니다. macOS가 백그라운드 실행을 차단하면 <strong>시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램</strong>에서 해당 도우미를 확인합니다. 사용량 조회는 계정 한도를 읽습니다. <strong>연결 해제</strong>는 이후 조회와 진행 중인 요청을 중단합니다.</p>
+<p>소스와 명령어 도구를 갖췄다면 제공자 설정의 <strong>도우미 설치 안내…</strong> 또는 <strong>도우미 업데이트 안내…</strong>에서 <strong>설치 명령 복사</strong>를 누릅니다. 소스 폴더에서 터미널로 명령을 실행한 뒤 AI 사용량 설정으로 돌아가 연결하거나 새로고침합니다. 기존 도우미도 같은 명령으로 업데이트합니다. 도우미는 배포용 앱 서명을 확인한 뒤 백그라운드에서 조회합니다. macOS가 백그라운드 실행을 차단하면 <strong>시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램</strong>에서 해당 도우미를 확인합니다. 사용량 조회는 계정 한도를 읽습니다. <strong>연결 해제</strong>는 이후 조회와 진행 중인 요청을 중단합니다.</p>
 <h2 id="설정과-권한-찾아보기">설정과 권한 찾아보기</h2>
 <table>
 <thead>

@@ -665,7 +665,7 @@ private extension View {
             }
             Button(DCText("닫기"), role: .cancel) {}
         } message: {
-            Text(DCText("Dynamic Continent 소스 저장소에서 이 명령을 실행하세요.\n\n%@\n\n%@ 그런 다음 이 창에서 사용량을 조회하세요.", installCommand, loginHint))
+            Text(DCText("DMG로 설치한 앱만으로는 이 도우미를 설치할 수 없습니다. 비공개 소스와 Xcode 명령어 도구가 필요합니다.\n\n소스 폴더에서 실행하세요.\n%@\n\n%@ 그런 다음 이 창에서 사용량을 조회하세요.", installCommand, loginHint))
         }
     }
 }
