@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dynamic Continent — Your shelf beneath the Island</title>
-  <meta name="description" content="Download the free Dynamic Continent 0.3.10 app for Mac and explore its shelf beneath Dynamic Island in the web demo.">
+  <meta name="description" content="Download Dynamic Continent for Mac. Keep your calendar, files, and tools on a shelf beneath Dynamic Island.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Dynamic Continent — Your shelf beneath the Island">
-  <meta property="og:description" content="Download the free Dynamic Continent 0.3.10 app for Mac and explore its shelf beneath Dynamic Island in the web demo.">
+  <meta property="og:description" content="Download Dynamic Continent for Mac. Keep your calendar, files, and tools on a shelf beneath Dynamic Island.">
   <meta name="twitter:card" content="summary_large_image">
   <!-- public-page-metadata -->
   <link rel="icon" href="media/app-icon.png">
@@ -17,18 +17,6 @@
 </head>
 <body class="product" id="top">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="site-header">
-    <div class="navbar wrap">
-      <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="35" height="35">Dynamic Continent</a>
-      <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>
-        <span>Download for Mac</span> <span class="format">0.3.10 · DMG · 3.8 MB</span>
-      </a>
-      <nav class="nav-links" aria-label="Site navigation">
-        <div class="nav-pages"><a href="#features">Features</a><a href="#media">Media kit</a><a href="manual-en.html">User guide</a></div>
-        <div class="language" role="group" aria-label="Language"><a href="promo-en.html" lang="en" hreflang="en" data-language="en" aria-current="page">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko">한국어</a></div>
-      </nav>
-    </div>
-  </header>
   <main id="main" tabindex="-1">
     <div class="story" id="features">
       <div class="feature-stage" data-scene="device-position">
@@ -37,9 +25,7 @@
             <div class="display-art" aria-hidden="true"></div>
             <div class="island-rig">
               <span class="island island-static" aria-hidden="true"></span>
-              <button class="island" id="demo-island" type="button" aria-label="Dynamic Island demo" aria-describedby="island-hint" aria-controls="demo-shelf" aria-expanded="false" hidden></button>
-              <p class="island-hint" id="island-hint"><span>Point at or click Dynamic Island to open the shelf.</span><span>Tap Dynamic Island to open the shelf.</span></p>
-              <p class="island-demo-label">Web demo</p>
+              <button class="island" id="demo-island" type="button" aria-label="Dynamic Island demo" aria-controls="demo-shelf" aria-expanded="false" hidden></button>
               <div class="shelf" id="demo-shelf" aria-hidden="true" inert>
                 <div class="shelf-boards">
                   <div class="shelf-capture" id="shelf-panel-home" role="tabpanel" aria-labelledby="shelf-tab-home">
@@ -64,7 +50,7 @@
             </div>
             <div class="stage-copy">
               <div class="stage-intro">
-                <p class="eyebrow">For the OLED MacBook Pro</p>
+                <p class="eyebrow">Dynamic Continent</p>
                 <h1>Your shelf beneath<br>the Island</h1>
                 <p id="app-description">Calendar, files, and tools in one place.</p>
               </div>
@@ -72,6 +58,14 @@
             </div>
           </div>
         </div>
+        <section class="release" id="release" aria-label="Download">
+          <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>Download for Mac</a>
+          <p class="release-version" id="release-version">0.3.10 · DMG · 3.8 MB · Free</p>
+          <details class="release-requirements">
+            <summary>Requirements and supported Macs<span class="disclosure-icon" aria-hidden="true"></span></summary>
+            <p>Requires a Mac with Apple silicon and <span id="release-os">macOS 27.2 or later</span>. Built and tested on a MacBook Pro with an M5 Pro chip and the PROLED XDR display, running macOS 27.2.1. Other MacBook models with a notch are supported by design but not yet verified on a device.</p>
+          </details>
+        </section>
         <nav class="scene-nav" aria-label="Demo scenes"><a href="#device-position">The Island</a><a href="#dashboard">Home</a><a href="#files">Files</a><a href="#tools">Find a Tool</a><a href="#converter">Unit Converter</a><a href="#ask-ai-demo">Ask AI</a></nav>
       </div>
 
@@ -120,7 +114,7 @@
           <div class="scene-copy">
             <p class="eyebrow">Ask AI</p>
             <h2 id="ask-ai-demo-title">Ask and copy the reply</h2>
-            <p>Enable Ask AI in Labs to ask your connected model a question. <a class="scene-guide" href="manual-en.html#ask-ai">Connect an AI model</a></p>
+            <p>Enable Ask AI in Labs to ask your connected model a question.</p>
             <p class="capture-note">Sample question · Simulated reply</p>
           </div>
           <figure class="scene-image"><img src="media/v0310-site/ask-ai-en.webp" srcset="media/v0310-site/ask-ai-en-1x.webp 1x, media/v0310-site/ask-ai-en.webp 2x" width="460" height="226" alt="Ask AI showing a sample question, a simulated reply, and the Copy button" loading="lazy" decoding="async"></figure>
@@ -143,73 +137,13 @@
       </figure>
     </section>
 
-    <section class="press" id="media" aria-labelledby="press-title">
-      <div class="wrap">
-        <div class="press-head"><div><h2 id="press-title">Media kit</h2><p>Korean and English captures, original recordings, and the app icon.</p></div>
-          <a class="button primary" href="media/v0310-site/press-kit-v0310.zip" download>Download media kit <span class="format">ZIP · 53.4 MB</span></a>
-        </div>
-        <div class="press-terms">
-          <p>This ZIP contains the media kit. Get the free Mac app in <a href="#release">Download and install</a>.</p>
-          <p>Jiwon Jung grants a non-exclusive, royalty-free permission to reproduce and publish the files listed under “Licensed assets” for editorial coverage of Dynamic Continent. Credit “Dynamic Continent · 정지원 (flyjung.kr).” Proportional resizing and cropping that preserves the meaning and credit are permitted. This permission covers only rights held by Jiwon Jung. It excludes third-party names, logos, interface elements, audio, fonts, and datasets, and does not allow endorsement claims, paid advertising, or standalone redistribution. All other rights are reserved.</p>
-          <p><strong>Licensed assets</strong> · The app icon (<code>brand/</code>), the Dynamic Continent screen captures and films in this kit, and the project text in <code>README.md</code>. The gallery downloads below are covered by the same terms. The kit grants no rights to third-party names, marks, or interface elements that appear in the captures.</p>
-          <p>The kit contains the 0.3.10 shoot. The site still shows the 0.3.9 hardware photo and press artwork, the 0.3.6 Calendar capture, and the 0.3.8 Ask AI mock.</p>
-        </div>
-        <div class="gallery" role="group" aria-label="Media downloads">
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-dashboard-en.webp">
-            <img src="media/v0310-site/reshoot/gallery-dashboard-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Home dashboard</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-files-en.webp">
-            <img src="media/v0310-site/reshoot/gallery-files-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>File tray</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-tools-en.webp">
-            <img src="media/v0310-site/reshoot/gallery-tools-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Tools board</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-search-en.webp">
-            <img src="media/v0310-site/reshoot/gallery-search-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Find a Tool</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-detail-en.webp">
-            <img src="media/v0310-site/reshoot/gallery-detail-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>Unit Converter</span>
-          </a>
-          <a class="press-item" href="media/v039/social/landscape-en.png">
-            <img src="media/v0310-site/landscape-preview-en.webp" width="920" height="483" loading="lazy" decoding="async" alt="">
-            <span>Landscape artwork · 0.3.9</span>
-          </a>
-        </div>
-      </div>
-    </section>
-
-    <section class="release wrap" id="release" aria-labelledby="release-title">
-      <h2 id="release-title">Download and install</h2>
-      <dl class="release-list">
-        <div><dt>Supported Macs</dt><dd>Requires a Mac with Apple silicon and <span id="release-os">macOS 27.2 or later</span>. Built and tested on a MacBook Pro with an M5 Pro chip and the PROLED XDR display, running macOS 27.2.1. Other MacBook models with a notch are supported by design but not yet verified on a device.</dd></div>
-        <div class="release-installer">
-          <dt>Free download</dt>
-          <dd>
-            <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>
-              <span>Download for Mac</span> <span class="format">0.3.10 · DMG · 3.8 MB</span>
-            </a>
-            <p>Mac utility · Build 21 · Notarized by Apple · <span id="release-file-size">3753611 bytes</span></p>
-            <label for="release-sha256">SHA-256</label>
-            <textarea class="release-checksum" id="release-sha256" rows="2" readonly spellcheck="false" dir="ltr">b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4</textarea>
-            <ol class="install-steps">
-              <li>Open the downloaded disk image (.dmg).</li>
-              <li>Drag Dynamic Continent to Applications.</li>
-              <li>Eject the disk image and open Dynamic Continent from Applications.</li>
-            </ol>
-            <a href="manual-en.html#install-from-a-disk-image">Installation and updates in the user guide</a>
-          </dd>
-        </div>
-      </dl>
-    </section>
   </main>
   <footer class="site-footer"><div class="wrap">
     <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
-    <nav aria-label="Site navigation"><a href="manual-en.html">User guide</a><a href="#top">Back to top</a></nav>
+    <nav aria-label="Links and language">
+      <a href="https://github.com/underconnor/dynamic-continent">GitHub</a>
+      <div class="language"><a href="promo-en.html" lang="en" hreflang="en" data-language="en" aria-current="page">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko">한국어</a></div>
+    </nav>
   </div><div class="wrap legal-notice">
     <p>Dynamic Continent is independently developed by Jiwon Jung (flyjung.kr). It is not affiliated with, sponsored by, or endorsed by Apple. AirDrop, Dynamic Island, Finder, Mac, MacBook, MacBook Pro, and macOS are trademarks of Apple Inc., registered in the U.S. and other countries and regions. Other marks belong to their respective owners.</p>
   </div></footer>

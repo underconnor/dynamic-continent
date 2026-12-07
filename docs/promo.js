@@ -40,21 +40,9 @@ if (story) {
   const tabs = [...shelf.querySelectorAll('[role="tab"]')];
   const steps = [...story.querySelectorAll(".story-steps .scene")];
   const sceneLinks = [...story.querySelectorAll(".scene-nav a")];
-  const featureAnchors = [...steps, ...document.querySelectorAll("#demo, #media, #release")];
+  const featureAnchors = [...steps, document.querySelector("#demo")];
   const intro = story.querySelector(".stage-intro");
   const copy = story.querySelector(".stage-scene-copy");
-  const guide = story.querySelector(".story-steps .scene-guide");
-  const guideStep = guide.closest(".scene");
-  // The original supplies reading and tab order. This copy serves pointer input on the stage.
-  const stageGuide = guide.cloneNode(true);
-  stageGuide.hidden = true;
-  stageGuide.tabIndex = -1;
-  stageGuide.setAttribute("aria-hidden", "true");
-  stageGuide.addEventListener("mousedown", (event) => event.preventDefault());
-  copy.after(stageGuide);
-  guide.addEventListener("focus", () => {
-    if (stage.dataset.scene !== guideStep.id) guideStep.scrollIntoView();
-  });
   let selectedTab = 0;
   let activeStep = -1;
   let openSource = "";
@@ -152,7 +140,6 @@ if (story) {
 
     intro.classList.toggle("visually-hidden", index !== 0);
     copy.hidden = index === 0;
-    stageGuide.hidden = step !== guideStep;
     if (index === 0) {
       const previouslyFocused = shelf.contains(document.activeElement);
       showTabs(selectedTab);
@@ -168,7 +155,6 @@ if (story) {
       showDetail();
       const sceneCopy = step.querySelector(".scene-copy").cloneNode(true);
       sceneCopy.querySelector("h2").removeAttribute("id");
-      sceneCopy.querySelector(".scene-guide")?.remove();
       copy.replaceChildren(sceneCopy);
     }
     if (index > 0) {
@@ -218,7 +204,8 @@ if (story) {
   story.querySelector(".island-static").hidden = true;
   island.hidden = false;
   if (location.hash) {
-    const anchor = featureAnchors.find((item) => `#${item.id}` === location.hash);
+    const anchor = location.hash === "#release" ? document.querySelector("#release")
+      : featureAnchors.find((item) => `#${item.id}` === location.hash);
     // The fallback and sticky layout assign different positions to the same anchors.
     if (anchor) anchor.scrollIntoView();
   }

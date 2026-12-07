@@ -11,17 +11,15 @@
   <a href="https://underconnor.github.io/dynamic-continent/download/Dynamic-Continent-0.3.10.dmg"><img alt="DMG 다운로드" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
 
-<p align="center"><img src="docs/media/v0310-site/reshoot/gallery-dashboard-ko.webp" alt="예시 날짜, 파리 시각, 빠른 메모, 최근 파일을 보여 주는 홈 선반" width="760"></p>
+<p align="center"><img src="docs/media/v0310-site/reshoot/readme-hero-ko.gif" alt="다이내믹 아일랜드 아래로 선반이 열리고 홈, 파일, 도구 탭이 차례로 표시됩니다." width="760"></p>
 
 ## 다운로드
 
-[![다운로드 페이지 열기](https://img.shields.io/badge/다운로드%20페이지-Dynamic%20Continent-1558c9?style=for-the-badge)](https://underconnor.github.io/dynamic-continent/promo-ko.html#release)
+[![다운로드 페이지 열기](https://img.shields.io/badge/다운로드%20페이지-Dynamic%20Continent-1558c9?style=for-the-badge)](https://underconnor.github.io/dynamic-continent/promo-ko.html)
 
 [DMG 바로 받기](https://underconnor.github.io/dynamic-continent/download/Dynamic-Continent-0.3.10.dmg) · [GitHub 릴리스](https://github.com/underconnor/dynamic-continent/releases) (저장소 접근 권한 필요)
 
-0.3.10 · DMG · 3.8 MB (3753611 바이트) · 빌드 21 · 무료 다운로드 · Apple 공증 완료
-
-**SHA-256** `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
+0.3.10 · DMG · 3.8 MB
 
 ## 주요 기능
 
@@ -103,4 +101,4 @@ Dynamic Continent는 무료로 다운로드할 수 있습니다. 소스는 비�
 
 Dynamic Continent는 정지원(flyjung.kr)이 독립적으로 개발한 앱입니다. Apple, OpenAI, Anthropic, Google, Spotify 및 그 밖에 언급된 서비스 제공업체와 제휴 관계가 없으며, 이들의 후원이나 승인을 받지 않았습니다. AirDrop, Apple, Apple Music, Dynamic Island, Finder, Keychain, Live Activities, Mac, MacBook, MacBook Pro, macOS 및 Spotlight는 미국과 기타 국가 및 지역에 등록된 Apple Inc.의 상표입니다. Apple Intelligence는 Apple Inc.의 상표입니다. 기타 상표는 각 권리자에게 속합니다.
 
-[미디어 키트 이용 안내](https://underconnor.github.io/dynamic-continent/promo-ko.html#media) · [날씨 데이터 출처](docs/manual-ko.md#날씨-위치)
+[날씨 데이터 출처](docs/manual-ko.md#날씨-위치)

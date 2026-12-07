@@ -7,8 +7,8 @@ SHA-256 `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
 
 ## Product and download
 
-- [English product page](promo-en.html): Interactive shelf demonstration and release information.
-- [한국어 제품 소개](promo-ko.html): 선반 데모와 릴리스 정보.
+- [English product page](promo-en.html): Interactive shelf, download, and supported Macs.
+- [한국어 제품 소개](promo-ko.html): 조작해 볼 수 있는 선반, 다운로드 및 지원 기기.
 - [Notarized DMG](download/Dynamic-Continent-0.3.10.dmg): Drag the app to Applications.
 - [Full product reference (English and Korean)](llms-full.txt): Features, setup, supported hardware, limits, and FAQ.
 

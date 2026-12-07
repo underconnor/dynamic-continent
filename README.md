@@ -11,17 +11,15 @@
   <a href="https://underconnor.github.io/dynamic-continent/download/Dynamic-Continent-0.3.10.dmg"><img alt="Download DMG" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
 
-<p align="center"><img src="docs/media/v0310-site/reshoot/gallery-dashboard-en.webp" alt="Dynamic Continent Home shelf showing a sample date, Paris time, a quick note, and a recent file" width="760"></p>
+<p align="center"><img src="docs/media/v0310-site/reshoot/readme-hero-en.gif" alt="Dynamic Continent opens below Dynamic Island and switches from Home to Files and Tools" width="760"></p>
 
 ## Download
 
-[![Open the download page](https://img.shields.io/badge/Download%20page-Dynamic%20Continent-1558c9?style=for-the-badge)](https://underconnor.github.io/dynamic-continent/promo-en.html#release)
+[![Open the download page](https://img.shields.io/badge/Download%20page-Dynamic%20Continent-1558c9?style=for-the-badge)](https://underconnor.github.io/dynamic-continent/promo-en.html)
 
 [Direct DMG download](https://underconnor.github.io/dynamic-continent/download/Dynamic-Continent-0.3.10.dmg) · [GitHub Releases](https://github.com/underconnor/dynamic-continent/releases) (requires repository access)
 
-0.3.10 · DMG · 3.8 MB (3753611 bytes) · Build 21 · Free download · Notarized by Apple
-
-**SHA-256** `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
+0.3.10 · DMG · 3.8 MB
 
 ## Features
 
@@ -103,4 +101,4 @@ Dynamic Continent is free to download. Its source is closed.
 
 Dynamic Continent is independently developed by Jiwon Jung (flyjung.kr). It is not affiliated with, sponsored by, or endorsed by Apple, OpenAI, Anthropic, Google, Spotify, or the other service providers mentioned here. AirDrop, Apple, Apple Music, Dynamic Island, Finder, Keychain, Live Activities, Mac, MacBook, MacBook Pro, macOS, and Spotlight are trademarks of Apple Inc., registered in the U.S. and other countries and regions. Apple Intelligence is a trademark of Apple Inc. Other marks belong to their respective owners.
 
-[Media kit terms](https://underconnor.github.io/dynamic-continent/promo-en.html#media) · [Weather data credits](docs/manual-en.md#choose-the-weather-location)
+[Weather data credits](docs/manual-en.md#choose-the-weather-location)

@@ -20,15 +20,14 @@ PAGES = INDEXABLE | {"404.html"}
 LLMS_FILES = {"llms.txt", "llms-full.txt"}
 STATIC = {"promo.css", "manual.css", "promo.js", "manual-en.md", "manual-ko.md"} | LLMS_FILES
 PUBLIC_MEDIA = {".png", ".webp", ".avif", ".mp4", ".gif", ".vtt"}
-PRESS_KIT = "media/v0310-site/press-kit-v0310.zip"
+SOCIAL_IMAGES = {language: f"media/v039/social/landscape-{language}.png" for language in ("en", "ko")}
 APP_VERSION = "0.3.10"
 APP_INSTALLER = f"download/Dynamic-Continent-{APP_VERSION}.dmg"
 PUBLIC_METADATA = "<!-- public-page-metadata -->"
 ALTERNATE_HREF = re.compile(r'^  <link rel="alternate" hreflang="[^"]+" href="[^"]+">\n', re.MULTILINE)
 MARKDOWN_LINK = re.compile(r'(\[[^\]\n]+\]\()([^\s)]+)(\))')
 DOWNLOAD_DETAILS = re.compile(
-    r'<a class="[^"]*\bapp-download\b[^"]*" href="([^"]+)"[^>]*>.*?<span class="format">([^<]+)</span>',
-    re.DOTALL,
+    r'<a class="[^"]*\bapp-download\b[^"]*" href="([^"]+)"',
 )
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 XHTML_NS = "http://www.w3.org/1999/xhtml"
@@ -74,21 +73,25 @@ def validate_download_copy(pages, installer):
     checksum = sha256(installer).hexdigest()
     sizes = {"en": f"{len(installer)} bytes", "ko": f"{len(installer)} 바이트"}
     button = f"{APP_VERSION} · DMG · {len(installer) / 1_000_000:.1f} MB"
-    for language, size in sizes.items():
+    for language in sizes:
         relative = PROMO[language]
         page = pages[relative]
-        if fact(page, r'<textarea[^>]* id="release-sha256"[^>]*>([^<]+)</textarea>') != checksum:
-            raise ValueError(f"{relative}: SHA-256 differs from {APP_INSTALLER}. Expected {checksum}.")
-        if (fact(page, r'<span id="release-file-size">([^<]+)</span>') != size
-                or DOWNLOAD_DETAILS.findall(page) != [(APP_INSTALLER, button)] * 2):
-            raise ValueError(f"{relative}: DMG size or download link differs. Expected {button} ({size}).")
-    readme_and_llms = (
-        (DOCS.parent / "README.md", ("en",)),
-        (DOCS.parent / "README.ko.md", ("ko",)),
+        free_label = "무료" if language == "ko" else "Free"
+        release = f"{button} · {free_label}"
+        if (fact(page, r'<p[^>]* id="release-version"[^>]*>([^<]+)</p>') != release
+                or DOWNLOAD_DETAILS.findall(page) != [APP_INSTALLER]):
+            raise ValueError(f"{relative}: DMG size, price label or download link differs. Expected {release}.")
+
+    for name in ("README.md", "README.ko.md"):
+        copy = (DOCS.parent / name).read_text(encoding="utf-8")
+        if re.findall(r'^\d+\.\d+\.\d+ · DMG · [^\n]+$', copy, re.MULTILINE) != [button]:
+            raise ValueError(f"{name}: DMG size differs. Expected {button}.")
+
+    llms = (
         (DOCS / "llms.txt", ("en",)),
         (DOCS / "llms-full.txt", ("en", "ko")),
     )
-    for path, languages in readme_and_llms:
+    for path, languages in llms:
         copy = path.read_text(encoding="utf-8")
         if re.findall(r'^[^\n]*SHA-256(?:\*\*)? `([^`]+)`', copy, re.MULTILINE) != [checksum] * len(languages):
             raise ValueError(f"{path.name}: SHA-256 differs from {APP_INSTALLER}. Expected {checksum}.")
@@ -123,7 +126,7 @@ def app_schema(page, source, base, checksum, size):
              "downloadUrl": download, "fileSize": size,
              "encoding": {"@type": "MediaObject", "contentUrl": download, "contentSize": size, "sha256": checksum,
                           "encodingFormat": "application/x-apple-diskimage"},
-             "screenshot": urljoin(base, f"media/v0310-site/reshoot/gallery-dashboard-{language}.webp"),
+             "screenshot": urljoin(base, f"media/v0310-site/reshoot/home-{language}.webp"),
              "inLanguage": language},
         ],
     }
@@ -148,7 +151,7 @@ def render_page(relative, source, base_url, checksum, size):
         if relative.startswith(("promo-", "manual-")):
             language = relative.removesuffix(".html").rsplit("-", 1)[1]
             if base_url:
-                image = escape(urljoin(base, f"media/v039/social/landscape-{language}.png"), quote=True)
+                image = escape(urljoin(base, SOCIAL_IMAGES[language]), quote=True)
                 tags += [f'<meta property="og:image" content="{image}">', f'<meta name="twitter:image" content="{image}">']
         if relative.startswith("manual-"):
             intro = re.search(r'<main\b[^>]*>.*?<p\b[^>]*>(.*?)</p>', source, re.DOTALL)
@@ -215,6 +218,8 @@ def package(destination, base_url=None):
     checksum, size = validate_download_copy(pages, installer)
 
     files = PAGES | STATIC | {APP_INSTALLER}
+    if base_url:
+        files.update(SOCIAL_IMAGES.values())
     for pattern in ("google*.html", "naver*.html"):
         files.update(path.name for path in DOCS.glob(pattern) if path.is_file() and not path.is_symlink())
     for page, source in pages.items():
@@ -225,7 +230,7 @@ def package(destination, base_url=None):
                 continue
             candidate = (DOCS / path).resolve(strict=True)
             is_media = (path.startswith("media/") and candidate.is_relative_to(DOCS / "media")
-                        and (candidate.suffix in PUBLIC_MEDIA or path == PRESS_KIT))
+                        and candidate.suffix in PUBLIC_MEDIA)
             if is_media:
                 files.add(path)
             else:

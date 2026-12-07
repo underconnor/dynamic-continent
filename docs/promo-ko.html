@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dynamic Continent — 아일랜드 아래 나만의 선반</title>
-  <meta name="description" content="Mac용 Dynamic Continent 0.3.10을 무료로 내려받고, 다이내믹 아일랜드 아래에 열리는 선반을 웹 데모로 살펴보세요.">
+  <meta name="description" content="Mac용 Dynamic Continent를 무료로 내려받으세요. 다이내믹 아일랜드 아래 선반에서 일정과 파일, 도구를 열 수 있습니다.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Dynamic Continent — 아일랜드 아래 나만의 선반">
-  <meta property="og:description" content="Mac용 Dynamic Continent 0.3.10을 무료로 내려받고, 다이내믹 아일랜드 아래에 열리는 선반을 웹 데모로 살펴보세요.">
+  <meta property="og:description" content="Mac용 Dynamic Continent를 무료로 내려받으세요. 다이내믹 아일랜드 아래 선반에서 일정과 파일, 도구를 열 수 있습니다.">
   <meta name="twitter:card" content="summary_large_image">
   <!-- public-page-metadata -->
   <link rel="icon" href="media/app-icon.png">
@@ -17,18 +17,6 @@
 </head>
 <body class="product" id="top">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
-  <header class="site-header">
-    <div class="navbar wrap">
-      <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="35" height="35">Dynamic Continent</a>
-      <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>
-        <span>Mac용 다운로드</span> <span class="format">0.3.10 · DMG · 3.8 MB</span>
-      </a>
-      <nav class="nav-links" aria-label="사이트 메뉴">
-        <div class="nav-pages"><a href="#features">기능</a><a href="#media">미디어 키트</a><a href="manual-ko.html">사용 매뉴얼</a></div>
-        <div class="language" role="group" aria-label="언어"><a href="promo-en.html" lang="en" hreflang="en" data-language="en">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko" aria-current="page">한국어</a></div>
-      </nav>
-    </div>
-  </header>
   <main id="main" tabindex="-1">
     <div class="story" id="features">
       <div class="feature-stage" data-scene="device-position">
@@ -37,9 +25,7 @@
             <div class="display-art" aria-hidden="true"></div>
             <div class="island-rig">
               <span class="island island-static" aria-hidden="true"></span>
-              <button class="island" id="demo-island" type="button" aria-label="다이내믹 아일랜드 데모" aria-describedby="island-hint" aria-controls="demo-shelf" aria-expanded="false" hidden></button>
-              <p class="island-hint" id="island-hint"><span>다이내믹 아일랜드에 포인터를 올리거나 클릭해 선반을 여세요.</span><span>다이내믹 아일랜드를 탭해 선반을 여세요.</span></p>
-              <p class="island-demo-label">웹 데모</p>
+              <button class="island" id="demo-island" type="button" aria-label="다이내믹 아일랜드 데모" aria-controls="demo-shelf" aria-expanded="false" hidden></button>
               <div class="shelf" id="demo-shelf" aria-hidden="true" inert>
                 <div class="shelf-boards">
                   <div class="shelf-capture" id="shelf-panel-home" role="tabpanel" aria-labelledby="shelf-tab-home">
@@ -64,7 +50,7 @@
             </div>
             <div class="stage-copy">
               <div class="stage-intro">
-                <p class="eyebrow">OLED MacBook Pro용</p>
+                <p class="eyebrow">Dynamic Continent</p>
                 <h1>아일랜드 아래<br>나만의 선반</h1>
                 <p id="app-description">일정과 파일, 도구를 한곳에서.</p>
               </div>
@@ -72,6 +58,14 @@
             </div>
           </div>
         </div>
+        <section class="release" id="release" aria-label="다운로드">
+          <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>Mac용 다운로드</a>
+          <p class="release-version" id="release-version">0.3.10 · DMG · 3.8 MB · 무료</p>
+          <details class="release-requirements">
+            <summary>시스템 요구 사항 및 지원 기기<span class="disclosure-icon" aria-hidden="true"></span></summary>
+            <p>Apple silicon이 탑재된 Mac과 <span id="release-os">macOS 27.2 이상</span>이 필요합니다. M5 Pro와 PROLED XDR 디스플레이를 탑재한 MacBook Pro(macOS 27.2.1)에서 만들고 테스트했습니다. 다른 노치형 MacBook도 지원하도록 설계했지만, 실제 기기에서는 아직 확인하지 못했습니다.</p>
+          </details>
+        </section>
         <nav class="scene-nav" aria-label="데모 장면"><a href="#device-position">아일랜드</a><a href="#dashboard">홈</a><a href="#files">파일</a><a href="#tools">도구 찾기</a><a href="#converter">단위 변환</a><a href="#ask-ai-demo">AI에게 묻기</a></nav>
       </div>
 
@@ -120,7 +114,7 @@
           <div class="scene-copy">
             <p class="eyebrow">AI에게 묻기</p>
             <h2 id="ask-ai-demo-title">질문하고 답을 복사하세요</h2>
-            <p>실험실에서 기능을 켜고, 연결한 모델에 질문하세요. <a class="scene-guide" href="manual-ko.html#ai에게-묻기">AI 연결 방법</a></p>
+            <p>실험실에서 기능을 켜고, 연결한 모델에 질문하세요.</p>
             <p class="capture-note">예시 질문 · 모의 응답</p>
           </div>
           <figure class="scene-image"><img src="media/v0310-site/ask-ai-ko.webp" srcset="media/v0310-site/ask-ai-ko-1x.webp 1x, media/v0310-site/ask-ai-ko.webp 2x" width="460" height="226" alt="예시 질문에 대한 모의 응답과 복사 버튼이 표시된 AI에게 묻기 화면" loading="lazy" decoding="async"></figure>
@@ -143,73 +137,13 @@
       </figure>
     </section>
 
-    <section class="press" id="media" aria-labelledby="press-title">
-      <div class="wrap">
-        <div class="press-head"><div><h2 id="press-title">미디어 키트</h2><p>한·영 화면과 녹화 원본, 앱 아이콘.</p></div>
-          <a class="button primary" href="media/v0310-site/press-kit-v0310.zip" download>미디어 키트 받기 <span class="format">ZIP · 53.4 MB</span></a>
-        </div>
-        <div class="press-terms">
-          <p>이 ZIP은 미디어 키트입니다. 무료 Mac 앱은 <a href="#release">다운로드 및 설치</a>에서 받으세요.</p>
-          <p>정지원은 ‘이용 허락 자료’ 목록에 적힌 파일을 Dynamic Continent에 관한 기사, 리뷰 등 편집 콘텐츠에 복제·게시할 수 있도록 비독점적·무상으로 허락합니다. 출처는 “Dynamic Continent · 정지원 (flyjung.kr)”으로 표기해 주세요. 자료의 의미와 출처를 유지하는 범위에서 크기 조정과 자르기가 가능합니다. 허락 범위는 정지원이 보유한 권리에 한합니다. 제3자의 이름, 로고, UI 요소, 음원, 글꼴 및 데이터는 제외합니다. 제휴나 승인을 암시하는 사용, 유료 광고, 파일 자체의 재배포는 허용하지 않습니다. 그 밖의 권리는 권리자에게 있습니다.</p>
-          <p><strong>이용 허락 자료</strong> · 앱 아이콘(<code>brand/</code>), 이 키트에 담긴 Dynamic Continent 화면 캡처와 영상, <code>README.md</code>의 설명문. 아래 갤러리에서 받는 파일에도 같은 이용 조건이 적용됩니다. 캡처에 보이는 제3자의 이름, 상표 및 UI 요소에는 이 키트의 이용 허락이 적용되지 않습니다.</p>
-          <p>키트에는 0.3.10 촬영분이 들어 있습니다. 사이트의 기기 위치 사진과 홍보 이미지는 0.3.9, 캘린더 화면은 0.3.6, AI에게 묻기 모의 화면은 0.3.8입니다.</p>
-        </div>
-        <div class="gallery" role="group" aria-label="미디어 파일">
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-dashboard-ko.webp">
-            <img src="media/v0310-site/reshoot/gallery-dashboard-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>홈 대시보드</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-files-ko.webp">
-            <img src="media/v0310-site/reshoot/gallery-files-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>파일 보관함</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-tools-ko.webp">
-            <img src="media/v0310-site/reshoot/gallery-tools-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>도구 바로가기</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-search-ko.webp">
-            <img src="media/v0310-site/reshoot/gallery-search-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>도구 찾기</span>
-          </a>
-          <a class="press-item" href="media/v0310-site/reshoot/gallery-detail-ko.webp">
-            <img src="media/v0310-site/reshoot/gallery-detail-ko.webp" width="1280" height="800" loading="lazy" decoding="async" alt="">
-            <span>단위 변환</span>
-          </a>
-          <a class="press-item" href="media/v039/social/landscape-ko.png">
-            <img src="media/v0310-site/landscape-preview-ko.webp" width="920" height="483" loading="lazy" decoding="async" alt="">
-            <span>가로 홍보 이미지 · 0.3.9</span>
-          </a>
-        </div>
-      </div>
-    </section>
-
-    <section class="release wrap" id="release" aria-labelledby="release-title">
-      <h2 id="release-title">다운로드 및 설치</h2>
-      <dl class="release-list">
-        <div><dt>지원하는 Mac</dt><dd>Apple silicon이 탑재된 Mac과 <span id="release-os">macOS 27.2 이상</span>이 필요합니다. M5 Pro와 PROLED XDR 디스플레이를 탑재한 MacBook Pro(macOS 27.2.1)에서 만들고 테스트했습니다. 다른 노치형 MacBook도 지원하도록 설계했지만, 실제 기기에서는 아직 확인하지 못했습니다.</dd></div>
-        <div class="release-installer">
-          <dt>무료 다운로드</dt>
-          <dd>
-            <a class="button primary app-download" href="download/Dynamic-Continent-0.3.10.dmg" type="application/x-apple-diskimage" download>
-              <span>Mac용 다운로드</span> <span class="format">0.3.10 · DMG · 3.8 MB</span>
-            </a>
-            <p>Mac 유틸리티 · 빌드 21 · Apple 공증 완료 · <span id="release-file-size">3753611 바이트</span></p>
-            <label for="release-sha256">SHA-256</label>
-            <textarea class="release-checksum" id="release-sha256" rows="2" readonly spellcheck="false" dir="ltr">b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4</textarea>
-            <ol class="install-steps">
-              <li>내려받은 디스크 이미지(.dmg)를 엽니다.</li>
-              <li>Dynamic Continent를 응용 프로그램 폴더로 끌어 놓습니다.</li>
-              <li>디스크 이미지를 꺼낸 뒤 응용 프로그램 폴더에서 Dynamic Continent를 엽니다.</li>
-            </ol>
-            <a href="manual-ko.html#디스크-이미지에서-설치하기">설치 및 업데이트 매뉴얼</a>
-          </dd>
-        </div>
-      </dl>
-    </section>
   </main>
   <footer class="site-footer"><div class="wrap">
     <a class="brand" href="#top"><img src="media/app-icon.png" alt="" width="27" height="27">Dynamic Continent</a>
-    <nav aria-label="사이트 메뉴"><a href="manual-ko.html">사용 매뉴얼</a><a href="#top">맨 위로</a></nav>
+    <nav aria-label="링크 및 언어">
+      <a href="https://github.com/underconnor/dynamic-continent">GitHub</a>
+      <div class="language"><a href="promo-en.html" lang="en" hreflang="en" data-language="en">English</a><a href="promo-ko.html" lang="ko" hreflang="ko" data-language="ko" aria-current="page">한국어</a></div>
+    </nav>
   </div><div class="wrap legal-notice">
     <p>Dynamic Continent는 정지원(flyjung.kr)이 독립적으로 개발한 앱입니다. Apple과 제휴 관계가 없으며, Apple의 후원이나 승인을 받지 않았습니다. AirDrop, Dynamic Island, Finder, Mac, MacBook, MacBook Pro 및 macOS는 미국과 기타 국가 및 지역에 등록된 Apple Inc.의 상표입니다. 기타 상표는 각 권리자에게 속합니다.</p>
   </div></footer>

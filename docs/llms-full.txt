@@ -29,7 +29,7 @@ SHA-256 `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
 - **Which data goes off the Mac?** AirDrop sends selected files to the chosen recipient. The weather widget sends city search terms and city coordinates or approximate location to Open-Meteo. The Map tool searches Apple Maps. Ask AI sends text to the selected server when you use one. Release checks contact apps.flyjung.kr without a user or installation identifier. On a new install, usage statistics are enabled by default. You can turn them off separately from automatic update checks in Settings → General.
 - **How do I quit?** Choose Settings → General → Quit Dynamic Continent or Quit from the menu bar icon. Command–Q also works when the app is active.
 
-[Product and web demo](promo-en.html) · [English user guide in Markdown](manual-en.md) · [Media kit terms](promo-en.html#media)
+[Product page and interactive shelf](promo-en.html) · [English user guide in Markdown](manual-en.md)
 
 ## 한국어
 
@@ -60,4 +60,4 @@ SHA-256 `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
 - **Mac 밖으로 어떤 데이터를 보내나요?** AirDrop은 선택한 파일을 수신자에게 전송합니다. 날씨는 도시 검색어와 고른 도시의 좌표 또는 내 대략적인 위치를 Open-Meteo에 보냅니다. 지도 도구는 Apple 지도를 검색합니다. AI에게 묻기에서 서버를 쓰면 선택한 서버로 텍스트를 보냅니다. 업데이트 확인은 사용자나 설치 식별값 없이 apps.flyjung.kr에 접속합니다. 새로 설치하면 사용 통계 공유가 켜져 있으며 설정 → 일반에서 자동 업데이트 확인과 별도로 끌 수 있습니다.
 - **어떻게 종료하나요?** 설정 → 일반의 Dynamic Continent 종료 또는 메뉴 막대의 종료를 선택하세요. 앱이 활성화된 상태에서는 ⌘Q도 사용할 수 있습니다.
 
-[제품 소개와 웹 데모](promo-ko.html) · [한국어 사용 매뉴얼 Markdown](manual-ko.md) · [미디어 키트 이용 안내](promo-ko.html#media)
+[제품 소개와 선반 체험](promo-ko.html) · [한국어 사용 매뉴얼 Markdown](manual-ko.md)
