@@ -70,7 +70,7 @@
 
 Quit Dynamic Continent and move it from Applications to the Trash. To remove its local settings and file tray data, first save any files you want to keep, then move `~/Library/Containers/kr.flyjung.DynamicContinent` and `~/Library/Application Scripts/kr.flyjung.DynamicContinent` to the Trash. If you saved Ask AI API keys, use **Settings → Connections → Ask AI → Delete Saved Key** for each key before uninstalling, or remove this app’s `kr.flyjung.DynamicContinent.ask-ai` entries in Keychain Access.
 
-To reset this app’s Calendar, Reminders, Camera, and Accessibility permissions, run `tccutil reset All kr.flyjung.DynamicContinent` in Terminal. For location access, turn off Dynamic Continent under **System Settings → Privacy & Security → Location Services**.
+To reset this app’s Calendar, Reminders, Camera, and Accessibility permissions, run `tccutil reset All kr.flyjung.DynamicContinent` in Terminal before you move the app to the Trash. The command works only while the app is still installed. For location access, turn off Dynamic Continent under **System Settings → Privacy & Security → Location Services**.
 
 If you installed usage helpers from source, unload the background service with `launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"`. Then move these app-specific items to the Trash if present.
 

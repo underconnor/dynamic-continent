@@ -70,7 +70,7 @@
 
 Dynamic Continent를 종료한 뒤 응용 프로그램 폴더에서 휴지통으로 옮깁니다. 앱 설정과 파일 보관함 데이터까지 지우려면 보관할 파일을 먼저 저장하고 `~/Library/Containers/kr.flyjung.DynamicContinent`와 `~/Library/Application Scripts/kr.flyjung.DynamicContinent`를 휴지통으로 옮깁니다. **AI에게 묻기**에 API 키를 저장했다면 앱을 삭제하기 전에 **설정 → 연결 → AI에게 묻기 → 저장된 키 삭제**에서 키를 하나씩 지우거나 키체인 접근에서 `kr.flyjung.DynamicContinent.ask-ai` 항목을 삭제합니다.
 
-이 앱의 캘린더, 미리 알림, 카메라, 손쉬운 사용 권한을 초기화하려면 터미널에서 `tccutil reset All kr.flyjung.DynamicContinent`를 실행합니다. 위치 접근은 **시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스**에서 Dynamic Continent를 끕니다.
+이 앱의 캘린더, 미리 알림, 카메라, 손쉬운 사용 권한을 초기화하려면 앱을 휴지통으로 옮기기 전에 터미널에서 `tccutil reset All kr.flyjung.DynamicContinent`를 실행합니다. 이 명령은 앱이 설치되어 있는 동안에만 동작합니다. 위치 접근은 **시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스**에서 Dynamic Continent를 끕니다.
 
 소스에서 사용량 도우미를 설치했다면 `launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"`로 백그라운드 서비스를 내립니다. 아래 항목이 있으면 휴지통으로 옮깁니다.
 
