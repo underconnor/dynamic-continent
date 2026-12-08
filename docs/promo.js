@@ -40,7 +40,8 @@ if (story) {
   const tabs = [...shelf.querySelectorAll('[role="tab"]')];
   const steps = [...story.querySelectorAll(".story-steps .scene")];
   const sceneLinks = [...story.querySelectorAll(".scene-nav a")];
-  const featureAnchors = [...steps, document.querySelector("#demo")];
+  const download = document.querySelector("#download");
+  const featureAnchors = [...steps, document.querySelector("#demo"), download];
   const intro = story.querySelector(".stage-intro");
   const copy = story.querySelector(".stage-scene-copy");
   let selectedTab = 0;
@@ -191,7 +192,9 @@ if (story) {
       if (firstPreview) previewedOnScroll = true;
     }
 
-    const section = [...featureAnchors].reverse().find((anchor) => anchor.getBoundingClientRect().top <= waypoint);
+    const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+    const section = atBottom ? download
+      : featureAnchors.findLast((anchor) => anchor.getBoundingClientRect().top <= waypoint);
     const hash = atTop ? "" : `#${section?.id || steps[index].id}`;
     for (const link of languageLinks) {
       link.href = `promo-${link.dataset.language}.html${window.location.search}${hash}`;
@@ -204,8 +207,7 @@ if (story) {
   story.querySelector(".island-static").hidden = true;
   island.hidden = false;
   if (location.hash) {
-    const anchor = location.hash === "#release" ? document.querySelector("#release")
-      : featureAnchors.find((item) => `#${item.id}` === location.hash);
+    const anchor = [...featureAnchors, document.querySelector("#release")].find((item) => `#${item.id}` === location.hash);
     // The fallback and sticky layout assign different positions to the same anchors.
     if (anchor) anchor.scrollIntoView();
   }

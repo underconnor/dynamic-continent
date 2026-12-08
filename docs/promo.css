@@ -411,7 +411,7 @@ button.island:focus-visible { outline-offset: 2px; }
   display: grid;
   justify-items: center;
   gap: .3rem;
-  padding: clamp(.8rem, 2svh, 1.2rem) 0 .35rem;
+  padding-block: clamp(2.5rem, 8svh, 5rem);
   text-align: center;
 }
 .release .app-download {
@@ -475,9 +475,6 @@ button.island:focus-visible { outline-offset: 2px; }
 .error-entry { padding: 1rem; text-align: center; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; }
 
-.has-script .feature-stage:has(.release-requirements[open]) {
-  top: min(8px, calc(100svh - var(--stage-height) - 19.5rem));
-}
 @media (max-width: 720px) {
   :root { --header-height: 78px; }
   .navbar { flex-wrap: wrap; gap: 0 .6rem; padding-top: 6px; }

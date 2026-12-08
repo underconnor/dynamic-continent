@@ -4,6 +4,8 @@
 
 명령은 저장소 루트에서 실행합니다. 검증 환경과 이전 데모 링크는 기록 당시 기준입니다.
 
+Dynamic Continent는 무료로 다운로드할 수 있습니다. 소스 코드는 [GPL-3.0](https://github.com/underconnor/dynamic-continent/blob/main/LICENSE)으로 배포합니다. 제3자 명칭과 상표, 서비스 제공자의 이미지에는 이 라이선스가 적용되지 않습니다.
+
 ## 로컬 호스트 빌드
 
 기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요하다.

@@ -1,7 +1,6 @@
 """Copy the published guide, site pages, and only the static assets they use."""
 import argparse
 from datetime import datetime, timezone
-from hashlib import sha256
 from html import escape, unescape
 from html.parser import HTMLParser
 import json
@@ -12,6 +11,9 @@ import subprocess
 from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 
+from indexnow import SITEMAP_NS, indexnow_key_file
+from promo_release import read_release, read_release_copy, validate_download_copy
+
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 PROMO = {"en": "promo-en.html", "ko": "promo-ko.html", "x-default": "./"}
 MANUAL = {"en": "manual-en.html", "ko": "manual-ko.html", "x-default": "manual-en.html"}
@@ -21,15 +23,9 @@ LLMS_FILES = {"llms.txt", "llms-full.txt"}
 STATIC = {"promo.css", "manual.css", "promo.js", "manual-en.md", "manual-ko.md"} | LLMS_FILES
 PUBLIC_MEDIA = {".png", ".webp", ".avif", ".mp4", ".gif", ".vtt"}
 SOCIAL_IMAGES = {language: f"media/v039/social/landscape-{language}.png" for language in ("en", "ko")}
-APP_VERSION = "0.3.10"
-APP_INSTALLER = f"download/Dynamic-Continent-{APP_VERSION}.dmg"
 PUBLIC_METADATA = "<!-- public-page-metadata -->"
 ALTERNATE_HREF = re.compile(r'^  <link rel="alternate" hreflang="[^"]+" href="[^"]+">\n', re.MULTILINE)
 MARKDOWN_LINK = re.compile(r'(\[[^\]\n]+\]\()([^\s)]+)(\))')
-DOWNLOAD_DETAILS = re.compile(
-    r'<a class="[^"]*\bapp-download\b[^"]*" href="([^"]+)"',
-)
-SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 XHTML_NS = "http://www.w3.org/1999/xhtml"
 
 
@@ -69,47 +65,16 @@ def fact(document, pattern):
     return unescape(match[1]) if match else None
 
 
-def validate_download_copy(pages, installer):
-    checksum = sha256(installer).hexdigest()
-    sizes = {"en": f"{len(installer)} bytes", "ko": f"{len(installer)} 바이트"}
-    button = f"{APP_VERSION} · DMG · {len(installer) / 1_000_000:.1f} MB"
-    for language in sizes:
-        relative = PROMO[language]
-        page = pages[relative]
-        free_label = "무료" if language == "ko" else "Free"
-        release = f"{button} · {free_label}"
-        if (fact(page, r'<p[^>]* id="release-version"[^>]*>([^<]+)</p>') != release
-                or DOWNLOAD_DETAILS.findall(page) != [APP_INSTALLER]):
-            raise ValueError(f"{relative}: DMG size, price label or download link differs. Expected {release}.")
-
-    for name in ("README.md", "README.ko.md"):
-        copy = (DOCS.parent / name).read_text(encoding="utf-8")
-        if re.findall(r'^\d+\.\d+\.\d+ · DMG · [^\n]+$', copy, re.MULTILINE) != [button]:
-            raise ValueError(f"{name}: DMG size differs. Expected {button}.")
-
-    llms = (
-        (DOCS / "llms.txt", ("en",)),
-        (DOCS / "llms-full.txt", ("en", "ko")),
-    )
-    for path, languages in llms:
-        copy = path.read_text(encoding="utf-8")
-        if re.findall(r'^[^\n]*SHA-256(?:\*\*)? `([^`]+)`', copy, re.MULTILINE) != [checksum] * len(languages):
-            raise ValueError(f"{path.name}: SHA-256 differs from {APP_INSTALLER}. Expected {checksum}.")
-        expected = [f"{button} ({sizes[language]})" for language in languages]
-        if re.findall(r'\d+\.\d+\.\d+ · DMG · [^\n]+? \([^)]+\)', copy) != expected:
-            raise ValueError(f"{path.name}: DMG size differs. Expected {', '.join(expected)}.")
-    return checksum, sizes["en"]
-
-
 def alternates(page):
     return MANUAL if page.startswith("manual-") else PROMO
 
 
-def app_schema(page, source, base, checksum, size):
+def app_schema(page, source, base, release):
     language = page.removeprefix("promo-").removesuffix(".html")
     url = urljoin(base, page)
     website = urljoin(base, "./") + "#website"
-    download = urljoin(base, APP_INSTALLER)
+    download = urljoin(base, release.installer)
+    size = release.size()
     schema = {
         "@context": "https://schema.org",
         "@graph": [
@@ -121,10 +86,10 @@ def app_schema(page, source, base, checksum, size):
             {"@type": "SoftwareApplication", "@id": url + "#app", "name": "Dynamic Continent",
              "description": fact(source, r'<p id="app-description">([^<]+)</p>'),
              "operatingSystem": fact(source, r'<span id="release-os">([^<]+)</span>'),
-             "softwareVersion": APP_VERSION, "applicationCategory": "UtilitiesApplication",
+             "softwareVersion": release.version, "applicationCategory": "UtilitiesApplication",
              "offers": {"@type": "Offer", "price": 0, "priceCurrency": "KRW" if language == "ko" else "USD"},
              "downloadUrl": download, "fileSize": size,
-             "encoding": {"@type": "MediaObject", "contentUrl": download, "contentSize": size, "sha256": checksum,
+             "encoding": {"@type": "MediaObject", "contentUrl": download, "contentSize": size, "sha256": release.checksum,
                           "encodingFormat": "application/x-apple-diskimage"},
              "screenshot": urljoin(base, f"media/v0310-site/reshoot/home-{language}.webp"),
              "inLanguage": language},
@@ -133,7 +98,7 @@ def app_schema(page, source, base, checksum, size):
     return json.dumps(schema, ensure_ascii=False, indent=2).replace("<", "\\u003c")
 
 
-def render_page(relative, source, base_url, checksum, size):
+def render_page(relative, source, base_url, release):
     if relative == "404.html":
         start = escape(urlsplit(base_url).path or "/", quote=True) if base_url else "/"
         source = source.replace('href="./"', f'href="{start}"').replace('href="promo.css"', f'href="{start}promo.css"')
@@ -169,7 +134,7 @@ def render_page(relative, source, base_url, checksum, size):
                      f'<meta property="og:description" content="{description}">',
                      '<meta name="twitter:card" content="summary_large_image">']
         if relative.startswith("promo-"):
-            schema = app_schema(relative, source, base, checksum, size)
+            schema = app_schema(relative, source, base, release)
             tags.append(f'<script type="application/ld+json">\n{schema}\n  </script>')
     source = ALTERNATE_HREF.sub("", source)
     metadata = "\n  ".join(tags)
@@ -210,14 +175,19 @@ def write_sitemap(target, base):
 def package(destination, base_url=None):
     if destination.exists() and any(destination.iterdir()):
         raise ValueError("Use an empty output directory.")
-    installer_path = DOCS / APP_INSTALLER
-    if installer_path.resolve(strict=True) != installer_path:
-        raise ValueError(f"Unexpected installer path: {installer_path}")
-    installer = installer_path.read_bytes()
-    pages = {page: (DOCS / page).read_text(encoding="utf-8") for page in PAGES}
-    checksum, size = validate_download_copy(pages, installer)
+    release = read_release(DOCS)
+    release_copy = read_release_copy(DOCS.parent)
+    validate_download_copy(release_copy, release)
+    pages = {
+        page: release_copy[f"docs/{page}"] if f"docs/{page}" in release_copy
+        else (DOCS / page).read_text(encoding="utf-8")
+        for page in PAGES
+    }
 
-    files = PAGES | STATIC | {APP_INSTALLER}
+    files = PAGES | STATIC | {release.installer, indexnow_key_file(DOCS).name}
+    bing = DOCS / "BingSiteAuth.xml"
+    if bing.is_file() and not bing.is_symlink():
+        files.add(bing.name)
     if base_url:
         files.update(SOCIAL_IMAGES.values())
     for pattern in ("google*.html", "naver*.html"):
@@ -239,11 +209,11 @@ def package(destination, base_url=None):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         if relative in PAGES:
-            target.write_text(render_page(relative, pages[relative], base_url, checksum, size), encoding="utf-8")
-        elif relative == APP_INSTALLER:
-            target.write_bytes(installer)
+            target.write_text(render_page(relative, pages[relative], base_url, release), encoding="utf-8")
+        elif relative == release.installer:
+            target.write_bytes(release.data)
         elif relative in LLMS_FILES and base_url:
-            source = (DOCS / relative).read_text(encoding="utf-8")
+            source = release_copy[f"docs/{relative}"]
             absolute = MARKDOWN_LINK.sub(lambda link: link[1] + urljoin(base_url, link[2]) + link[3], source)
             target.write_text(absolute, encoding="utf-8")
         else:

@@ -8,16 +8,16 @@
   <img alt="Apple silicon · macOS 27.2 이상" src="https://img.shields.io/badge/macOS-27.2%2B%20%C2%B7%20Apple%20silicon-30343b">
   <img alt="버전 0.3.10" src="https://img.shields.io/badge/version-0.3.10-30343b">
   <img alt="Apple 공증 완료" src="https://img.shields.io/badge/Apple-notarized-30343b">
-  <a href="https://underconnor.github.io/dynamic-continent/download/Dynamic-Continent-0.3.10.dmg"><img alt="DMG 다운로드" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
+  <a href="https://underconnor.github.io/dynamic-continent/promo-ko.html#download"><img alt="Mac용 다운로드" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
 
 <p align="center"><img src="docs/media/v0310-site/reshoot/readme-hero-ko.gif" alt="다이내믹 아일랜드 아래로 선반이 열리고 홈, 파일, 도구 탭이 차례로 표시됩니다." width="760"></p>
 
 ## 다운로드
 
-[![다운로드 페이지 열기](https://img.shields.io/badge/다운로드%20페이지-Dynamic%20Continent-1558c9?style=for-the-badge)](https://underconnor.github.io/dynamic-continent/promo-ko.html)
+[![다운로드 페이지 열기](https://img.shields.io/badge/다운로드%20페이지-Dynamic%20Continent-1558c9?style=for-the-badge)](https://underconnor.github.io/dynamic-continent/promo-ko.html#download)
 
-[DMG 바로 받기](https://underconnor.github.io/dynamic-continent/download/Dynamic-Continent-0.3.10.dmg) · [GitHub 릴리스](https://github.com/underconnor/dynamic-continent/releases) (저장소 접근 권한 필요)
+[Mac용 다운로드](https://underconnor.github.io/dynamic-continent/promo-ko.html#download) · [GitHub 릴리스](https://github.com/underconnor/dynamic-continent/releases)
 
 0.3.10 · DMG · 3.8 MB
 
@@ -89,7 +89,7 @@ Dynamic Continent를 종료한 뒤 응용 프로그램 폴더에서 휴지통으
 
 ## 소스에서 빌드
 
-비공개 저장소에 접근 권한이 필요합니다. 호스트 앱은 Xcode와 Apple SDK로 빌드합니다.
+호스트 앱은 Xcode와 Apple SDK로 빌드합니다.
 
 저장소 루트에서 `./scripts/build.sh host`를 실행하고 출력된 경로의 앱을 엽니다.
 
@@ -97,7 +97,7 @@ Dynamic Continent를 종료한 뒤 응용 프로그램 폴더에서 휴지통으
 
 ## 고지
 
-Dynamic Continent는 무료로 다운로드할 수 있습니다. 소스는 비공개입니다.
+Dynamic Continent는 무료로 다운로드할 수 있습니다. 소스 코드는 [GPL-3.0](https://github.com/underconnor/dynamic-continent/blob/main/LICENSE)으로 배포합니다. 제3자 명칭과 상표, 서비스 제공자의 이미지에는 이 라이선스가 적용되지 않습니다.
 
 Dynamic Continent는 정지원(flyjung.kr)이 독립적으로 개발한 앱입니다. Apple, OpenAI, Anthropic, Google, Spotify 및 그 밖에 언급된 서비스 제공업체와 제휴 관계가 없으며, 이들의 후원이나 승인을 받지 않았습니다. AirDrop, Apple, Apple Music, Dynamic Island, Finder, Keychain, Live Activities, Mac, MacBook, MacBook Pro, macOS 및 Spotlight는 미국과 기타 국가 및 지역에 등록된 Apple Inc.의 상표입니다. Apple Intelligence는 Apple Inc.의 상표입니다. 기타 상표는 각 권리자에게 속합니다.
 
