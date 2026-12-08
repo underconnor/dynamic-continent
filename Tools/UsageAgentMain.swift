@@ -38,7 +38,18 @@ private final class UsageRequest: NSObject, UsageAgentProtocol, @unchecked Senda
 
     func readQuota(for name: String, reply: @escaping @Sendable (Data?) -> Void) {
         guard let provider = UsageAgent.Provider(rawValue: name) else { reply(nil); return }
-        let executable = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        #if USAGE_AGENT_BUNDLED
+        var executableLength = UInt32(MAXPATHLEN)
+        var executableBytes = [UInt8](repeating: 0, count: Int(executableLength))
+        let result = executableBytes.withUnsafeMutableBytes { buffer in
+            _NSGetExecutablePath(buffer.baseAddress?.assumingMemoryBound(to: CChar.self), &executableLength)
+        }
+        guard result == 0 else { reply(nil); return }
+        let executablePath = String(decoding: executableBytes.prefix { $0 != 0 }, as: UTF8.self)
+        #else
+        let executablePath = CommandLine.arguments[0]
+        #endif
+        let executable = URL(fileURLWithPath: executablePath).deletingLastPathComponent()
             .appendingPathComponent(provider.rawValue, isDirectory: false)
         guard Self.validWorker(at: executable, for: provider) else { reply(nil); return }
         let accepted = lock.withLock {
@@ -54,9 +65,12 @@ private final class UsageRequest: NSObject, UsageAgentProtocol, @unchecked Senda
     }
 
     private static func validWorker(at url: URL, for provider: UsageAgent.Provider) -> Bool {
-        guard let pin = UsageWorkerPins.hashes[provider.rawValue],
-              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               values.isRegularFile == true, values.isSymbolicLink == false else { return false }
+        #if USAGE_AGENT_BUNDLED
+        return UsageAgent.isSigned(url, as: provider.signingIdentifier)
+        #else
+        guard let pin = UsageWorkerPins.hashes[provider.rawValue] else { return false }
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let rule = "identifier \"\(provider.signingIdentifier)\" and cdhash H\"\(pin)\""
@@ -64,6 +78,7 @@ private final class UsageRequest: NSObject, UsageAgentProtocol, @unchecked Senda
               SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement
         else { return false }
         return SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
+        #endif
     }
 
     func cancel() {

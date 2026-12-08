@@ -34,7 +34,7 @@
 </div>
 </nav>
     <main id="main" class="guide"><h1 id="dynamic-continent-user-guide">Dynamic Continent user guide</h1>
-<p>This guide covers <strong>Dynamic Continent 0.3.10 (build 21)</strong>. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open <strong>Settings → About</strong>.</p>
+<p>This guide covers <strong>Dynamic Continent 0.3.11 (build 23)</strong>. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open <strong>Settings → About</strong>.</p>
 <p><a href="manual-ko.html">한국어 매뉴얼</a> · <a href="promo-en.html#demo">App demo</a></p>
 <h2 id="install-from-a-disk-image">Install from a disk image</h2>
 <p>Open the downloaded DMG and drag <strong>Dynamic Continent</strong> to <strong>Applications</strong> in the disk image window. Eject the disk image and open the copied app from Applications. When upgrading, quit the running app before replacing it. Updates downloaded from Settings still use a ZIP.</p>
@@ -288,8 +288,7 @@
 
 <h2 id="ai-account-allowances">AI account allowances</h2>
 <p>In <strong>Settings → AI Usage</strong>, connect each service and choose what to show on the shelf. You can turn off <strong>All → Show AI Usage Tab</strong> and continue using the Home widget and Tools tile. If the summary is empty, choose <strong>Settings</strong> to connect a service or select one to display. Choose <strong>Details</strong> for the available periods, reset times, and last check. The shelf displays available periods only and distinguishes <strong>0% remaining</strong>, an unavailable reading, and a previous reading.</p>
-<p>Installing the Codex, Claude, or Antigravity usage helper requires the private source checkout for Dynamic Continent and the Xcode Command Line Tools. The public DMG cannot install these helpers. You can still read Codex usage from local session records. Open <strong>Settings → AI Usage → Codex → Connect Session Folder…</strong> and select your Codex <code>sessions</code> folder.</p>
-<h3 id="usage-helpers-for-source-builds">Usage helpers for source builds</h3>
+<p>Select <strong>Codex</strong>, <strong>Claude</strong>, or <strong>Antigravity</strong> under <strong>Settings → AI Usage</strong>, then turn on <strong>CLI usage</strong>. The first provider registers the background item bundled with the app. If macOS asks for approval, choose <strong>Open Login Items</strong> and allow Dynamic Continent to run in the background. Return to the app to check usage.</p>
 <table>
 <thead>
 <tr>
@@ -300,19 +299,29 @@
 <tbody>
 <tr>
 <td>Codex</td>
-<td>Sign in to the Codex CLI and connect Dynamic Continent’s usage helper. The helper reads the limits reported by Codex App Server. You can also use <strong>Connect Session Folder…</strong> to read limit events from Codex session records on this Mac.</td>
+<td>Install and sign in to the Codex CLI to read the limits reported by Codex App Server. To read local records, choose <strong>Connect Session Folder…</strong> and select your Codex <code>sessions</code> folder. This option works with <strong>CLI usage</strong> turned off.</td>
 </tr>
 <tr>
 <td>Claude</td>
-<td>Sign in to Claude Code and connect Dynamic Continent’s usage helper. It reads the remaining limits displayed by the CLI when available.</td>
+<td>Install and sign in to Claude Code. The app checks the remaining limits displayed by the CLI when available.</td>
 </tr>
 <tr>
 <td>Antigravity</td>
-<td>Sign in to the <code>agy</code> CLI and connect Dynamic Continent’s usage helper. Keep slash commands enabled in the CLI settings. If the CLI does not return a usage report, the app shows usage as unavailable.</td>
+<td>Install and sign in to the <code>agy</code> CLI, then keep slash commands enabled in its settings. The app shows an unavailable reading if the CLI has no usage report.</td>
 </tr>
 </tbody>
 </table>
-<p>With the source checkout and command line tools available, open <strong>Helper Setup Instructions…</strong> or <strong>Helper Update Instructions…</strong> in each service's settings and use <strong>Copy Install Command</strong>. Run the command in Terminal from the source folder, then return to AI Usage to connect or refresh. Use the same command to update an existing helper. The helper verifies the app's distribution signature before running background checks. If macOS blocks the helper, check <strong>System Settings → General → Login Items &amp; Extensions</strong>. Usage checks read account allowances. <strong>Disconnect</strong> cancels a check in progress and stops further checks.</p>
+<p>Turning off <strong>CLI usage</strong> cancels that provider’s check and stops future checks. Turning it off for every provider unregisters the bundled background item. Use <strong>Disconnect Session Folder</strong> to remove the saved Codex folder connection.</p>
+<h3 id="remove-legacy-usage-helpers">Remove legacy usage helpers</h3>
+<p>If you previously installed helpers from source, stop their service with <code>launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"</code>. Move the following items to the Trash if present.</p>
+<ul>
+<li><code>~/Library/LaunchAgents/kr.flyjung.DynamicContinent.UsageQueries.plist</code></li>
+<li><code>~/Library/Application Support/Dynamic Continent/Usage Helpers</code></li>
+<li><code>~/Library/Application Support/Dynamic Continent/Claude Usage</code></li>
+<li><code>~/Library/Application Scripts/kr.flyjung.DynamicContinent/usage-agent-signature</code></li>
+<li>The <code>*.usage-agent</code> marker files in <code>~/Library/Application Scripts/kr.flyjung.DynamicContinent/</code></li>
+<li>The early helper executables <code>codex-usage</code>, <code>claude-usage</code> and <code>agy-usage</code> in the same folder, if present</li>
+</ul>
 <h2 id="settings-updates-and-statistics">Settings, updates, and statistics</h2>
 <table>
 <thead>

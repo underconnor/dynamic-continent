@@ -27,11 +27,19 @@ private enum CodexUsageStoreChecks {
         store.refreshIfNeeded()
         try helper(fixture, payload: quota(27))
         installed = fixture
-        precondition(store.isConnected, "The shelf could not discover a helper installed after launch")
-        store.refreshIfNeeded()
+        precondition(!store.isLiveEnabled && !store.isConnected, "Live usage must wait for an explicit opt-in")
+        store.setLiveEnabled(true)
         let first = await check(store, remaining: 73, previous: false)
         precondition(store.hasLiveHelper && store.sourceDescription == "Codex App Server")
-        print("PASS late install bypasses cooldown and returns a weekly-only limit")
+        print("PASS explicit opt-in bypasses cooldown and returns a weekly-only limit")
+
+        let absentCLI = #"{"observedAt":\#(epoch),"cliUnavailable":true}"#
+        do {
+            _ = try CodexUsageAppServer.decodeResponse(Data(absentCLI.utf8), now: now)
+            preconditionFailure("A missing CLI must have its own status")
+        } catch CodexUsageAppServer.ReadError.cliUnavailable {
+            print("PASS missing CLI is distinct from no quota and sign-out")
+        }
 
         try helper(fixture, payload: quota(35))
         store.refreshIfNeeded()

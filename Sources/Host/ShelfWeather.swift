@@ -134,6 +134,7 @@ enum ShelfWeatherAPI {
 
 @MainActor
 final class ShelfWeatherStore: ObservableObject {
+    var beginPermissionRequest: (() -> (() -> Void)?)?
     enum LocationState: Equatable {
         case permissionRequired, requestingPermission, denied, locating, unavailable, available
     }
@@ -172,6 +173,7 @@ final class ShelfWeatherStore: ObservableObject {
     @Published private var cached: CachedWeather?
     private var deviceCache: DeviceWeather?
     private var authorization: CLAuthorizationStatus?
+    private var restoreAfterPermission: (() -> Void)?
     @Published private(set) var refreshing = false
     private var lastAttempt: Date?
     private var refreshTask: Task<Void, Never>?
@@ -210,6 +212,7 @@ final class ShelfWeatherStore: ObservableObject {
             defaults.removeObject(forKey: Self.currentLocationKey)
             locationState = .permissionRequired
             authorization = nil
+            restoreAfterPermission = nil
             deviceCache = nil
         }
         if self.location?.id != location?.id {
@@ -257,9 +260,15 @@ final class ShelfWeatherStore: ObservableObject {
     private func refreshCurrentLocation(force: Bool, allowPrompt: Bool = false, now: Date) {
         let status = locator.authorization
         authorization = status
+        if status != .notDetermined {
+            let restoreSettings = restoreAfterPermission
+            restoreAfterPermission = nil
+            restoreSettings?()
+        }
         switch status {
         case .notDetermined:
             if allowPrompt {
+                restoreAfterPermission = beginPermissionRequest?()
                 updateBlockedLocationState(.requestingPermission)
                 locator.requestAuthorization()
             } else if locationState != .requestingPermission {

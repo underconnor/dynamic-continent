@@ -380,6 +380,7 @@ struct NotchShelfState: Equatable {
     var showsClaude = false
     var showsAntigravity = false
     var codex: NotchCodexUsage = .disconnected
+    var codexIssue: String?
     var trayCount = 0
     var canStoreClipboardFiles = false
     var lastSampledColor: String?
@@ -472,7 +473,7 @@ struct NotchShelfState: Equatable {
         case .loading:
             return .status("사용량 확인 중…")
         case .unavailable:
-            return .status("사용량 조회 불가")
+            return .status(codexIssue ?? "사용량 조회 불가")
         case let .ready(fiveHour, weekly, _, stale):
             var limits: [NotchShelfLimit] = []
             if let fiveHour { limits.append(NotchShelfLimit(period: "5시간", remaining: fiveHour)) }

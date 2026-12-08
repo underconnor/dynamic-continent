@@ -18,7 +18,7 @@ final class ClaudeUsageStore: ObservableObject {
 
         var message: String {
             switch self {
-            case .helperUnavailable: "Claude 사용량 도우미를 설치해 주세요."
+            case .helperUnavailable: "이 빌드에는 사용량 도우미가 없습니다."
             case .cliUnavailable: "Claude Code CLI(claude)를 찾을 수 없습니다."
             case .signedOut: "터미널에서 Claude Code에 로그인한 뒤 다시 조회해 주세요."
             case .noQuota: "Claude Code가 이 계정의 구독 한도를 제공하지 않습니다."
@@ -57,12 +57,12 @@ final class ClaudeUsageStore: ObservableObject {
         lastAttempt = nil
     }
 
-    func connect() {
+    func connect(refreshImmediately: Bool = true) {
         updateHelperAvailability()
         guard !isEnabled, hasHelper else { return }
         defaults.set(true, forKey: Self.enabledKey)
         isEnabled = true
-        refresh()
+        if refreshImmediately { refresh() }
     }
 
     func disconnect() {

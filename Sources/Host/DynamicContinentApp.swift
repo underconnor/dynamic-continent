@@ -18,7 +18,7 @@ enum DynamicContinentApp {
 }
 
 @MainActor
-final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let model = HostSessionModel()
     private let usage = CodexUsageStore()
     private let agenda = ShelfAgendaStore()
@@ -27,9 +27,13 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let antigravity = AntigravityUsageStore()
     private let settingsSelection = HostSettingsSelection()
     private var usageObservation: AnyCancellable?
+    private var usageRegistrationObservation: AnyCancellable?
     private var usageTick: Timer?
     private var dashboardRefresh: Task<Void, Never>?
     private var settingsWindow: NSWindow?
+    private var settingsFocusRequest: UUID?
+    private var settingsHandoff: (() -> Void)?
+    private var settingsHandoffObservation: AnyCancellable?
     private var choosingWidgetPhoto = false
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
@@ -57,6 +61,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     override init() {
         super.init()
+        agenda.beginPermissionRequest = { [weak self] in self?.beginSettingsReturn() }
+        weather.beginPermissionRequest = { [weak self] in self?.beginSettingsReturn(fromShelf: true) }
         FinderInputBridge.install { [weak self] urls in
             guard let self else { return DCText("보관함을 열 수 없습니다.") }
             let rejection = model.add(urls)
@@ -67,6 +73,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Bundle.main.bundleIdentifier == "kr.flyjung.DynamicContinent" {
+            AppDistribution.shared.beginSettingsReturn = { [weak self] in self?.beginSettingsReturn() }
             AppDistribution.shared.start()
         }
         NotchShelfPreferences.reconcilePhotoLibrary()
@@ -81,11 +88,19 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onDropFeedback = { [weak self] message in self?.notch.showFeedback(message) }
         usageObservation = Publishers.MergeMany([usage.objectWillChange, claude.objectWillChange,
                                                  antigravity.objectWillChange, agenda.objectWillChange,
-                                                 weather.objectWillChange])
+                                                 weather.objectWillChange, BundledUsageService.shared.objectWillChange])
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 guard let self, notch.isShelfVisible else { return }
                 notch.refresh()
+            }
+        usageRegistrationObservation = BundledUsageService.shared.$status.removeDuplicates().dropFirst()
+            .filter { $0 == .enabled }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if usage.isLiveEnabled { usage.refresh() }
+                if claude.isEnabled { claude.refresh() }
+                if antigravity.isEnabled { antigravity.refresh() }
             }
         let tick = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -120,6 +135,10 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        let finishHandoff = settingsHandoff
+        settingsHandoff = nil
+        finishHandoff?()
+        BundledUsageService.shared.checkApproval()
         guard weather.usesCurrentLocation else { return }
         let weatherSettingsVisible = settingsSelection.pane == .dashboard
             && settingsWindow?.occlusionState.contains(.visible) == true
@@ -176,16 +195,55 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !NSScreen.screens.isEmpty && ShelfHoverPlacement.current() == .manual {
-            openShelfFromSettings()
-        } else if let settingsWindow, settingsWindow.isVisible {
-            showSettings()
+        if let settingsWindow, settingsWindow.isVisible {
+            if settingsWindow.attachedSheet == nil && sender.modalWindow == nil { showSettings() }
         } else if NSScreen.screens.isEmpty {
             showSettings()
         } else {
             notch.showShelf()
         }
         return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard notification.object as? NSWindow === settingsWindow else { return }
+        settingsFocusRequest = nil
+        settingsHandoff = nil
+        settingsHandoffObservation = nil
+    }
+
+    private func beginSettingsReturn(fromShelf: Bool = false) -> (() -> Void)? {
+        guard let window = settingsWindow, window.isVisible,
+              window.isKeyWindow || (fromShelf && NSApp.isActive) else { return nil }
+        let request = UUID()
+        settingsFocusRequest = request
+        return { [weak self, weak window] in
+            // Sheet callbacks can arrive before AppKit detaches the sheet.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, settingsFocusRequest == request else { return }
+                settingsFocusRequest = nil
+                guard let window, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil,
+                      NSApp.modalWindow == nil else { return }
+                if notch.isShelfVisible { notch.dismissForSettings() }
+                if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    private func beginSettingsHandoff(to bundleIdentifier: String = "com.apple.systempreferences") {
+        guard let restore = beginSettingsReturn() else { return }
+        settingsHandoff = nil
+        settingsHandoffObservation = NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .compactMap { $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
+            .filter { $0.processIdentifier != NSRunningApplication.current.processIdentifier }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] active in
+                guard let self else { return }
+                settingsHandoffObservation = nil
+                if active.bundleIdentifier == bundleIdentifier { settingsHandoff = restore }
+            }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -308,6 +366,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func chooseFiles() {
         let shelf = notch
+        let restoreSettings = beginSettingsReturn(fromShelf: true)
         guard shelf.beginNativeTool() else { return }
         let panel = NSOpenPanel()
         panel.title = DCText("보관함에 담을 파일")
@@ -321,6 +380,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { [weak self, weak shelf] in
                 guard let self else { return }
                 if let shelf, notch === shelf { shelf.endNativeTool(closingWindow: panel) }
+                restoreSettings?()
                 guard let urls else { return }
                 let rejection = model.add(urls)
                 notch.showFeedback(rejection ?? model.feedback ?? DCText("보관함에 담았습니다."))
@@ -332,6 +392,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !choosingWidgetPhoto, ShelfPhotoWidgetsPreference.isEnabled() else { return }
         let sourceWindow = fromSettings ? settingsWindow : nil
         if fromSettings && sourceWindow == nil { return }
+        let restoreSettings = beginSettingsReturn(fromShelf: !fromSettings)
         let shelf = notch
         if sourceWindow == nil, !shelf.beginNativeTool(returningToShelf: true) { return }
         choosingWidgetPhoto = true
@@ -347,6 +408,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { [weak self, weak shelf, weak sourceWindow] in
                 guard let self else { return }
                 if !fromSettings, let shelf, notch === shelf { shelf.endNativeTool(closingWindow: panel) }
+                restoreSettings?()
                 guard let url else { choosingWidgetPhoto = false; return }
                 importWidgetPhoto(url, replacing: original, from: sourceWindow)
             }
@@ -398,7 +460,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch usage.state {
         case .disconnected: state.codex = .disconnected
         case .loading: state.codex = .loading
-        case .unavailable: state.codex = .unavailable
+        case .unavailable(let message):
+            state.codex = .unavailable
+            state.codexIssue = message
         case .available(let snapshot):
             state.codex = .ready(
                 fiveHourRemaining: snapshot.fiveHour.map { Int($0.remainingPercent.rounded()) },
@@ -539,11 +603,14 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.notch.dismissForSettings()
                     self?.model.share(from: nil, selectedFileIDs: selected)
                 }, convertImage: { [weak self] selected, snapshot, format in
-                    guard let self, notch.beginNativeTool() else { return }
+                    guard let self else { return }
+                    let restoreSettings = beginSettingsReturn(fromShelf: true)
+                    guard notch.beginNativeTool() else { return }
                     let activeNotch = notch
                     Task { @MainActor in
                         let (destination, closingPanel) = await ShelfImageConversion.chooseDestination(for: selected, format: format)
                         if notch === activeNotch { activeNotch.endNativeTool(closingWindow: closingPanel) }
+                        restoreSettings?()
                         guard let destination else { return }
                         do {
                             let (vault, file) = try model.shelfFileSource(selected.id)
@@ -621,7 +688,15 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openMirror:
             let size = ShelfMirrorView.preferredPanelSize
             showTool(.mirror, width: size.width, height: size.height, focusesInput: true) { session in
-                ShelfMirrorView(embedded: true, onPermissionPrompt: session.holdForPermission, onResize: session.resize(toPanelSize:))
+                var restoreSettings: (() -> Void)?
+                ShelfMirrorView(embedded: true, onPermissionPrompt: { [weak self] held in
+                    session.holdForPermission(held)
+                    if held { restoreSettings = self?.beginSettingsReturn(fromShelf: true) }
+                    else {
+                        restoreSettings?()
+                        restoreSettings = nil
+                    }
+                }, onResize: session.resize(toPanelSize:))
             }
         case .openCodex: showUsageSettings(.codex)
         case .openClaude: showUsageSettings(.claude)
@@ -899,7 +974,9 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                             guard let self, showAskAI() else { return }
                                             settingsWindow?.orderOut(nil)
                                         },
-                                        chooseWidgetPhoto: { [weak self] photo in self?.chooseWidgetPhoto(photo, fromSettings: true) })
+                                        chooseWidgetPhoto: { [weak self] photo in self?.chooseWidgetPhoto(photo, fromSettings: true) },
+                                        beginSettingsReturn: { [weak self] in self?.beginSettingsReturn() },
+                                        beginSettingsHandoff: { [weak self] in self?.beginSettingsHandoff() })
             let controller = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: controller)
             window.title = DCText("Dynamic Continent 설정")
@@ -908,6 +985,8 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.contentMinSize = HostSettingsView.minimumSize
             window.setContentSize(HostSettingsView.idealSize)
             window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.hidesOnDeactivate = false
             window.tabbingMode = .disallowed
             window.center()
             window.setFrameAutosaveName("DynamicContinentSettings")

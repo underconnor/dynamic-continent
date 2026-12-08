@@ -117,6 +117,7 @@ struct ShelfUsageDetailsView: View {
     @ObservedObject var usage: CodexUsageStore
     @ObservedObject var claude: ClaudeUsageStore
     @ObservedObject var antigravity: AntigravityUsageStore
+    @ObservedObject private var background = BundledUsageService.shared
     let openSettings: ((ShelfUsageProvider) -> Void)?
     let visibility: Visibility?
     private let providerFilter: Set<ShelfUsageProvider>?
@@ -129,6 +130,8 @@ struct ShelfUsageDetailsView: View {
         return connected
     }
     private let providerSelection: Binding<ShelfUsageProvider>?
+    private let beginSettingsReturn: () -> (() -> Void)?
+    private let beginSettingsHandoff: () -> Void
     @State private var localProvider: ShelfUsageProvider
     @State private var comparisonPeriod = UsageOverviewPeriod.automatic
     @FocusState private var providerPickerFocused: Bool
@@ -137,7 +140,9 @@ struct ShelfUsageDetailsView: View {
     init(usage: CodexUsageStore, claude: ClaudeUsageStore, antigravity: AntigravityUsageStore,
          selectedProvider: ShelfUsageProvider = .all,
          allowedProviders: Set<ShelfUsageProvider>? = nil, openSettings: ((ShelfUsageProvider) -> Void)? = nil,
-         visibility: Visibility? = nil, providerSelection: Binding<ShelfUsageProvider>? = nil) {
+         visibility: Visibility? = nil, providerSelection: Binding<ShelfUsageProvider>? = nil,
+         beginSettingsReturn: @escaping () -> (() -> Void)? = { nil },
+         beginSettingsHandoff: @escaping () -> Void = {}) {
         self.usage = usage
         self.claude = claude
         self.antigravity = antigravity
@@ -145,6 +150,8 @@ struct ShelfUsageDetailsView: View {
         self.visibility = visibility
         self.providerFilter = allowedProviders
         self.providerSelection = providerSelection
+        self.beginSettingsReturn = beginSettingsReturn
+        self.beginSettingsHandoff = beginSettingsHandoff
         _localProvider = State(initialValue: selectedProvider)
     }
 
@@ -164,6 +171,7 @@ struct ShelfUsageDetailsView: View {
             }
 
             Form {
+                if visibility != nil { backgroundControls }
                 if provider == .all, let visibility {
                     Section {
                         Toggle(DCText("AI 사용량 탭 표시"), isOn: visibility.tab)
@@ -201,6 +209,7 @@ struct ShelfUsageDetailsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notice in
             guard visibility != nil, let window = notice.object as? NSWindow,
                   window.contentViewController is NSHostingController<HostSettingsView> else { return }
+            background.checkApproval()
             refreshProviders(force: false)
         }
     }
@@ -278,8 +287,9 @@ struct ShelfUsageDetailsView: View {
                     } ?? []
                     let previous = quota?.isStale(at: timeline.date) == true || (quota != nil && claude.problem != nil)
                     overviewRow(.claude, metrics: metrics, previous: previous,
-                                status: overviewStatus(enabled: claude.isEnabled, refreshing: claude.isRefreshing,
-                                                       hasError: claude.problem != nil, previous: previous, hasQuota: quota != nil))
+                                status: claude.problem.map { DCText($0.message) } ??
+                                    overviewStatus(enabled: claude.isEnabled, refreshing: claude.isRefreshing,
+                                                   hasError: false, previous: previous, hasQuota: quota != nil))
                 }
             }
             if allowedProviders.contains(.antigravity) {
@@ -288,8 +298,9 @@ struct ShelfUsageDetailsView: View {
                     let metrics = quota.map { comparisonPeriod.antigravityMetrics(from: $0) } ?? []
                     let previous = quota?.isStale(at: timeline.date) == true || (quota != nil && antigravity.problem != nil)
                     overviewRow(.antigravity, metrics: metrics, previous: previous,
-                                status: overviewStatus(enabled: antigravity.isEnabled, refreshing: antigravity.isRefreshing,
-                                                       hasError: antigravity.problem != nil, previous: previous, hasQuota: quota != nil))
+                                status: antigravity.problem.map { DCText($0.message) } ??
+                                    overviewStatus(enabled: antigravity.isEnabled, refreshing: antigravity.isRefreshing,
+                                                   hasError: false, previous: previous, hasQuota: quota != nil))
                         .help(comparisonPeriod == .automatic && !metrics.isEmpty
                               ? DCText("모델 그룹별로 가장 적게 남은 기간을 표시합니다.") : DCText("Antigravity 상세 보기"))
                 }
@@ -309,10 +320,11 @@ struct ShelfUsageDetailsView: View {
         } else {
             metrics = []
             previous = false
-            let hasError: Bool
-            if case .unavailable = usage.state { hasError = true } else { hasError = false }
-            status = overviewStatus(enabled: usage.isConnected, refreshing: usage.isRefreshing,
-                                    hasError: hasError, previous: false, hasQuota: false)
+            if case .unavailable(let message) = usage.state { status = DCText(message) }
+            else {
+                status = overviewStatus(enabled: usage.isConnected, refreshing: usage.isRefreshing,
+                                        hasError: false, previous: false, hasQuota: false)
+            }
         }
         return overviewRow(.codex, metrics: metrics, previous: previous, status: status)
     }
@@ -413,46 +425,56 @@ struct ShelfUsageDetailsView: View {
         }
     }
 
-    @State private var showCodexInstallation = false
+    private var wantsBackgroundUsage: Bool { usage.isLiveEnabled || claude.isEnabled || antigravity.isEnabled }
 
-    private var codexConnection: some View {
-        LabeledContent {
-            HStack {
-                if !usage.hasLiveHelper {
-                    Button(DCText(usage.needsHelperUpdate ? "도우미 업데이트 안내…" : "도우미 설치 안내…")) {
-                        showCodexInstallation = true
+    private func changeProvider(_ change: () -> Void) {
+        guard !background.isChanging else { return }
+        let wasEnabled = wantsBackgroundUsage
+        change()
+        if wantsBackgroundUsage != wasEnabled { background.setEnabled(wantsBackgroundUsage) }
+    }
+
+    @ViewBuilder private var backgroundControls: some View {
+        if wantsBackgroundUsage || background.isChanging || background.status == .failed {
+            Section {
+                if let message = background.message { Text(message).foregroundStyle(.secondary) }
+                if background.status == .approval && !background.isChanging {
+                    Button(DCText("로그인 항목 열기")) {
+                        beginSettingsHandoff()
+                        background.showLoginItems()
                     }
                 }
-                if usage.isConnected {
-                    Menu(DCText("연결 옵션")) {
-                        if usage.hasLiveHelper && usage.isSessionsConnected {
-                            Button(usage.isLiveEnabled ? DCText("세션 기록 사용") : DCText("App Server 사용")) {
-                                usage.setLiveEnabled(!usage.isLiveEnabled)
-                            }
-                        }
-                        if usage.hasLiveHelper {
-                            Button(DCText("도우미 업데이트 안내…")) { showCodexInstallation = true }
-                        }
-                        Button(DCText("세션 폴더 연결…")) { usage.chooseSessionsFolder() }
-                        Divider()
-                        Button(DCText("연결 해제"), role: .destructive) { usage.disconnect() }
-                    }
-                    Button(DCText("새로 고침")) { usage.refresh() }
-                        .accessibilityLabel(DCText("Codex 사용량 새로 고침"))
-                        .disabled(usage.isRefreshing)
-                } else {
-                    Button(DCText("세션 폴더 연결…")) { usage.chooseSessionsFolder() }
-                    if usage.hasLiveHelper {
-                        Button(DCText("Codex 연결")) { usage.setLiveEnabled(true) }
+                if !background.isChanging && (background.status == .failed || background.status == .disabled) {
+                    Button(DCText(wantsBackgroundUsage ? "백그라운드 사용량 켜기" : "백그라운드 사용량 끄기")) {
+                        background.setEnabled(wantsBackgroundUsage)
                     }
                 }
             }
-        } label: {
-            Text(DCText("연결 방식"))
-            Text(DCText(usage.needsHelperUpdate && !usage.isSessionsConnected ? "도우미 업데이트 필요" : usage.sourceDescription))
         }
-        .usageInstallationAlert("Codex", installCommand: "./scripts/install-usage-helper.sh",
-                                loginHint: DCText("터미널에서 Codex CLI에 로그인하세요."), presented: $showCodexInstallation)
+        if provider == .all && UsageAgent.hasLegacyInstallation {
+            Text(DCText("이전에 소스에서 설치한 사용량 도우미는 그대로 남아 있습니다."))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var codexConnection: some View {
+        Group {
+            UsageHelperConnectionRow(name: "Codex", enabled: usage.isLiveEnabled, hasHelper: usage.hasLiveHelper,
+                                     changing: background.isChanging, refreshing: usage.isRefreshing,
+                                     setEnabled: { value in
+                                         changeProvider { usage.setLiveEnabled(value, refreshImmediately: !value || background.status == .enabled) }
+                                     },
+                                     refresh: usage.refresh)
+            LabeledContent(DCText("연결 방식"), value: DCText(usage.sourceDescription))
+            HStack {
+                Button(DCText("세션 폴더 연결…")) {
+                    usage.chooseSessionsFolder(in: NSApp.keyWindow, beginSettingsReturn: beginSettingsReturn)
+                }
+                if usage.isSessionsConnected {
+                    Button(DCText("세션 폴더 연결 해제"), role: .destructive, action: usage.disconnectSessions)
+                }
+            }
+        }
     }
 
     private var claudeSection: some View {
@@ -461,10 +483,14 @@ struct ShelfUsageDetailsView: View {
                 Toggle(DCText("사용량 탭에 표시"), isOn: visibility.claude)
                     .accessibilityLabel(DCText("Claude 사용량 탭에 표시"))
                 UsageHelperConnectionRow(name: "Claude", enabled: claude.isEnabled, hasHelper: claude.hasHelper,
-                                         needsHelperUpdate: UsageAgent.needsUpdate(named: "claude-usage"),
-                                         refreshing: claude.isRefreshing, installCommand: "./scripts/install-claude-usage-helper.sh",
-                                         loginHint: DCText("터미널에서 Claude Code에 로그인하세요."),
-                                         connect: claude.connect, disconnect: claude.disconnect, refresh: claude.refresh)
+                                         changing: background.isChanging, refreshing: claude.isRefreshing,
+                                         setEnabled: { value in
+                                             changeProvider {
+                                                 if value { claude.connect(refreshImmediately: background.status == .enabled) }
+                                                 else { claude.disconnect() }
+                                             }
+                                         },
+                                         refresh: claude.refresh)
             }
             if let quota = claude.lastQuota {
                 ForEach(quota.windows, id: \.id) { window in
@@ -500,10 +526,14 @@ struct ShelfUsageDetailsView: View {
                 Toggle(DCText("사용량 탭에 표시"), isOn: visibility.antigravity)
                     .accessibilityLabel(DCText("Antigravity 사용량 탭에 표시"))
                 UsageHelperConnectionRow(name: "Antigravity", enabled: antigravity.isEnabled, hasHelper: antigravity.hasHelper,
-                                         needsHelperUpdate: UsageAgent.needsUpdate(named: "agy-usage"),
-                                         refreshing: antigravity.isRefreshing, installCommand: "./scripts/install-agy-usage-helper.sh",
-                                         loginHint: DCText("터미널에서 Antigravity CLI(agy)에 로그인하세요."),
-                                         connect: antigravity.connect, disconnect: antigravity.disconnect, refresh: antigravity.refresh)
+                                         changing: background.isChanging, refreshing: antigravity.isRefreshing,
+                                         setEnabled: { value in
+                                             changeProvider {
+                                                 if value { antigravity.connect(refreshImmediately: background.status == .enabled) }
+                                                 else { antigravity.disconnect() }
+                                             }
+                                         },
+                                         refresh: antigravity.refresh)
             }
             if let quota = antigravity.lastQuota {
                 ForEach(quota.groups.indices, id: \.self) { index in
@@ -608,64 +638,20 @@ private struct UsageHelperConnectionRow: View {
     let name: String
     let enabled: Bool
     let hasHelper: Bool
-    let needsHelperUpdate: Bool
+    let changing: Bool
     let refreshing: Bool
-    let installCommand: String
-    let loginHint: String
-    let connect: () -> Void
-    let disconnect: () -> Void
+    let setEnabled: @MainActor @Sendable (Bool) -> Void
     let refresh: () -> Void
-    @State private var showInstallation = false
-
     var body: some View {
-        LabeledContent {
-            HStack {
-                if !hasHelper {
-                    Button(DCText(needsHelperUpdate ? "도우미 업데이트 안내…" : "도우미 설치 안내…")) { showInstallation = true }
-                        .accessibilityLabel(DCText("%@ 사용량 도우미 설치 안내", name))
-                }
-                if enabled {
-                    Menu(DCText("연결 옵션")) {
-                        if hasHelper {
-                            Button(DCText("도우미 업데이트 안내…")) { showInstallation = true }
-                            Divider()
-                        }
-                        Button(DCText("연결 해제"), role: .destructive, action: disconnect)
-                    }
-                    if hasHelper {
-                        Button(DCText("새로 고침"), action: refresh)
-                            .accessibilityLabel(DCText("%@ 사용량 새로 고침", name))
-                            .disabled(refreshing)
-                    }
-                } else if hasHelper {
-                    Button(DCText("연결 및 조회"), action: connect)
-                        .accessibilityLabel(DCText("%@ 사용량 연결 및 조회", name))
-                }
-            }
-        } label: {
-            Text(DCText("CLI 사용량"))
-            Text(connectionDescription)
-        }
-        .usageInstallationAlert(name, installCommand: installCommand, loginHint: loginHint, presented: $showInstallation)
-    }
-
-    private var connectionDescription: String {
-        if needsHelperUpdate { return DCText("도우미 업데이트 필요") }
-        if !hasHelper { return DCText("도우미 설치 필요") }
-        return enabled ? DCText("연결됨") : DCText("연결되지 않음")
-    }
-}
-
-private extension View {
-    func usageInstallationAlert(_ name: String, installCommand: String, loginHint: String, presented: Binding<Bool>) -> some View {
-        alert(DCText("%@ 사용량 도우미", name), isPresented: presented) {
-            Button(DCText("설치 명령 복사")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(installCommand, forType: .string)
-            }
-            Button(DCText("닫기"), role: .cancel) {}
-        } message: {
-            Text(DCText("DMG로 설치한 앱만으로는 이 도우미를 설치할 수 없습니다. 비공개 소스와 Xcode 명령어 도구가 필요합니다.\n\n소스 폴더에서 실행하세요.\n%@\n\n%@ 그런 다음 이 창에서 사용량을 조회하세요.", installCommand, loginHint))
+        Toggle(DCText("CLI 사용량"), isOn: Binding(get: { enabled }, set: setEnabled))
+            .accessibilityLabel(DCText("%@ CLI 사용량", name))
+            .disabled(changing || (!hasHelper && !enabled))
+        if enabled {
+            Button(DCText("새로 고침"), action: refresh)
+                .accessibilityLabel(DCText("%@ 사용량 새로 고침", name))
+                .disabled(refreshing || changing || !hasHelper)
+        } else if !hasHelper {
+            Text(DCText("이 빌드에는 사용량 도우미가 없습니다.")).foregroundStyle(.secondary)
         }
     }
 }

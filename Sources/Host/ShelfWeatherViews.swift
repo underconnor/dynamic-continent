@@ -40,6 +40,7 @@ struct ShelfWeatherSettings: View {
     }
 
     @ObservedObject var weather: ShelfWeatherStore
+    var beginSettingsHandoff: () -> Void = {}
     @State private var query = ""
     @State private var search: Search = .idle
     @State private var searchTask: Task<Void, Never>?
@@ -140,6 +141,7 @@ struct ShelfWeatherSettings: View {
                 Button(DCText("시스템 설정 열기")) {
                     let workspace = NSWorkspace.shared
                     if let url = workspace.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
+                        beginSettingsHandoff()
                         workspace.open(url)
                     }
                 }

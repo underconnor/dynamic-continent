@@ -1,5 +1,29 @@
 import Darwin
 import Foundation
+import Security
+
+enum UsageControl {
+    enum Operation: String, Codable { case enable, disable }
+    enum Status: String, Codable { case disabled, enabled, approval, failed }
+
+    struct Request: Codable {
+        let id: UUID
+        let operation: Operation
+        let issuedAt: Date
+    }
+
+    struct Response: Codable {
+        let id: UUID
+        let status: Status
+    }
+
+    static var directory: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: UsageAgent.groupIdentifier)
+    }
+
+    static let requestName = "usage-request.json"
+    static let responseName = "usage-response.json"
+}
 
 @objc protocol UsageAgentProtocol {
     func serviceVersion(reply: @escaping @Sendable (Int) -> Void)
@@ -15,8 +39,12 @@ enum UsageAgent {
         case antigravity = "agy-usage"
 
         var signingIdentifier: String {
+            #if USAGE_AGENT_QA || (USAGE_AGENT_SERVICE && !USAGE_AGENT_BUNDLED)
             let suffix = self == .codex ? "usage" : rawValue
             return "\(UsageAgent.hostIdentifier).\(suffix)"
+            #else
+            return "\(UsageAgent.setupIdentifier).\(rawValue)"
+            #endif
         }
 
         var maximumBytes: Int { self == .antigravity ? 8_192 : 4_096 }
@@ -24,8 +52,15 @@ enum UsageAgent {
         var lifetimeMarker: Data { Data("dynamic-continent-usage-v1\n".utf8) }
     }
 
-    static let signingIdentifier = "kr.flyjung.DynamicContinent.UsageQueries"
     static let hostIdentifier = "kr.flyjung.DynamicContinent"
+    static let setupIdentifier = hostIdentifier + ".UsageSetup"
+    static let groupIdentifier = "W5CNT3DMCU." + hostIdentifier + ".UsageControl"
+    static let setupPath = "Contents/Library/LoginItems/Dynamic Continent Usage.app"
+    #if USAGE_AGENT_QA || (USAGE_AGENT_SERVICE && !USAGE_AGENT_BUNDLED)
+    static let signingIdentifier = hostIdentifier + ".UsageQueries"
+    #else
+    static let signingIdentifier = setupIdentifier + ".UsageQueries"
+    #endif
     static let markerSuffix = "usage-agent"
     static let pinFile = "usage-agent-signature"
     static let protocolVersion = 1
@@ -47,13 +82,36 @@ enum UsageAgent {
         """
     #endif
 
-    static func installed(named name: String) -> URL? {
-        guard installedItem(pinFile, executable: false) != nil else { return nil }
-        return installedItem("\(name).\(markerSuffix)", executable: false)
+    static func signingRequirement(for identifier: String) -> String {
+        "anchor apple generic and certificate leaf[subject.OU] = \"W5CNT3DMCU\" and identifier \"\(identifier)\""
     }
 
-    static func needsUpdate(named name: String) -> Bool {
-        installed(named: name) == nil && installedItem(name, executable: true) != nil
+    static func isSigned(_ url: URL, as identifier: String) -> Bool {
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(signingRequirement(for: identifier) as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
+    static var setupApp: URL { Bundle.main.bundleURL.appendingPathComponent(setupPath, isDirectory: true) }
+
+    static var hasLegacyInstallation: Bool {
+        installedItem(pinFile, executable: false) != nil || ["codex-usage", "claude-usage", "agy-usage"].contains {
+            installedItem($0, executable: true) != nil
+        }
+    }
+
+    static func installed(named name: String) -> URL? {
+        #if USAGE_AGENT_QA || (USAGE_AGENT_SERVICE && !USAGE_AGENT_BUNDLED)
+        guard installedItem(pinFile, executable: false) != nil else { return nil }
+        return installedItem("\(name).\(markerSuffix)", executable: false)
+        #else
+        guard Provider(rawValue: name) != nil else { return nil }
+        let url = setupApp.appendingPathComponent("Contents/MacOS/\(name)")
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+        #endif
     }
 
     private static func installedItem(_ name: String, executable: Bool) -> URL? {
@@ -73,6 +131,7 @@ enum UsageAgent {
             return try await UsageWorker.read(executable: helper, maximumBytes: maximumBytes, lifetimeMarker: lifetimeMarker)
         }
         #endif
+        #if USAGE_AGENT_QA || (USAGE_AGENT_SERVICE && !USAGE_AGENT_BUNDLED)
         guard helper.pathExtension == markerSuffix,
               let provider = Provider(rawValue: helper.deletingPathExtension().lastPathComponent)
         else { throw ReadError.invalidResponse }
@@ -80,10 +139,24 @@ enum UsageAgent {
         guard let pin = try? String(contentsOf: pinURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
               pin.utf8.count == 40, pin.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
         else { throw ReadError.invalidResponse }
+        let rule = "identifier \"\(signingIdentifier)\" and cdhash H\"\(pin)\""
+        #else
+        guard let provider = Provider(rawValue: helper.lastPathComponent), installed(named: provider.rawValue) == helper
+        else { throw ReadError.invalidResponse }
+        let rule = signingRequirement(for: signingIdentifier)
+        #endif
+        return try await query(provider: provider, maximumBytes: maximumBytes, requirement: rule)
+    }
+
+    static func probe() async -> Bool {
+        (try? await query(provider: nil, maximumBytes: 1, requirement: signingRequirement(for: signingIdentifier))) != nil
+    }
+
+    private static func query(provider: Provider?, maximumBytes: Int, requirement: String) async throws -> Data {
         let query = Query()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                query.start(provider: provider, maximumBytes: maximumBytes, pin: pin, continuation: continuation)
+                query.start(provider: provider, maximumBytes: maximumBytes, requirement: requirement, continuation: continuation)
             }
         } onCancel: {
             query.finish(.failure(CancellationError()))
@@ -96,7 +169,7 @@ enum UsageAgent {
         private var continuation: CheckedContinuation<Data, Error>?
         private var finished = false
 
-        func start(provider: Provider, maximumBytes: Int, pin: String, continuation: CheckedContinuation<Data, Error>) {
+        func start(provider: Provider?, maximumBytes: Int, requirement: String, continuation: CheckedContinuation<Data, Error>) {
             let ready = lock.withLock {
                 guard !finished else { return false }
                 self.continuation = continuation
@@ -105,7 +178,7 @@ enum UsageAgent {
             guard ready else { continuation.resume(throwing: CancellationError()); return }
 
             connection.remoteObjectInterface = NSXPCInterface(with: UsageAgentProtocol.self)
-            connection.setCodeSigningRequirement("identifier \"\(signingIdentifier)\" and cdhash H\"\(pin)\"")
+            connection.setCodeSigningRequirement(requirement)
             connection.invalidationHandler = { [weak self] in self?.finish(.failure(ReadError.invalidResponse)) }
             connection.interruptionHandler = { [weak self] in self?.finish(.failure(ReadError.invalidResponse)) }
             connection.resume()
@@ -121,9 +194,10 @@ enum UsageAgent {
                     self?.finish(.failure(ReadError.invalidResponse))
                     return
                 }
-                self?.read(provider: provider, maximumBytes: maximumBytes)
+                if let provider { self?.read(provider: provider, maximumBytes: maximumBytes) }
+                else { self?.finish(.success(Data([1]))) }
             }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 12) { [weak self] in
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + (provider == nil ? 3 : 12)) { [weak self] in
                 self?.finish(.failure(ReadError.timeout))
             }
         }

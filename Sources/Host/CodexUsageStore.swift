@@ -21,6 +21,7 @@ final class CodexUsageStore: ObservableObject {
     private static let bookmarkKey = "codexUsageSessionsBookmark"
     private static let liveKey = "codexUsageLiveEnabled"
     private static let signInMessage = "Codex CLI에 로그인한 뒤 사용량을 새로 고쳐 주세요."
+    private static let cliUnavailableMessage = "Codex CLI를 찾을 수 없습니다."
     private static let liveUnavailableMessage = "Codex App Server에서 사용량을 확인할 수 없습니다."
     private static let liveNoQuotaMessage = "Codex가 5시간 또는 주간 사용량을 제공하지 않습니다."
     private static let sessionNoQuotaMessage = "Codex 세션에 사용량 기록이 없습니다. Codex를 사용한 뒤 새로 고쳐 주세요."
@@ -50,12 +51,10 @@ final class CodexUsageStore: ObservableObject {
     }
 
     private static func livePreference(in defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: liveKey) as? Bool ?? true
+        defaults.bool(forKey: liveKey)
     }
 
     var isSessionsConnected: Bool { bookmark != nil }
-    var needsHelperUpdate: Bool { UsageAgent.needsUpdate(named: "codex-usage") }
-    // A helper can be installed while the app is running, even when its shelf tab is hidden.
     var isConnected: Bool { isSessionsConnected || (isLiveEnabled && findHelper() != nil) }
     var isRefreshing: Bool { refreshTask != nil }
 
@@ -77,8 +76,9 @@ final class CodexUsageStore: ObservableObject {
         }
     }
 
-    func chooseSessionsFolder() {
+    func chooseSessionsFolder(in window: NSWindow? = nil, beginSettingsReturn: () -> (() -> Void)? = { nil }) {
         guard folderPanel == nil else { return }
+        let restoreSettings = beginSettingsReturn()
         let panel = NSOpenPanel()
         folderPanel = panel
         panel.title = DCText("Codex 세션 폴더 연결")
@@ -94,12 +94,15 @@ final class CodexUsageStore: ObservableObject {
                 .appendingPathComponent(".codex/sessions", isDirectory: true)
         }
         NSApp.activate()
-        panel.begin { [weak self, weak panel] response in
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self, weak panel] response in
+            restoreSettings?()
             guard let self, let panel, self.folderPanel === panel else { return }
             self.folderPanel = nil
             guard response == .OK, let url = panel.url else { return }
             self.connectSessionsFolder(url)
         }
+        if let window, window.isVisible { panel.beginSheetModal(for: window, completionHandler: finish) }
+        else { panel.begin(completionHandler: finish) }
     }
 
     private func connectSessionsFolder(_ url: URL) {
@@ -123,25 +126,24 @@ final class CodexUsageStore: ObservableObject {
         refresh()
     }
 
-    func setLiveEnabled(_ enabled: Bool) {
+    func setLiveEnabled(_ enabled: Bool, refreshImmediately: Bool = true) {
         guard enabled != isLiveEnabled else { refresh(); return }
         isLiveEnabled = enabled
         defaults.set(enabled, forKey: Self.liveKey)
         resetRefresh()
         prepareSource()
-        refresh()
+        if refreshImmediately { refresh() }
     }
 
-    func disconnect() {
+    func disconnectSessions() {
         let panel = folderPanel
         folderPanel = nil
         panel?.cancel(nil)
         bookmark = nil
         defaults.removeObject(forKey: Self.bookmarkKey)
-        isLiveEnabled = false
-        defaults.set(false, forKey: Self.liveKey)
         resetRefresh()
         prepareSource()
+        if isLiveEnabled { refresh() }
     }
 
     func refreshIfNeeded() {
@@ -190,6 +192,8 @@ final class CodexUsageStore: ObservableObject {
                     return
                 } catch CodexUsageAppServer.ReadError.noQuota {
                     liveWarning = Self.liveNoQuotaMessage
+                } catch CodexUsageAppServer.ReadError.cliUnavailable {
+                    liveWarning = Self.cliUnavailableMessage
                 } catch {
                     // A transport failure can use the connected fallback after the last known sign-in.
                 }

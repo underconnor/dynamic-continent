@@ -94,6 +94,7 @@ notarize_and_staple() {
 }
 
 ditto --norsrc --noqtn "$host" "$app"
+bash "$repo/scripts/embed-usage-tools.sh" "$app"
 # Re-sign signed or unsigned nested code from the innermost leaf out. A
 # Mach-O owned by a bundle gets its final signature when we sign that bundle.
 xcrun python3 - "$app" "$identity" <<'PY'
@@ -157,6 +158,7 @@ PY
 codesign --force --sign "$identity" --timestamp --options runtime \
     --entitlements "$repo/Config/Host.entitlements" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+xcrun python3 "$repo/QA/check-bundled-usage.py" "$app"
 if [[ -n "$profile" ]]; then
     submission_zip="$work/Dynamic-Continent-$version-app-submission.zip"
     ditto -c -k --norsrc --noqtn --keepParent "$app" "$submission_zip"

@@ -83,6 +83,8 @@ struct HostSettingsView: View {
     let openShelfMap: () -> Void
     let openAskAI: () -> Void
     let chooseWidgetPhoto: (ShelfPhotoWidget?) -> Void
+    let beginSettingsReturn: () -> (() -> Void)?
+    let beginSettingsHandoff: () -> Void
 
     @AppStorage(DCLanguage.defaultsKey) private var language = DCLanguage.system
     @AppStorage(Self.menuBarIconVisibilityKey) private var showsMenuBarIcon = false
@@ -220,7 +222,8 @@ struct HostSettingsView: View {
                 allowedProviders: Set(ShelfUsageProvider.allCases),
                 visibility: .init(tab: Binding(get: { appearancePreviewState.hasUsagePage }, set: { usageTabOverride = $0 }),
                                   codex: codexVisibility, claude: claudeVisibility, antigravity: antigravityVisibility),
-                providerSelection: $selection.usageProvider
+                providerSelection: $selection.usageProvider,
+                beginSettingsReturn: beginSettingsReturn, beginSettingsHandoff: beginSettingsHandoff
             )
         } else {
             Form {
@@ -229,7 +232,9 @@ struct HostSettingsView: View {
                 case .appearance: appearanceSettings
                 case .dashboard:
                     dashboardSettings
-                    if dashboardWidgets.contains(.weather) { ShelfWeatherSettings(weather: weather) }
+                    if dashboardWidgets.contains(.weather) {
+                        ShelfWeatherSettings(weather: weather, beginSettingsHandoff: beginSettingsHandoff)
+                    }
                 case .tools: toolsSettings
                 case .connections: connectionSettings
                 case .files: fileSettings

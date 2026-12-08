@@ -38,6 +38,7 @@ final class AppDistribution: ObservableObject {
     private var activity: Task<Void, Never>?
     private var activityGeneration = UUID()
     private var timer: Timer?
+    var beginSettingsReturn: (() -> (() -> Void)?)?
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          verificationKey: Data = AppDistributionAPI.publicKey,
@@ -170,6 +171,8 @@ final class AppDistribution: ObservableObject {
     }
 
     private static func showOffer(_ release: SignedAppRelease) {
+        let restoreSettings = shared.beginSettingsReturn?()
+        defer { restoreSettings?() }
         let alert = NSAlert()
         alert.messageText = DCText("Dynamic Continent %@ 업데이트", release.version)
         alert.informativeText = DCText("새 버전을 다운로드할까요? 다운로드한 ZIP을 열어 앱을 교체할 수 있습니다.")

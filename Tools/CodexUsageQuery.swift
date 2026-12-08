@@ -3,7 +3,7 @@
 import Darwin
 import Foundation
 
-private enum QueryError: Error { case unavailable, invalidResponse, signedOut, cancelled }
+private enum QueryError: Error { case unavailable, invalidResponse, cliUnavailable, signedOut, cancelled }
 
 private struct Limit: Decodable {
     let usedPercent: Double
@@ -156,7 +156,7 @@ private func query(lifetime: QueryLifetime) throws -> Summary {
         "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/Applications/Codex.app/Contents/Resources/codex"
     ]
     #endif
-    guard let executable = candidates.first(where: fm.isExecutableFile(atPath:)) else { throw QueryError.unavailable }
+    guard let executable = candidates.first(where: fm.isExecutableFile(atPath:)) else { throw QueryError.cliUnavailable }
     let input = Pipe(), output = Pipe()
     try lifetime.check()
     let child = try spawnAppServer(executable: executable, directory: fm.temporaryDirectory,
@@ -225,6 +225,10 @@ do {
     guard (try? lifetime.check()) != nil else { exit(EXIT_SUCCESS) }
     let timestamp = Int64(Date().timeIntervalSince1970)
     FileHandle.standardOutput.write(Data("{\"observedAt\":\(timestamp),\"requiresSignIn\":true}\n".utf8))
+} catch QueryError.cliUnavailable {
+    guard (try? lifetime.check()) != nil else { exit(EXIT_SUCCESS) }
+    let timestamp = Int64(Date().timeIntervalSince1970)
+    FileHandle.standardOutput.write(Data("{\"observedAt\":\(timestamp),\"cliUnavailable\":true}\n".utf8))
 } catch {
     exit(EXIT_FAILURE)
 }

@@ -1,6 +1,6 @@
 # Dynamic Continent 사용 매뉴얼
 
-이 문서는 Dynamic Continent **0.3.10 빌드 21**을 기준으로 합니다. 기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요합니다. 설치된 앱의 버전과 빌드는 **설정 → 앱 정보**에서 볼 수 있습니다.
+이 문서는 Dynamic Continent **0.3.11 빌드 23**을 기준으로 합니다. 기본 앱에는 Apple silicon Mac과 macOS 27.2 이상이 필요합니다. 설치된 앱의 버전과 빌드는 **설정 → 앱 정보**에서 볼 수 있습니다.
 
 [English user guide](manual-en.md) · [앱 데모](promo-ko.html#demo)
 
@@ -137,17 +137,26 @@ macOS의 기본 저장 위치는 데스크탑입니다. 저장 위치를 바꿨�
 
 **설정 → AI 사용량**에서 서비스별 연결과 선반 표시를 고릅니다. **전체** 설정에서 탭을 숨겨도 홈 위젯과 도구는 따로 사용할 수 있습니다. 표시할 서비스가 없으면 요약의 **설정**에서 서비스를 연결하거나 표시할 서비스를 고릅니다. **상세 보기**에서 제공된 기간, 초기화 시각, 마지막 조회 시각을 봅니다. 기간별 데이터가 없는 계정은 제공된 구간만 표시됩니다. **0% 남음**, 조회 불가, 이전 조회 기록은 서로 다른 상태입니다.
 
-Codex, Claude, Antigravity 사용량 도우미를 설치하려면 Dynamic Continent 비공개 소스와 Xcode 명령어 도구가 필요합니다. 공개 DMG로 설치한 앱만으로는 도우미를 설치할 수 없습니다. Codex 사용량은 로컬 세션 기록으로 확인할 수 있습니다. **설정 → AI 사용량 → Codex → 세션 폴더 연결…**에서 Codex의 `sessions` 폴더를 선택하세요.
-
-### 소스에서 빌드할 때 사용하는 도우미
+**설정 → AI 사용량**에서 **Codex**, **Claude**, **Antigravity** 중 사용할 제공자를 고르고 **CLI 사용량**을 켭니다. 첫 제공자를 켜면 앱에 포함된 백그라운드 항목이 등록됩니다. macOS가 승인을 요청하면 **로그인 항목 열기**를 눌러 Dynamic Continent의 백그라운드 실행을 허용합니다. 앱으로 돌아오면 사용량을 확인할 수 있습니다.
 
 | 서비스 | 연결 방법 |
 | --- | --- |
-| Codex | Codex CLI에 로그인한 뒤 Dynamic Continent의 사용량 도우미를 연결합니다. 도우미는 Codex App Server가 제공하는 계정 한도를 읽습니다. **세션 폴더 연결…**을 선택해 이 Mac의 Codex 세션 기록에 남은 한도 이벤트를 읽을 수도 있습니다. |
-| Claude | Claude Code에 로그인한 뒤 Dynamic Continent의 사용량 도우미를 연결합니다. 도우미는 CLI가 잔여 한도를 표시할 때 그 값을 읽습니다. |
-| Antigravity | `agy` CLI에 로그인한 뒤 Dynamic Continent의 사용량 도우미를 연결합니다. CLI 설정에서 슬래시 명령이 켜져 있어야 합니다. CLI에서 사용량 보고서를 받지 못하면 조회 불가로 표시합니다. |
+| Codex | Codex CLI를 설치하고 로그인하면 Codex App Server가 제공하는 계정 한도를 읽습니다. 이 Mac의 기록을 읽으려면 **세션 폴더 연결…**에서 Codex의 `sessions` 폴더를 선택합니다. **CLI 사용량**을 꺼도 세션 기록을 읽을 수 있습니다. |
+| Claude | Claude Code를 설치하고 로그인합니다. CLI가 잔여 한도를 표시하면 그 값을 읽습니다. |
+| Antigravity | `agy` CLI를 설치하고 로그인합니다. CLI 설정에서 슬래시 명령이 켜져 있어야 합니다. CLI가 사용량 보고서를 제공하지 않으면 조회 불가로 표시합니다. |
 
-소스와 명령어 도구를 갖췄다면 제공자 설정의 **도우미 설치 안내…** 또는 **도우미 업데이트 안내…**에서 **설치 명령 복사**를 누릅니다. 소스 폴더에서 터미널로 명령을 실행한 뒤 AI 사용량 설정으로 돌아가 연결하거나 새로고침합니다. 기존 도우미도 같은 명령으로 업데이트합니다. 도우미는 배포용 앱 서명을 확인한 뒤 백그라운드에서 조회합니다. macOS가 백그라운드 실행을 차단하면 **시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램**에서 해당 도우미를 확인합니다. 사용량 조회는 계정 한도를 읽습니다. **연결 해제**는 이후 조회와 진행 중인 요청을 중단합니다.
+**CLI 사용량**을 끄면 해당 제공자의 진행 중인 조회를 취소하고 이후 조회를 중단합니다. 모든 제공자에서 끄면 앱에 포함된 백그라운드 항목의 등록도 해제됩니다. Codex 폴더 연결을 지우려면 **세션 폴더 연결 해제**를 선택합니다.
+
+### 이전 사용량 도우미 제거
+
+이전에 소스로 도우미를 설치했다면 `launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"`로 해당 서비스를 중지합니다. 아래 항목이 있으면 휴지통으로 옮깁니다.
+
+- `~/Library/LaunchAgents/kr.flyjung.DynamicContinent.UsageQueries.plist`
+- `~/Library/Application Support/Dynamic Continent/Usage Helpers`
+- `~/Library/Application Support/Dynamic Continent/Claude Usage`
+- `~/Library/Application Scripts/kr.flyjung.DynamicContinent/usage-agent-signature`
+- `~/Library/Application Scripts/kr.flyjung.DynamicContinent/` 폴더의 `*.usage-agent` 파일
+- 같은 폴더에 남아 있는 초기 도우미 실행 파일 `codex-usage`, `claude-usage`, `agy-usage`
 
 ## 설정과 권한 찾아보기
 

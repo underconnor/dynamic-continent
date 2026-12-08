@@ -8,7 +8,7 @@ final class AntigravityUsageStore: ObservableObject {
 
         var message: String {
             switch self {
-            case .helperUnavailable: "Antigravity 사용량 도우미를 설치해 주세요."
+            case .helperUnavailable: "이 빌드에는 사용량 도우미가 없습니다."
             case .cliUnavailable: "Antigravity CLI(agy)를 찾을 수 없습니다."
             case .signedOut: "터미널에서 Antigravity CLI에 로그인한 뒤 다시 조회해 주세요."
             case .noQuota: "Antigravity에서 이 계정의 모델 한도를 제공하지 않습니다."
@@ -45,12 +45,12 @@ final class AntigravityUsageStore: ObservableObject {
         if hasHelper != available { hasHelper = available }
     }
 
-    func connect() {
+    func connect(refreshImmediately: Bool = true) {
         updateHelperAvailability()
         guard !isEnabled, hasHelper else { return }
         defaults.set(true, forKey: Self.enabledKey)
         isEnabled = true
-        refresh()
+        if refreshImmediately { refresh() }
     }
 
     func disconnect() {
@@ -87,7 +87,6 @@ final class AntigravityUsageStore: ObservableObject {
             switch response?.status {
             case .available:
                 lastQuota = response?.quota
-                problem = nil
                 problem = nil
             case .signedOut:
                 lastQuota = nil

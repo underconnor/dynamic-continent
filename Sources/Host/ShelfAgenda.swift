@@ -270,6 +270,7 @@ private final class EventKitAgendaSource: ShelfAgendaSource {
 
 @MainActor
 final class ShelfAgendaStore: ObservableObject {
+    var beginPermissionRequest: (() -> (() -> Void)?)?
     enum Access: Equatable {
         case off, connected, needsPermission, denied, restricted
     }
@@ -344,7 +345,11 @@ final class ShelfAgendaStore: ObservableObject {
             break
         case .undetermined:
             requesting = kind
-            defer { requesting = nil }
+            let restoreSettings = beginPermissionRequest?()
+            defer {
+                requesting = nil
+                restoreSettings?()
+            }
             do {
                 let granted = try await source.requestFullAccess(for: kind)
                 updateAccess()
