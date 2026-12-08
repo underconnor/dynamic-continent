@@ -22,33 +22,40 @@ Dynamic Continent는 무료로 다운로드할 수 있습니다. 소스 코드�
 open "build/DerivedData/Build/Products/Debug/Dynamic Continent.app"
 ```
 
-## 소스 체크아웃에서 사용량 도우미 연결
+## 배포 앱의 AI 사용량
 
-아래 도우미 설치 스크립트는 소스 체크아웃에 있습니다. 배포 DMG에서 로컬 Codex 기록을 읽으려면 AI 사용량 설정의 **세션 폴더 연결…**을 사용합니다.
+**설정 → AI 사용량**에서 Codex, Claude, Antigravity 중 사용할 제공자를 고르고 **CLI 사용량**을 켭니다. 실시간 사용량을 보려면 제공자의 CLI를 설치하고 로그인합니다. 첫 제공자를 켜면 DMG에 포함된 **Dynamic Continent Usage** 도우미를 등록합니다. macOS가 승인을 요청하면 **로그인 항목 열기**를 눌러 백그라운드 실행을 허용합니다. 모든 제공자에서 **CLI 사용량**을 끄면 도우미의 등록을 해제합니다.
 
-### Codex 연결
+Codex는 로그인된 CLI의 App Server가 제공하는 계정 한도를 읽습니다. **세션 폴더 연결…**로 이 Mac의 Codex `sessions` 폴더를 연결하면 **CLI 사용량**을 꺼도 로컬 기록을 볼 수 있습니다. Claude와 Antigravity는 각 CLI의 `/usage` 보고서에서 제공되는 잔여량을 표시합니다. Antigravity는 CLI 설정에서 슬래시 명령이 켜져 있어야 합니다. [Codex App Server](https://developers.openai.com/codex/app-server/) · [Claude Code 명령](https://code.claude.com/docs/en/commands) · [Antigravity CLI](https://antigravity.google/docs/cli/headless/)
 
-Codex CLI에 로그인된 Mac에서 `./scripts/install-usage-helper.sh`를 실행한다. 설치한 도우미는 필요한 때에만 공식 App Server의 `account/rateLimits/read`를 호출하고, 앱에 한도와 관측 시각을 전달한다. 주간 한도만 제공하는 계정도 있다. 설정에서 **연결 해제**를 누르면 이후 조회를 중단한다. 진행 중인 Codex 조회도 중지한다. [Codex App Server](https://developers.openai.com/codex/app-server/)
+## 이전 도우미의 개발용 스크립트
 
-도우미를 설치하지 않은 경우 설정에서 Codex의 `sessions` 폴더를 직접 선택할 수 있다. 앱은 로컬 한도 이벤트의 관측 시각을 사용한다. 현재 값을 읽지 못한 경우 마지막 조회 시각과 갱신 필요 상태를 표시한다.
+개발자가 예전 설치 방식을 재현할 때는 `./scripts/install-usage-helper.sh`, `./scripts/install-claude-usage-helper.sh`, `./scripts/install-agy-usage-helper.sh`를 사용합니다. 배포 앱은 이전에 따로 설치한 도우미를 감지합니다.
 
-### Antigravity와 Claude
+### 이전 도우미 제거
 
-로그인한 Mac에서 `./scripts/install-agy-usage-helper.sh` 또는 `./scripts/install-claude-usage-helper.sh`를 실행한다. **설정 → AI 사용량**에서 서비스를 선택해 연결한다. Antigravity는 슬래시 명령이 켜져 있을 때 `agy`의 `/usage`에서 모델 그룹별 잔여량을 가져온다. CLI가 사용량 보고서를 반환하지 않으면 조회 불가로 표시한다. Claude는 Claude Code의 대화형 `/usage`가 표시하는 세션·주간 사용률을 잔여율로 바꿔 표시한다. 계정이 제공하지 않는 기간에는 수치를 만들지 않는다. [Antigravity CLI](https://antigravity.google/docs/cli/headless/) · [Claude Code 명령](https://code.claude.com/docs/en/commands)
+이전 버전에서 도우미를 따로 설치했다면 `launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"`로 해당 서비스를 중지합니다. 아래 파일과 폴더가 있으면 휴지통으로 옮깁니다.
 
-기존 Codex·Claude·Antigravity 도우미는 같은 설치 명령을 다시 실행해 업데이트한다. 연결 설정은 유지된다. 새 버전은 macOS의 사용자별 백그라운드 서비스를 통해 조회를 요청하므로 이전의 스크립트 실행 상태가 메뉴 막대에 표시되지 않는다. macOS가 차단하면 **시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램**에서 도우미를 허용한 뒤 설치 명령을 다시 실행한다. 이 조회 경로는 배포용 Dynamic Continent의 서명을 확인한다. Claude와 Antigravity는 앱에서 연결을 해제하면 진행 중인 CLI 조회도 중지한다.
+- `~/Library/LaunchAgents/kr.flyjung.DynamicContinent.UsageQueries.plist`
+- `~/Library/Application Support/Dynamic Continent/Usage Helpers`
+- `~/Library/Application Support/Dynamic Continent/Claude Usage`
+- `~/Library/Application Scripts/kr.flyjung.DynamicContinent/usage-agent-signature`
+- `~/Library/Application Scripts/kr.flyjung.DynamicContinent/` 폴더의 `*.usage-agent` 파일
+- 같은 폴더에 남아 있는 초기 도우미 실행 파일 `codex-usage`, `claude-usage`, `agy-usage`
+
+`~/Library/Application Support/Dynamic Continent` 폴더가 비어 있으면 휴지통으로 옮길 수 있습니다. `~/.claude.json`의 프로젝트 기록은 Claude Code가 관리합니다.
 
 ## 업데이트 확인 기록
 
 2026년 11월 25일에 `apps.flyjung.kr` 업데이트 서버의 HTTPS 응답을 확인했습니다. 당시 앱 ZIP은 게시 대기 중이었습니다.
 
-[0.3.9 변경 사항과 검증](release-039.md) · [0.3.10 릴리스 노트](release-0310.md)
+[0.3.9 변경 사항과 검증](release-039.md) · [0.3.10 릴리스 노트](release-0310.md) · [0.3.11 릴리스 노트](release-0311.md)
 
 ## 배포용 디스크 이미지
 
 Developer ID 서명 환경에서 `./scripts/make-dmg.sh`를 실행하면 `build/dist/`에 DMG와 업데이트용 ZIP을 만든다. DMG를 열고 앱을 **응용 프로그램**에 끌어 놓는다. 기존 버전을 교체할 때는 먼저 실행 중인 앱을 종료한다.
 
-공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.10.dmg build/dist/Dynamic-Continent-0.3.10.zip Config/Host.entitlements`로 실행한다.
+공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.11.dmg build/dist/Dynamic-Continent-0.3.11.zip Config/Host.entitlements`로 실행한다.
 
 업데이트를 준비할 때는 `server/scripts/prepare-release.mjs`의 `--zip` 옵션에 검증을 마친 `build/dist/`의 ZIP을 전달한다. 스크립트는 해당 ZIP의 바이트를 그대로 사용한다.
 

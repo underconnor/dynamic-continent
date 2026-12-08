@@ -4,14 +4,14 @@
 
 Dynamic Continent is free to download. Its source code is licensed under [GPL-3.0](https://github.com/underconnor/dynamic-continent/blob/main/LICENSE). Third-party names, trademarks, and provider artwork are excluded from that license.
 
-Current notarized release: 0.3.10 · DMG · 3.8 MB (3753611 bytes) · Build 21
-SHA-256 `b45c7d4a56487f52beef3c8b490e08a5f61984d8f80239e9c782ce6a94f63fc4`
+Current notarized release: 0.3.11 · DMG · 4.0 MB (4001706 bytes) · Build 23
+SHA-256 `eaa1e5246379408e9c9e68a8cf2c46cd1d56e754f59f9b5a15c89cb905c15ce2`
 
 ## Product and download
 
 - [English product page](promo-en.html): Interactive shelf, download, and supported Macs.
 - [한국어 제품 소개](promo-ko.html): 조작해 볼 수 있는 선반, 다운로드 및 지원 기기.
-- [Notarized DMG](download/Dynamic-Continent-0.3.10.dmg): Drag the app to Applications.
+- [Notarized DMG](download/Dynamic-Continent-0.3.11.dmg): Drag the app to Applications.
 - [Full product reference (English and Korean)](llms-full.txt): Features, setup, supported hardware, limits, and FAQ.
 
 ## Guides in Markdown

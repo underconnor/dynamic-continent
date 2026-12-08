@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Apple silicon · macOS 27.2 이상" src="https://img.shields.io/badge/macOS-27.2%2B%20%C2%B7%20Apple%20silicon-30343b">
-  <img alt="버전 0.3.10" src="https://img.shields.io/badge/version-0.3.10-30343b">
+  <img alt="버전 0.3.11" src="https://img.shields.io/badge/version-0.3.11-30343b">
   <img alt="Apple 공증 완료" src="https://img.shields.io/badge/Apple-notarized-30343b">
   <a href="https://underconnor.github.io/dynamic-continent/promo-ko.html#download"><img alt="Mac용 다운로드" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
@@ -19,7 +19,7 @@
 
 [Mac용 다운로드](https://underconnor.github.io/dynamic-continent/promo-ko.html#download) · [GitHub 릴리스](https://github.com/underconnor/dynamic-continent/releases)
 
-0.3.10 · DMG · 3.8 MB
+0.3.11 · DMG · 4.0 MB
 
 ## 주요 기능
 
@@ -50,8 +50,9 @@
 
 ## AI 사용량
 
-- **DMG로 설치했다면** **설정 → AI 사용량 → Codex → 세션 폴더 연결…**에서 이 Mac의 Codex `sessions` 폴더를 선택하세요. 로컬 기록에 있는 기간별 잔여량을 표시하며, 새 값을 읽지 못하면 마지막 조회 값을 보여 줍니다.
-- **소스 저장소에 접근할 수 있다면** 도우미를 설치해 Codex App Server와 로그인된 Claude Code 또는 Antigravity CLI에서 잔여량을 읽을 수 있습니다. 설치와 업데이트 명령은 소스 체크아웃에 있습니다. [도우미 연결 안내](docs/development.md#소스-체크아웃에서-사용량-도우미-연결)
+- **실시간 사용량.** 제공자의 CLI를 설치하고 로그인하세요. **설정 → AI 사용량**에서 Codex, Claude, Antigravity 중 사용할 제공자를 선택해 **CLI 사용량**을 켭니다.
+- **백그라운드 실행.** 첫 제공자를 켜면 앱에 포함된 **Dynamic Continent Usage** 도우미가 등록됩니다. macOS가 승인을 요청하면 **로그인 항목 열기**를 눌러 Dynamic Continent의 백그라운드 실행을 허용하세요.
+- **Codex 로컬 기록.** **설정 → AI 사용량 → Codex**에서 **세션 폴더 연결…**을 누르고 Codex의 `sessions` 폴더를 선택하세요. **CLI 사용량**을 꺼도 로컬 기록을 읽을 수 있습니다.
 - **AI에게 묻기**는 **설정 → 실험실**에서 켜는 별도 도구입니다. 지원 기기의 Apple Intelligence나 **연결**에서 설정한 API를 사용할 수 있습니다. [AI에게 묻기 설정](docs/manual-ko.md#ai에게-묻기)
 
 ## 자주 묻는 질문
@@ -66,17 +67,13 @@
 
 ## 제거
 
-Dynamic Continent를 종료한 뒤 응용 프로그램 폴더에서 휴지통으로 옮깁니다. 앱 설정과 파일 보관함 데이터까지 지우려면 보관할 파일을 먼저 저장하고 `~/Library/Containers/kr.flyjung.DynamicContinent`와 `~/Library/Application Scripts/kr.flyjung.DynamicContinent`를 휴지통으로 옮깁니다. **AI에게 묻기**에 API 키를 저장했다면 앱을 삭제하기 전에 **설정 → 연결 → AI에게 묻기 → 저장된 키 삭제**에서 키를 하나씩 지우거나 키체인 접근에서 `kr.flyjung.DynamicContinent.ask-ai` 항목을 삭제합니다.
+1. **설정 → AI 사용량**에서 사용 중인 모든 제공자의 **CLI 사용량**을 끕니다. 마지막 제공자를 끄면 앱에 포함된 도우미의 등록이 해제됩니다. 항목은 **시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램**에서 확인할 수 있습니다.
+2. **AI에게 묻기**에 API 키를 저장했다면 **설정 → 연결 → AI에게 묻기 → 저장된 키 삭제**에서 키를 하나씩 지우거나, 키체인 접근에서 앱의 `kr.flyjung.DynamicContinent.ask-ai` 항목을 삭제합니다.
+3. 캘린더, 미리 알림, 카메라, 손쉬운 사용 권한을 초기화하려면 앱을 휴지통으로 옮기기 전에 터미널에서 `tccutil reset All kr.flyjung.DynamicContinent`를 실행합니다. 앱 권한은 **시스템 설정 → 개인정보 보호 및 보안**에서 확인할 수 있습니다. 위치 접근을 해제하려면 **위치 서비스**에서 Dynamic Continent를 끕니다.
+4. Dynamic Continent를 종료한 뒤 응용 프로그램 폴더에서 휴지통으로 옮깁니다.
+5. 앱 설정과 파일 보관함 데이터를 지우려면 보관할 파일을 먼저 저장한 뒤 `~/Library/Containers/kr.flyjung.DynamicContinent`를 휴지통으로 옮깁니다. `~/Library/Group Containers/W5CNT3DMCU.kr.flyjung.DynamicContinent.UsageControl` 폴더가 있다면 함께 지울 수 있습니다.
 
-이 앱의 캘린더, 미리 알림, 카메라, 손쉬운 사용 권한을 초기화하려면 앱을 휴지통으로 옮기기 전에 터미널에서 `tccutil reset All kr.flyjung.DynamicContinent`를 실행합니다. 이 명령은 앱이 설치되어 있는 동안에만 동작합니다. 위치 접근은 **시스템 설정 → 개인정보 보호 및 보안 → 위치 서비스**에서 Dynamic Continent를 끕니다.
-
-소스에서 사용량 도우미를 설치했다면 `launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"`로 백그라운드 서비스를 내립니다. 아래 항목이 있으면 휴지통으로 옮깁니다.
-
-- `~/Library/LaunchAgents/kr.flyjung.DynamicContinent.UsageQueries.plist`
-- `~/Library/Application Support/Dynamic Continent/Usage Helpers`
-- `~/Library/Application Support/Dynamic Continent/Claude Usage`
-
-도우미 폴더를 지운 뒤 `~/Library/Application Support/Dynamic Continent`가 비어 있으면 휴지통으로 옮깁니다. Claude Code는 자신이 관리하는 `~/.claude.json`에 `Claude Usage` 폴더의 프로젝트 기록을 남깁니다.
+이전 버전에서 도우미를 따로 설치했다면 [이전 도우미 제거 절차](docs/development.md#이전-도우미-제거)를 따릅니다.
 
 ## 개인정보 보호
 

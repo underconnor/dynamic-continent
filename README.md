@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Apple silicon · macOS 27.2 or later" src="https://img.shields.io/badge/macOS-27.2%2B%20%C2%B7%20Apple%20silicon-30343b">
-  <img alt="Version 0.3.10" src="https://img.shields.io/badge/version-0.3.10-30343b">
+  <img alt="Version 0.3.11" src="https://img.shields.io/badge/version-0.3.11-30343b">
   <img alt="Notarized by Apple" src="https://img.shields.io/badge/Apple-notarized-30343b">
   <a href="https://underconnor.github.io/dynamic-continent/promo-en.html#download"><img alt="Download for Mac" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
@@ -19,7 +19,7 @@
 
 [Download for Mac](https://underconnor.github.io/dynamic-continent/promo-en.html#download) · [GitHub Releases](https://github.com/underconnor/dynamic-continent/releases)
 
-0.3.10 · DMG · 3.8 MB
+0.3.11 · DMG · 4.0 MB
 
 ## Features
 
@@ -50,8 +50,9 @@
 
 ## AI usage
 
-- **With the DMG**, go to **Settings → AI Usage → Codex → Connect Session Folder…** and select your local Codex `sessions` folder. The shelf shows the allowance periods recorded by Codex, with the last reading if it cannot read a fresh one.
-- **With a source checkout**, the optional helpers can query Codex App Server and the signed-in Claude Code or Antigravity CLI. Installation and update commands come from the checkout. [Usage helper setup (Korean)](docs/development.md#소스-체크아웃에서-사용량-도우미-연결)
+- **Live usage.** Install and sign in to the provider’s CLI. In **Settings → AI Usage**, choose Codex, Claude, or Antigravity and turn on **CLI usage**.
+- **Background access.** Turning on your first provider registers the bundled **Dynamic Continent Usage** helper. If macOS asks for approval, choose **Open Login Items** and allow Dynamic Continent to run in the background.
+- **Local Codex records.** Under **Settings → AI Usage → Codex**, choose **Connect Session Folder…** and select your Codex `sessions` folder. This works with **CLI usage** turned off.
 - **Ask AI** is a separate tool under **Settings → Labs**. Choose Apple Intelligence on a supported Mac or configure an API provider in **Connections**. [Ask AI setup](docs/manual-en.md#ask-ai)
 
 ## FAQ
@@ -66,17 +67,13 @@
 
 ## Uninstall
 
-Quit Dynamic Continent and move it from Applications to the Trash. To remove its local settings and file tray data, first save any files you want to keep, then move `~/Library/Containers/kr.flyjung.DynamicContinent` and `~/Library/Application Scripts/kr.flyjung.DynamicContinent` to the Trash. If you saved Ask AI API keys, use **Settings → Connections → Ask AI → Delete Saved Key** for each key before uninstalling, or remove this app’s `kr.flyjung.DynamicContinent.ask-ai` entries in Keychain Access.
+1. In **Settings → AI Usage**, turn off **CLI usage** for each enabled provider. Turning off the last provider unregisters the bundled helper. You can review the entry in **System Settings → General → Login Items & Extensions**.
+2. If you saved Ask AI API keys, remove each under **Settings → Connections → Ask AI → Delete Saved Key**, or remove the app’s `kr.flyjung.DynamicContinent.ask-ai` entries in Keychain Access.
+3. If you want to reset Calendar, Reminders, Camera, and Accessibility permissions, run `tccutil reset All kr.flyjung.DynamicContinent` in Terminal while the app is still installed. You can review app permissions in **System Settings → Privacy & Security** and turn off its location access under **Location Services**.
+4. Quit Dynamic Continent and move it from Applications to the Trash.
+5. To remove local settings and file tray data, save anything you want to keep. Then move `~/Library/Containers/kr.flyjung.DynamicContinent` to the Trash. You can also remove `~/Library/Group Containers/W5CNT3DMCU.kr.flyjung.DynamicContinent.UsageControl` if it exists.
 
-To reset this app’s Calendar, Reminders, Camera, and Accessibility permissions, run `tccutil reset All kr.flyjung.DynamicContinent` in Terminal before you move the app to the Trash. The command works only while the app is still installed. For location access, turn off Dynamic Continent under **System Settings → Privacy & Security → Location Services**.
-
-If you installed usage helpers from source, unload the background service with `launchctl bootout "gui/$(id -u)/kr.flyjung.DynamicContinent.UsageQueries"`. Then move these app-specific items to the Trash if present.
-
-- `~/Library/LaunchAgents/kr.flyjung.DynamicContinent.UsageQueries.plist`
-- `~/Library/Application Support/Dynamic Continent/Usage Helpers`
-- `~/Library/Application Support/Dynamic Continent/Claude Usage`
-
-After removing the helper folders, move `~/Library/Application Support/Dynamic Continent` to the Trash if it’s empty. Claude Code keeps its own project record for the `Claude Usage` folder in `~/.claude.json`, a file that belongs to Claude Code.
+If you installed a helper separately in an earlier version, use the [legacy helper removal steps (Korean)](docs/development.md#이전-도우미-제거).
 
 ## Privacy
 
