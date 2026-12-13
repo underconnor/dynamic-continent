@@ -168,6 +168,7 @@ struct ShelfAskAIPreferences: DynamicProperty {
 }
 
 struct ShelfAskAIConnectionSettings: View {
+    var beginSettingsHandoff: () -> Void = {}
     private struct Discovery: Equatable {
         let id = UUID()
         let endpoint: ShelfAskAIEndpoint
@@ -413,6 +414,7 @@ struct ShelfAskAIConnectionSettings: View {
             systemSettingsFailed = true
             return
         }
+        beginSettingsHandoff()
         systemSettingsFailed = !workspace.open(settings)
     }
 }

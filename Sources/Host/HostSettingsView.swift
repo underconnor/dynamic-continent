@@ -658,7 +658,7 @@ struct HostSettingsView: View {
     private var connectionSettings: some View {
         Group {
             ShelfTranslationConnectionSettings()
-            ShelfAskAIConnectionSettings()
+            ShelfAskAIConnectionSettings(beginSettingsHandoff: beginSettingsHandoff)
             ShelfAgendaSettingsView(store: agenda)
             CameraAccessSettings()
         }

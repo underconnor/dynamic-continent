@@ -13,10 +13,15 @@ struct SignedAppRelease: Codable, Equatable, Sendable {
 enum DistributionError: Error { case invalidResponse, authentication, invalidRelease, tooLarge, unavailable }
 
 enum AppDistributionAPI {
+    #if UPDATE_FIXTURE
+    static let origin = UpdateFixtureConfiguration.origin
+    static let publicKey = UpdateFixtureConfiguration.publicKey
+    #else
     static let origin = URL(string: "https://apps.flyjung.kr")!
+    static let publicKey = Data(base64Encoded: "1NweGrdUc5hoo5knCroAcp72I+CYOtbxzur9tAJel9I=")!
+    #endif
     static let manifestURL = origin.appendingPathComponent("v1/apps/dynamic-continent/release.json")
     static let activityURL = origin.appendingPathComponent("v1/apps/dynamic-continent/activity")
-    static let publicKey = Data(base64Encoded: "1NweGrdUc5hoo5knCroAcp72I+CYOtbxzur9tAJel9I=")!
     static let archiveLimit = 64 * 1024 * 1024
 
     private struct Envelope: Decodable { let payload, signature: String }
@@ -36,7 +41,7 @@ enum AppDistributionAPI {
         return release
     }
 
-    private static func validVersion(_ value: String) -> Bool {
+    static func validVersion(_ value: String) -> Bool {
         value.range(of: #"\A(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){1,2}\z"#, options: .regularExpression) != nil
     }
 
@@ -93,8 +98,9 @@ final class DistributionHTTP: NSObject, URLSessionDataDelegate, @unchecked Senda
     private init(limit: Int) { self.limit = limit }
 
     static func read(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
-        guard let url = request.url, url.scheme == "https", url.host == AppDistributionAPI.origin.host,
-              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil
+        guard let url = request.url, url.scheme == AppDistributionAPI.origin.scheme,
+              url.host == AppDistributionAPI.origin.host, url.port == AppDistributionAPI.origin.port,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
         else { throw DistributionError.invalidResponse }
         let delegate = DistributionHTTP(limit: limit)
         let config = URLSessionConfiguration.ephemeral

@@ -89,6 +89,8 @@ import CryptoKit
         let initial = await fixture.count(AppDistributionAPI.manifestURL)
         let optedOutReports = await fixture.count(AppDistributionAPI.activityURL)
         precondition(initial == 1 && optedOutReports == 0 && offers == [verified])
+        precondition(client.versionLabel.contains("0.3.7") && client.lastCheck == date)
+        precondition(client.status.contains("0.3.7") && client.status.contains(verified.version))
         client.check(manual:true); try await settle()
         precondition(offers.count == 2)
         prefs.set(false,forKey:AppDistribution.automaticKey)
@@ -101,7 +103,7 @@ import CryptoKit
         precondition(offers.count == 2 && client.status == DCText("업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요."))
         await fixture.respond(Data(),status:204)
         client.check(manual:true); try await settle()
-        precondition(client.status == DCText("게시된 업데이트가 없습니다."))
+        precondition(client.status.contains("0.3.7"))
         let optedOutChecks = await fixture.manifestRequests()
         precondition(optedOutChecks.count == 4)
         for request in optedOutChecks {

@@ -49,15 +49,30 @@ Codex는 로그인된 CLI의 App Server가 제공하는 계정 한도를 읽습�
 
 2026년 11월 25일에 `apps.flyjung.kr` 업데이트 서버의 HTTPS 응답을 확인했습니다. 당시 앱 ZIP은 게시 대기 중이었습니다.
 
-[0.3.9 변경 사항과 검증](release-039.md) · [0.3.10 릴리스 노트](release-0310.md) · [0.3.11 릴리스 노트](release-0311.md)
+[0.3.9 변경 사항과 검증](release-039.md) · [0.3.10 릴리스 노트](release-0310.md) · [0.3.11 릴리스 노트](release-0311.md) · [0.3.12 릴리스 노트](release-0312.md)
 
 ## 배포용 디스크 이미지
 
 Developer ID 서명 환경에서 `./scripts/make-dmg.sh`를 실행하면 `build/dist/`에 DMG와 업데이트용 ZIP을 만든다. DMG를 열고 앱을 **응용 프로그램**에 끌어 놓는다. 기존 버전을 교체할 때는 먼저 실행 중인 앱을 종료한다.
 
-공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.11.dmg build/dist/Dynamic-Continent-0.3.11.zip Config/Host.entitlements`로 실행한다.
+공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.12.dmg build/dist/Dynamic-Continent-0.3.12.zip Config/Host.entitlements`로 실행한다.
 
-업데이트를 준비할 때는 `server/scripts/prepare-release.mjs`의 `--zip` 옵션에 검증을 마친 `build/dist/`의 ZIP을 전달한다. 스크립트는 해당 ZIP의 바이트를 그대로 사용한다.
+업그레이드 시험용 0.3.11 빌드 25는 릴리스와 같은 소스로 빌드하되 패키징 때 `DC_DIST_VERSION=0.3.11`, `DC_DIST_BUILD=25`, 별도 `DC_DIST_OUTPUT`을 지정한다. 업그레이드 시험용 산출물은 운영 서버나 다운로드 페이지에 게시하지 않는다.
+
+### 릴리스 체크리스트 · apps.flyjung.kr 게시
+
+1. 배포 담당자가 공증과 패키지 검사를 통과한 ZIP을 릴리스 보관 폴더에서 가져온다. 배포 서명 키는 저장소 밖에 둔다.
+2. 저장소 루트에서 `node server/scripts/prepare-release.mjs --zip build/release-archive/0.3.12-b26/Dynamic-Continent-0.3.12.zip --private-key-file <키-파일> --public-key <앱에-내장된-Ed25519-공개-키>`를 실행한다. 스크립트는 검증한 ZIP의 바이트를 그대로 사용한다.
+3. 배포 담당자가 `node server/scripts/deploy.mjs --production`으로 서명된 매니페스트와 ZIP을 함께 게시한다.
+4. `https://apps.flyjung.kr/v1/apps/dynamic-continent/release.json`을 GET한다. 내장 공개 키로 Ed25519 서명을 검증한 뒤 서명된 본문의 버전, 빌드, 최소 macOS, 정규 ZIP 경로를 대조한다. 같은 출처에서 ZIP을 GET하고 SHA-256이 서명된 본문과 보관한 `SHA256SUMS`의 ZIP 항목에 모두 일치하는지 확인한다.
+
+### Updater trust model and limits
+
+호스트는 서명된 매니페스트를 확인해 업데이트를 제안한다. 앱에 포함된 업데이터는 매니페스트의 Ed25519 서명과 ZIP의 SHA-256을 독립적으로 검증하고 Developer ID 팀과 앱 식별자, 중첩 코드의 서명, 공증 여부를 확인한다. 교체 전후에 서명과 파일 내용 및 버전을 다시 대조한다. 교체 후 검증에 실패하면 기존 앱을 복원하고 검증을 마친 경우에만 실행한다.
+
+App Group에 쓸 수 있는 같은 팀의 코드나 전체 디스크 접근 권한 또는 앱 데이터 접근 허용을 받은 프로세스는 사용자가 버튼을 누르기 전에도 게시자가 서명한 최신 릴리스의 설치를 시작할 수 있다. 이 경로에도 위의 검증을 적용한다. Gatekeeper 평가가 꺼져 있거나 공증 승인 결과를 확인할 수 없으면 설치를 중단하고 다운로드 페이지를 안내한다.
+
+업데이터가 강제 종료되면 앱이 스스로 다시 열리지 않을 수 있다. 앱을 다시 열거나 업데이트를 확인하면 중단 상태를 안내한다. 중단된 임시 폴더는 다음 업데이트에서 정리한다.
 
 ## 빌드와 검증
 
@@ -78,6 +93,8 @@ Developer ID 서명 환경에서 `./scripts/make-dmg.sh`를 실행하면 `build/
 | 프롬프터·체크리스트, 사용량, 접근성 | `bash QA/check-writing-tools.sh` · `bash QA/check-antigravity-usage.sh` · `bash QA/check-notch-accessibility.sh build/accessibility` |
 | 프롬프터의 편집 단축키, 시스템 캡처 실행 방식 | `bash QA/check-inline-editing.sh` |
 | 업데이트 서명·새 버전 안내·통계 설정 및 철회 | `bash QA/check-app-distribution.sh` |
+| QA 앱의 설치·재실행·사용량 서비스 유지 | `xcrun python3 QA/check-self-update.py --notarize --test-login-item` |
+| 공증된 ZIP의 추출·파일 검증과 업데이터 코드 서명 | `bash QA/check-update-archive.sh <공증된-ZIP>` · `xcrun python3 QA/check-bundled-updater.py <서명된-앱>` |
 | 앱별 통계·관리자 접근·라이선스 발급과 폐기 | `npm --prefix server ci` 후 `npm --prefix server test` · [서버 운영 안내](../server/README.md) · [배포·라이선스 검토](security-review.md) · [0.3.8 통계·운영 검토](security-review-038.md) |
 | 프롬프터를 다시 읽을 때 최근 사용한 앱으로 복귀 | `python3 QA/check-host-reading-memory.py` |
 | 이미지 변환·원본 보존 | `bash QA/check-image-conversion.sh` |

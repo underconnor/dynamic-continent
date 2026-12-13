@@ -84,6 +84,8 @@ If you installed a helper separately in an earlier version, use the [legacy help
 
 [Privacy and update details](docs/manual-en.md#usage-statistics-and-update-requests)
 
+Starting with 0.3.12, choose **Update Now** in the update offer to install the new version and reopen the app. If you use 0.3.11 or earlier, quit and replace the app once using the 0.3.12 DMG. [Update instructions](docs/manual-en.md#update-or-quit)
+
 ## Build from source
 
 The host builds with Xcode and the Apple SDKs.

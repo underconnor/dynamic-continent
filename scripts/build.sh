@@ -35,5 +35,11 @@ build_args=(-project "$root_dir/DynamicContinent.xcodeproj" -scheme "$scheme"
 if [[ -n ${DEVELOPMENT_TEAM:-} ]]; then
     build_args+=("DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM" "CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY:-Apple Development}")
 fi
+if [[ -n ${DC_DIST_VERSION:-} ]]; then
+    build_args+=("MARKETING_VERSION=$DC_DIST_VERSION")
+fi
+if [[ -n ${DC_DIST_BUILD:-} ]]; then
+    build_args+=("CURRENT_PROJECT_VERSION=$DC_DIST_BUILD")
+fi
 xcodebuild "${build_args[@]}" build
 echo "$derived_data/Build/Products/$configuration/Dynamic Continent.app"

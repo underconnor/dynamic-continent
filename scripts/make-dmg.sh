@@ -10,11 +10,15 @@ esac
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 identity='Developer ID Application: HYUNHUN JUNG (W5CNT3DMCU)'
 derived="${DERIVED_DATA_PATH:-"$repo/build/V0310b20Distribution"}"
-output="$repo/build/dist"
-version="$(awk '$1 == "MARKETING_VERSION" && $2 == "=" { sub(/;$/, "", $3); print $3 }' \
-    "$repo/DynamicContinent.xcodeproj/project.pbxproj" | sort -u)"
+output="${DC_DIST_OUTPUT:-"$repo/build/dist"}"
+version="${DC_DIST_VERSION:-$(awk '$1 == "MARKETING_VERSION" && $2 == "=" { sub(/;$/, "", $3); print $3 }' \
+    "$repo/DynamicContinent.xcodeproj/project.pbxproj" | sort -u)}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo 'Expected one shared marketing version in the Xcode project.' >&2
+    exit 1
+fi
+if [[ -n ${DC_DIST_BUILD:-} && ! $DC_DIST_BUILD =~ ^[1-9][0-9]*$ ]]; then
+    echo 'Expected a positive distribution build number.' >&2
     exit 1
 fi
 name="Dynamic-Continent-$version"
@@ -56,6 +60,9 @@ DEVELOPMENT_TEAM=W5CNT3DMCU CODE_SIGN_IDENTITY="$identity" CONFIGURATION=Release
 host="$derived/Build/Products/Release/Dynamic Continent.app"
 plist="$host/Contents/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
+if [[ -n ${DC_DIST_BUILD:-} ]]; then
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$DC_DIST_BUILD"
+fi
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = kr.flyjung.DynamicContinent
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
 xcrun python3 "$repo/QA/check-release-executable.py" "$host/Contents/MacOS/$executable"
@@ -95,6 +102,7 @@ notarize_and_staple() {
 
 ditto --norsrc --noqtn "$host" "$app"
 bash "$repo/scripts/embed-usage-tools.sh" "$app"
+bash "$repo/scripts/embed-updater.sh" "$app"
 # Re-sign signed or unsigned nested code from the innermost leaf out. A
 # Mach-O owned by a bundle gets its final signature when we sign that bundle.
 xcrun python3 - "$app" "$identity" <<'PY'
@@ -159,6 +167,7 @@ codesign --force --sign "$identity" --timestamp --options runtime \
     --entitlements "$repo/Config/Host.entitlements" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 xcrun python3 "$repo/QA/check-bundled-usage.py" "$app"
+xcrun python3 "$repo/QA/check-bundled-updater.py" "$app"
 if [[ -n "$profile" ]]; then
     submission_zip="$work/Dynamic-Continent-$version-app-submission.zip"
     ditto -c -k --norsrc --noqtn --keepParent "$app" "$submission_zip"

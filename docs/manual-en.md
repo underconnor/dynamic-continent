@@ -1,12 +1,12 @@
 # Dynamic Continent user guide
 
-This guide covers **Dynamic Continent 0.3.11 (build 23)**. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open **Settings → About**.
+This guide covers **Dynamic Continent 0.3.12 (build 26)**. The main app requires a Mac with Apple silicon and macOS 27.2 or later. To check your installed version and build, open **Software Update** in Settings.
 
 [한국어 매뉴얼](manual-ko.md) · [App demo](promo-en.html#demo)
 
 ## Install from a disk image
 
-Open the downloaded DMG and drag **Dynamic Continent** to **Applications** in the disk image window. Eject the disk image and open the copied app from Applications. When upgrading, quit the running app before replacing it. Updates downloaded from Settings still use a ZIP.
+Open the downloaded DMG and drag **Dynamic Continent** to **Applications** in the disk image window. Eject the disk image and open the copied app from Applications. To upgrade from 0.3.11 or earlier, quit the running app and replace it once using the 0.3.12 DMG.
 
 ## Open and navigate the shelf
 
@@ -175,7 +175,7 @@ If you previously installed helpers from source, stop their service with `launch
 
 ### Update or quit
 
-Go to **Settings → General** or **Settings → About**, then choose **Software Update → Check for Updates**. With **Automatically check for updates** enabled, the app checks when due at launch and while running, about once every 24 hours. When an update is offered, choose **Download Update…** or **Later**. To install a downloaded update, open the ZIP, quit the running app, and replace it with the new copy.
+Go to **Settings → General** or **Settings → About**, then choose **Software Update → Check for Updates**. Software Update shows the installed version and build, the last check, and the version named in each result. With **Automatically check for updates** enabled, the app checks when due at launch and while running, about once every 24 hours. In the update offer, **Update Now** downloads, verifies, installs, and reopens the app. **Later** dismisses the offer. If the app is running from a location that prevents replacement, choose **Open Download Page** and install from the DMG.
 
 Use **Settings → General → Quit Dynamic Continent**, choose **Quit** from the menu bar icon, or press **Command–Q** while Dynamic Continent is active.
 

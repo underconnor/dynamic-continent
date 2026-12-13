@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import CryptoKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 final class AppDistribution: ObservableObject {
@@ -11,6 +10,7 @@ final class AppDistribution: ObservableObject {
     static let statisticsKey = "distributionShareStatistics"
     static let statisticsDefault = true
     private static let lastCheckKey = "distributionLastCheck"
+    private static let lastCheckBuildKey = "distributionLastCheckBuild"
     private static let priorDistributionKeys = [automaticKey, lastCheckKey, "distributionHighestBuild",
         "distributionOfferedBuild", "distributionOfferedAt", "distributionActivityDay",
         "distributionActivityAttemptDay", "distributionInstallAcknowledged", "distributionActivitySecret"]
@@ -21,17 +21,22 @@ final class AppDistribution: ObservableObject {
     private let installedBuild: Int
     private let installedVersion: String
     private let system: OperatingSystemVersion
-    private let offer: @MainActor (SignedAppRelease) -> Void
+    private let offer: (@MainActor (SignedAppRelease) -> Void)?
     @Published private(set) var checking = false
+    @Published private(set) var installing = false
+    @Published private(set) var showDownloadPage = false
     @Published private var statusKey = ""
-    private var statusArgument: String?
+    private var statusArguments: [String] = []
+    var versionLabel: String { DCText("현재 버전 %@ (%@)", installedVersion, String(installedBuild)) }
+    var lastCheck: Date? { defaults.object(forKey: Self.lastCheckKey) as? Date }
     var status: String {
         guard !statusKey.isEmpty else { return "" }
-        return statusArgument.map { DCText(statusKey, $0) } ?? DCText(statusKey)
+        return String(format: DCText(statusKey), locale: DCLanguage.current.locale, arguments: statusArguments)
     }
 
-    private func showStatus(_ key: String, _ argument: String? = nil) {
-        statusArgument = argument
+    private func showStatus(_ key: String, _ arguments: String...) {
+        guard statusKey != key || statusArguments != arguments else { return }
+        statusArguments = arguments
         statusKey = key
     }
     private var userRequested = false
@@ -46,7 +51,7 @@ final class AppDistribution: ObservableObject {
          installedVersion: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
          system: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion,
          fetch: @escaping @Sendable (URLRequest, Int) async throws -> (Data, HTTPURLResponse) = DistributionHTTP.read,
-         offer: @escaping @MainActor (SignedAppRelease) -> Void = AppDistribution.showOffer) {
+         offer: (@MainActor (SignedAppRelease) -> Void)? = nil) {
         self.defaults = defaults
         self.now = now
         self.fetch = fetch
@@ -64,7 +69,11 @@ final class AppDistribution: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        tick()
+        if restoreUpdateStatus() {
+            sendActivityIfDue()
+        } else {
+            tick()
+        }
         let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -85,19 +94,25 @@ final class AppDistribution: ObservableObject {
     }
 
     func check(manual: Bool) {
+        guard !installing else { return }
+        if !checking, restoreUpdateStatus() { return }
+        let checkedBuild = defaults.object(forKey: Self.lastCheckBuildKey) as? Int
         guard manual || (defaults.object(forKey: Self.automaticKey) as? Bool != false
-                         && due(Self.lastCheckKey, interval: 86400)) else { return }
+                         && ((checkedBuild != nil && checkedBuild != installedBuild)
+                             || due(Self.lastCheckKey, interval: 86400))) else { return }
         if manual { userRequested = true }
         guard !checking else { return }
         checking = true
+        showDownloadPage = false
         showStatus("업데이트 확인 중…")
         defaults.set(now(), forKey: Self.lastCheckKey)
+        defaults.set(installedBuild, forKey: Self.lastCheckBuildKey)
         Task {
             defer { checking = false; userRequested = false }
             do {
                 let (data, response) = try await fetch(URLRequest(url: AppDistributionAPI.manifestURL), 16_384)
                 if response.statusCode == 204 {
-                    showStatus("게시된 업데이트가 없습니다.")
+                    showStatus("게시된 업데이트가 없습니다. 현재 버전 %@.", installedVersion)
                     return
                 }
                 guard response.statusCode == 200 else { throw DistributionError.unavailable }
@@ -106,20 +121,21 @@ final class AppDistribution: ObservableObject {
                 defaults.set(release.build, forKey: "distributionHighestBuild")
                 guard release.build > installedBuild,
                       release.version.compare(installedVersion, options: .numeric) != .orderedAscending else {
-                    showStatus("최신 버전을 사용 중입니다.")
+                    showStatus("최신 버전 %@를 사용 중입니다.", installedVersion)
                     return
                 }
                 guard AppDistributionAPI.isCompatible(release, with: system) else {
-                    showStatus("이 업데이트에는 macOS %@ 이상이 필요합니다.", release.minimumSystemVersion)
+                    showStatus("%@ → %@ 업데이트에는 macOS %@ 이상이 필요합니다.", installedVersion, release.version, release.minimumSystemVersion)
                     return
                 }
-                showStatus("버전 %@ 업데이트가 있습니다.", release.version)
+                showStatus("%@ → %@ 업데이트가 있습니다.", installedVersion, release.version)
                 let recentOffer = defaults.integer(forKey: "distributionOfferedBuild") == release.build
                     && !due("distributionOfferedAt", interval: 86400)
                 if userRequested || (defaults.object(forKey: Self.automaticKey) as? Bool != false && !recentOffer) {
                     defaults.set(release.build, forKey: "distributionOfferedBuild")
                     defaults.set(now(), forKey: "distributionOfferedAt")
-                    offer(release)
+                    if let offer { offer(release) }
+                    else { showOffer(release, envelope: data) }
                 }
             } catch {
                 showStatus("업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요.")
@@ -170,35 +186,142 @@ final class AppDistribution: ObservableObject {
         }
     }
 
-    private static func showOffer(_ release: SignedAppRelease) {
-        let restoreSettings = shared.beginSettingsReturn?()
+    private func showOffer(_ release: SignedAppRelease, envelope: Data) {
+        let restoreSettings = beginSettingsReturn?()
         defer { restoreSettings?() }
         let alert = NSAlert()
-        alert.messageText = DCText("Dynamic Continent %@ 업데이트", release.version)
-        alert.informativeText = DCText("새 버전을 다운로드할까요? 다운로드한 ZIP을 열어 앱을 교체할 수 있습니다.")
-        alert.addButton(withTitle: DCText("업데이트 받기…"))
+        alert.messageText = DCText("Dynamic Continent %@ → %@ 업데이트", installedVersion, release.version)
+        alert.informativeText = DCText("업데이트가 끝나면 Dynamic Continent가 다시 열립니다.")
+        alert.addButton(withTitle: DCText("지금 업데이트"))
         alert.addButton(withTitle: DCText("나중에"))
         NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { shared.save(release) }
+        if alert.runModal() == .alertFirstButtonReturn { install(envelope) }
     }
 
-    private func save(_ release: SignedAppRelease) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.zip]
-        panel.nameFieldStringValue = URL(fileURLWithPath: release.packagePath).lastPathComponent
-        guard panel.runModal() == .OK, let file = panel.url else { return }
+    private func install(_ envelope: Data) {
+        guard !installing else { return }
+        let app = Bundle.main.bundleURL
+        if let failure = UpdateControl.locationFailure(app) {
+            showUpdateFailure(failure)
+            return
+        }
+        let helper = app.appendingPathComponent(UpdateControl.helperPath)
+        guard Bundle.main.bundleIdentifier == UpdateControl.hostIdentifier,
+              let directory = UpdateControl.directory,
+              UpdateControl.isDirectoryWithoutLink(app.appendingPathComponent("Contents")),
+              UpdateControl.isDirectoryWithoutLink(app.appendingPathComponent("Contents/Helpers")),
+              UpdateControl.isDirectoryWithoutLink(helper),
+              (try? UpdateValidation.verifyCode(at: helper, identifier: UpdateControl.helperIdentifier)) != nil else {
+            showUpdateFailure(.location)
+            return
+        }
+        guard !UpdateControl.helperHoldsLock(in: directory) else {
+            showUpdateFailure(.busy)
+            return
+        }
+        installing = true
         showStatus("업데이트 다운로드 중…")
         Task {
+            defer { installing = false }
+            let request = UpdateControl.Request(id: UUID(), time: now(), envelope: envelope)
+            let consent = UpdateControl.Consent(directory: directory, requestID: request.id)
+            let url = directory.appendingPathComponent(UpdateControl.requestFilename)
+            defer {
+                _ = consent.cancel()
+                if let data = try? Data(contentsOf: url),
+                   let pending = try? JSONDecoder().decode(UpdateControl.Request.self, from: data), pending.id == request.id {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
             do {
-                let data = try await AppDistributionAPI.download(release)
-                try await Task.detached(priority: .utility) { try data.write(to: file, options: .atomic) }.value
-                NSWorkspace.shared.activateFileViewerSelecting([file])
-                showStatus("다운로드가 완료되었습니다.")
+                try consent.grant()
+                try JSONEncoder().encode(request).write(to: url, options: .atomic)
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = false
+                config.addsToRecentItems = false
+                config.promptsUserIfNeeded = false
+                var didFailToLaunch = false
+                let launch = Task {
+                    do { _ = try await NSWorkspace.shared.openApplication(at: helper, configuration: config) }
+                    catch { didFailToLaunch = true }
+                }
+                defer { launch.cancel() }
+                let start = ContinuousClock.now
+                var sawHelper = false
+                while true {
+                    if let result = UpdateControl.status(in: directory), result.id == request.id {
+                        sawHelper = true
+                        switch result.phase {
+                        case .downloading: showStatus("업데이트 다운로드 중…")
+                        case .verifying: showStatus("업데이트 확인 및 검증 중…")
+                        case .installing, .completed: showStatus("업데이트 설치 및 재실행 중…")
+                        case .failed:
+                            try? FileManager.default.removeItem(at: directory.appendingPathComponent(UpdateControl.statusFilename))
+                            showUpdateFailure(result.failure ?? .install)
+                            return
+                        }
+                    }
+                    let elapsed = start.duration(to: .now)
+                    if didFailToLaunch || (!sawHelper && elapsed >= .seconds(15)) || elapsed >= .seconds(200) {
+                        if consent.cancel() { throw UpdateFailure.interrupted }
+                    }
+                    if sawHelper && !UpdateControl.helperHoldsLock(in: directory),
+                       UpdateControl.status(in: directory)?.phase != .failed { throw UpdateFailure.interrupted }
+                    try await Task.sleep(for: .milliseconds(250))
+                }
             } catch {
-                showStatus("업데이트를 저장할 수 없습니다. 다시 시도하세요.")
-                let alert = NSAlert()
-                alert.messageText = status
-                alert.runModal()
+                // Cancel before publishing a failure or opening the alert.
+                _ = consent.cancel()
+                showUpdateFailure(error as? UpdateFailure ?? .install)
+            }
+        }
+    }
+
+    private func restoreUpdateStatus() -> Bool {
+        guard Bundle.main.bundleIdentifier == UpdateControl.hostIdentifier,
+              let directory = UpdateControl.directory, let result = UpdateControl.status(in: directory) else { return false }
+        switch result.phase {
+        case .completed where result.build == installedBuild:
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(UpdateControl.statusFilename))
+            showStatus("%@ 업데이트를 설치했습니다.", installedVersion)
+            return true
+        case .failed:
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(UpdateControl.statusFilename))
+            showUpdateFailure(result.failure ?? .install)
+            return true
+        case .downloading, .verifying, .installing:
+            guard !UpdateControl.helperHoldsLock(in: directory) else { return false }
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(UpdateControl.statusFilename))
+            UpdateControl.Consent(directory: directory, requestID: result.id).finish()
+            showUpdateFailure(.interrupted)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func showUpdateFailure(_ failure: UpdateFailure) {
+        showDownloadPage = true
+        switch failure {
+        case .protectedLocation: showStatus("이 위치에서는 앱을 업데이트할 수 없습니다. 응용 프로그램 폴더로 옮긴 뒤 다시 시도하세요.")
+        case .location: showStatus("이 앱을 교체할 수 없습니다. 다운로드 페이지에서 새 버전을 설치하세요.")
+        case .authentication, .archive: showStatus("업데이트를 검증할 수 없습니다. 다운로드 페이지에서 설치하세요.")
+        case .incompatible: showStatus("이 Mac에서는 업데이트를 설치할 수 없습니다.")
+        case .download: showStatus("업데이트 다운로드에 실패했습니다. 연결을 확인한 뒤 다시 시도하세요.")
+        case .interrupted: showStatus("업데이트가 중단되었습니다. 다시 시도하거나 다운로드 페이지에서 설치하세요.")
+        case .busy, .install: showStatus("업데이트를 설치할 수 없습니다. 다시 시도하거나 다운로드 페이지에서 설치하세요.")
+        }
+        let reason = status
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = DCText("업데이트를 완료하지 못했습니다.")
+            alert.informativeText = reason
+            alert.addButton(withTitle: DCText("다운로드 페이지 열기"))
+            alert.addButton(withTitle: DCText("닫기"))
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(UpdateControl.downloadPage)
             }
         }
     }
@@ -209,14 +332,27 @@ struct AppUpdateSettings: View {
     @AppStorage(AppDistribution.automaticKey) private var automatic = true
     var body: some View {
         Section(DCText("소프트웨어 업데이트")) {
+            Text(service.versionLabel)
+            if let lastCheck = service.lastCheck {
+                Text(DCText("마지막 확인 %@", lastCheck.formatted(
+                    Date.FormatStyle(date: .abbreviated, time: .shortened, locale: DCLanguage.current.locale)
+                )))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(DCText("아직 업데이트를 확인하지 않았습니다."))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Toggle(DCText("자동으로 업데이트 확인"), isOn: $automatic)
                 .onChange(of: automatic) { if automatic { service.check(manual: false) } }
             HStack {
                 Button(DCText("지금 업데이트 확인")) { service.check(manual: true) }
-                    .disabled(service.checking)
-                if service.checking { ProgressView().controlSize(.small) }
+                    .disabled(service.checking || service.installing)
+                if service.checking || service.installing { ProgressView().controlSize(.small) }
             }
             if !service.status.isEmpty { Text(service.status).font(.callout).foregroundStyle(.secondary) }
+            if service.showDownloadPage { Link(DCText("다운로드 페이지 열기"), destination: UpdateControl.downloadPage) }
         }
     }
 }

@@ -140,7 +140,32 @@ extension HostAppDelegate {
         let didNotSteal = companion.isActive && !NSApp.isActive
         print("\(didNotSteal ? "PASS" : "FAIL") unrelated deactivation leaves the other process active")
         if !didNotSteal { failures += 1 }
+
+        _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
+        showSettings()
+        let settingsReady = await focusFixtureWait { NSApp.isActive && settingsWindow?.isKeyWindow == true }
+        precondition(settingsReady)
+        let restore = beginSettingsReturn()
+        precondition(restore != nil)
+        notch.openToolsForUsageWiringCheck()
+        restore?()
+        try? await Task.sleep(for: .milliseconds(150))
+        let keptShelf = notch.isShelfVisible && notch.usageWiringWindow.isVisible
+        print("\(keptShelf ? "PASS" : "FAIL") a completion leaves the subsequently opened shelf visible")
+        if !keptShelf { failures += 1 }
         notch.dismissForSettings()
+
+        if exerciseLoginItems {
+            showSettings()
+            beginSettingsHandoff()
+            BundledUsageService.shared.showLoginItems()
+            let armed = await focusFixtureWait { settingsHandoff != nil }
+            precondition(armed)
+            await takeFocus()
+            let cleared = await focusFixtureWait { settingsHandoff == nil }
+            print("\(cleared ? "PASS" : "FAIL") visiting another app cancels the Login Items return")
+            if !cleared { failures += 1 }
+        }
         settingsWindow?.orderOut(nil)
         return failures == 0
     }

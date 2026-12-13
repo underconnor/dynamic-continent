@@ -137,6 +137,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     func applicationDidBecomeActive(_ notification: Notification) {
         let finishHandoff = settingsHandoff
         settingsHandoff = nil
+        if finishHandoff != nil { settingsHandoffObservation = nil }
         finishHandoff?()
         BundledUsageService.shared.checkApproval()
         guard weather.usesCurrentLocation else { return }
@@ -223,8 +224,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                 guard let self, settingsFocusRequest == request else { return }
                 settingsFocusRequest = nil
                 guard let window, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil,
-                      NSApp.modalWindow == nil else { return }
-                if notch.isShelfVisible { notch.dismissForSettings() }
+                      NSApp.modalWindow == nil, !notch.isShelfVisible else { return }
                 if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
                 window.makeKeyAndOrderFront(nil)
             }
@@ -241,8 +241,12 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             .receive(on: RunLoop.main)
             .sink { [weak self] active in
                 guard let self else { return }
-                settingsHandoffObservation = nil
-                if active.bundleIdentifier == bundleIdentifier { settingsHandoff = restore }
+                if active.bundleIdentifier == bundleIdentifier {
+                    settingsHandoff = restore
+                } else {
+                    settingsHandoff = nil
+                    settingsHandoffObservation = nil
+                }
             }
     }
 
@@ -688,15 +692,7 @@ final class HostAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         case .openMirror:
             let size = ShelfMirrorView.preferredPanelSize
             showTool(.mirror, width: size.width, height: size.height, focusesInput: true) { session in
-                var restoreSettings: (() -> Void)?
-                ShelfMirrorView(embedded: true, onPermissionPrompt: { [weak self] held in
-                    session.holdForPermission(held)
-                    if held { restoreSettings = self?.beginSettingsReturn(fromShelf: true) }
-                    else {
-                        restoreSettings?()
-                        restoreSettings = nil
-                    }
-                }, onResize: session.resize(toPanelSize:))
+                ShelfMirrorView(embedded: true, onPermissionPrompt: session.holdForPermission, onResize: session.resize(toPanelSize:))
             }
         case .openCodex: showUsageSettings(.codex)
         case .openClaude: showUsageSettings(.claude)
