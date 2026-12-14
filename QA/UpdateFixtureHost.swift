@@ -56,7 +56,8 @@ private final class FixtureHost: NSObject, NSApplicationDelegate {
         Task {
             do {
                 let signedEnvelope = try Data(contentsOf: directory.appendingPathComponent("fixture-envelope.json"))
-                let request = UpdateControl.Request(id: UUID(), time: .now, envelope: signedEnvelope)
+                let language = try? String(contentsOf: directory.appendingPathComponent("fixture-language"), encoding: .utf8)
+                let request = UpdateControl.Request(id: UUID(), time: .now, envelope: signedEnvelope, language: language)
                 let consent = UpdateControl.Consent(directory: directory, requestID: request.id)
                 try consent.grant()
                 if cancelling { precondition(consent.cancel()) }

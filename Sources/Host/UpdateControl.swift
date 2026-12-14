@@ -24,6 +24,8 @@ enum UpdateControl {
         let id: UUID
         let time: Date
         let envelope: Data
+        /// The app's display language ("ko" or "en") for a notice the helper itself must show.
+        var language: String? = nil
     }
 
     struct Status: Codable, Equatable {
@@ -130,11 +132,14 @@ enum UpdateControl {
     }
 
     static func signatureRequirement(for identifier: String) -> String {
-        """
-        identifier "\(identifier)" and anchor apple generic
+        "identifier \"\(identifier)\" and " + teamRequirement
+    }
+
+    /// Developer ID code signed by this team, whatever its identifier.
+    static let teamRequirement = """
+        anchor apple generic
         and certificate 1[field.1.2.840.113635.100.6.2.6] exists
         and certificate leaf[field.1.2.840.113635.100.6.1.13] exists
         and certificate leaf[subject.OU] = "\(team)"
         """
-    }
 }

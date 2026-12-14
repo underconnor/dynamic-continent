@@ -61,17 +61,47 @@ enum UpdateValidation {
         return hash
     }
 
-    static func verifyRunningHost(pid: pid_t) throws {
+    /// `guest` names the one running host process (its audit token).
+    static func verifyRunningHost(_ guest: [String: Any]) throws {
         var running: SecCode?
-        let attributes = [kSecGuestAttributePid as String: pid] as CFDictionary
         guard let requirement = requirement(UpdateControl.hostIdentifier),
-              SecCodeCopyGuestWithAttributes(nil, attributes, [], &running) == errSecSuccess, let running,
+              SecCodeCopyGuestWithAttributes(nil, guest as CFDictionary, [], &running) == errSecSuccess, let running,
               SecCodeCheckValidity(running, [], requirement) == errSecSuccess else { throw UpdateFailure.authentication }
     }
 
-    private static func requirement(_ identifier: String) -> SecRequirement? {
+    /// The signing identifier and code directory hash of a team-signed file, for pinning the
+    /// code a process must run.
+    static func teamCode(at url: URL) throws -> (identifier: String, code: Data) {
+        var code: SecStaticCode?
         var requirement: SecRequirement?
-        let rule = UpdateControl.signatureRequirement(for: identifier)
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate)
+        guard SecRequirementCreateWithString(UpdateControl.teamRequirement as CFString, [], &requirement) == errSecSuccess,
+              let requirement, SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else { throw UpdateFailure.authentication }
+        var information: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess,
+              let fields = information as? [String: Any], let identifier = fields[kSecCodeInfoIdentifier as String] as? String,
+              let hash = fields[kSecCodeInfoUnique as String] as? Data, hash.count == 20 else { throw UpdateFailure.authentication }
+        return (identifier, hash)
+    }
+
+    /// Check the code a process is running rather than a path. `guest` names the process
+    /// (an audit token, or a pid that the caller re-checks). The requirement pins the verified
+    /// code directory hash, and a fresh dynamic check fails when the kernel's hash for the
+    /// process and the copy on disk disagree, so only the pinned code can pass.
+    static func verifyRunningCode(_ guest: [String: Any], code: Data, identifier: String) throws {
+        var running: SecCode?
+        guard code.count == 20, let requirement = requirement(identifier, pinning: code),
+              SecCodeCopyGuestWithAttributes(nil, guest as CFDictionary, [], &running) == errSecSuccess, let running,
+              SecCodeCheckValidity(running, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else {
+            throw UpdateFailure.authentication
+        }
+    }
+
+    private static func requirement(_ identifier: String, pinning code: Data? = nil) -> SecRequirement? {
+        var requirement: SecRequirement?
+        var rule = UpdateControl.signatureRequirement(for: identifier)
+        if let code { rule += " and cdhash H\"" + code.map { String(format: "%02x", $0) }.joined() + "\"" }
         guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess else { return nil }
         return requirement
     }

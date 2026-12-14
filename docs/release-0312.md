@@ -22,8 +22,8 @@ If your current copy runs from a disk image or another location that prevents re
 
 | File | SHA-256 |
 | --- | --- |
-| `Dynamic-Continent-0.3.12.dmg` | `PENDING-DMG` |
-| `Dynamic-Continent-0.3.12.zip` | `PENDING-ZIP` |
+| `Dynamic-Continent-0.3.12.dmg` | `6cfae415b601cf81c34bae00f7414503bdd38f8bfe1b50c2f825323dae678c20` |
+| `Dynamic-Continent-0.3.12.zip` | `3a607e857e21ffb63ef9c9dcfadd0fbbfd482a023490d41fdfcec3ce4dacac03` |
 
 ## Dynamic Continent 0.3.12 (빌드 26)
 
@@ -49,5 +49,5 @@ Dynamic Continent는 Apple silicon Mac과 macOS 27.2 이상이 필요합니다.
 
 | 파일 | SHA-256 |
 | --- | --- |
-| `Dynamic-Continent-0.3.12.dmg` | `PENDING-DMG` |
-| `Dynamic-Continent-0.3.12.zip` | `PENDING-ZIP` |
+| `Dynamic-Continent-0.3.12.dmg` | `6cfae415b601cf81c34bae00f7414503bdd38f8bfe1b50c2f825323dae678c20` |
+| `Dynamic-Continent-0.3.12.zip` | `3a607e857e21ffb63ef9c9dcfadd0fbbfd482a023490d41fdfcec3ce4dacac03` |

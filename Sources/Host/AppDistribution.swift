@@ -223,7 +223,8 @@ final class AppDistribution: ObservableObject {
         showStatus("업데이트 다운로드 중…")
         Task {
             defer { installing = false }
-            let request = UpdateControl.Request(id: UUID(), time: now(), envelope: envelope)
+            let request = UpdateControl.Request(id: UUID(), time: now(), envelope: envelope,
+                                                language: DCLanguage.current.languageCode)
             let consent = UpdateControl.Consent(directory: directory, requestID: request.id)
             let url = directory.appendingPathComponent(UpdateControl.requestFilename)
             defer {
