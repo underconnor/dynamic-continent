@@ -55,7 +55,7 @@ Codex는 로그인된 CLI의 App Server가 제공하는 계정 한도를 읽습�
 
 Developer ID 서명 환경에서 `./scripts/make-dmg.sh`를 실행하면 `build/dist/`에 DMG와 업데이트용 ZIP을 만든다. DMG를 열고 앱을 **응용 프로그램**에 끌어 놓는다. 기존 버전을 교체할 때는 먼저 실행 중인 앱을 종료한다.
 
-공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.12.dmg build/dist/Dynamic-Continent-0.3.12.zip Config/Host.entitlements`로 실행한다.
+공증 작업에는 Apple 공증 자격 증명이 필요하다. 배포 담당자가 `xcrun notarytool store-credentials`로 Keychain 프로필을 설정한 뒤, 해당 프로필로 `./scripts/make-dmg.sh --notarize <프로필>`을 실행한다. 같은 이름의 로컬 산출물이 있으면 먼저 다른 폴더에 보관한다. 로컬 패키지 검사는 `bash QA/check-dmg.sh build/dist/Dynamic-Continent-0.3.13.dmg build/dist/Dynamic-Continent-0.3.13.zip Config/Host.entitlements`로 실행한다.
 
 업그레이드 시험용 0.3.11 빌드 25는 릴리스와 같은 소스로 빌드하되 패키징 때 `DC_DIST_VERSION=0.3.11`, `DC_DIST_BUILD=25`, 별도 `DC_DIST_OUTPUT`을 지정한다. 업그레이드 시험용 산출물은 운영 서버나 다운로드 페이지에 게시하지 않는다.
 
