@@ -102,6 +102,7 @@ enum NotchPickerChecks {
             return
         }
         if CommandLine.arguments.contains("--advanced") {
+            await checkOpeningHaptics(geometry)
             checkAdvancedInteraction(geometry)
             await checkNativeHapticDriver(geometry)
             return
@@ -134,6 +135,7 @@ enum NotchPickerChecks {
         checkHoverGeometry(fallback)
 
         await checkDefaultHoverEntry(geometry)
+        await checkOpeningHaptics(geometry)
         checkAdvancedInteraction(geometry)
         await checkIndependentHoverPolling(geometry)
         await checkIslandClick(geometry)
@@ -933,7 +935,7 @@ enum NotchPickerChecks {
 
         let defaults = UserDefaults.standard
         let haptics = NotchShelfPreferences.openingHapticsKey
-        let response = ShelfHapticResponse.defaultsKey
+        let response = "shelfHapticPattern"
         let opening = ShelfHapticFeedback.opening.defaultsKey
         let dragging = ShelfHapticFeedback.dragTarget.defaultsKey
         let previousActive = keyboardAppIsActive
@@ -960,18 +962,19 @@ enum NotchPickerChecks {
         try? await Task.sleep(for: .milliseconds(95))
         controller.recheckForCheck()
         controller.recheckForCheck()
-        check(patterns == [.generic] && active == [false] && controller.isShelfVisible,
+        check(patterns == [.levelChange] && active == [false] && controller.isShelfVisible,
               "inactive hover reaches the real AppKit performer exactly once")
         controller.dismissForSettings()
 
+        try? await Task.sleep(for: .milliseconds(160))
         defersActivationForHaptics = true
         controller.showShelf()
-        check(patterns == [.generic], "manual opening waits for activation before requesting the haptic")
+        check(patterns == [.levelChange], "manual opening waits for activation before requesting the haptic")
         keyboardAppIsActive = true
         controller.focusKeyboardShelfForCheck()
         controller.focusKeyboardShelfForCheck()
         controller.showShelf()
-        check(patterns == [.generic, .generic] && active == [false, true],
+        check(patterns == [.levelChange, .levelChange] && active == [false, true],
               "keyboard opening reaches the AppKit performer once after activation")
         controller.dismissForSettings()
         defersActivationForHaptics = false
@@ -983,12 +986,12 @@ enum NotchPickerChecks {
         controller.beginSyntheticDrop(file, at: drag)
         controller.sampleDropForCheck(at: drag)
         controller.resetDragForCheck()
-        check(patterns == [.generic, .generic, .alignment] && active == [false, true, false],
-              "visible file guide reaches the AppKit alignment performer once")
+        check(patterns == [.levelChange, .levelChange, .levelChange] && active == [false, true, false],
+              "visible file guide reaches the strongest AppKit pattern once")
 
         var confirmations = 0
         ShelfHapticFeedback.playPreview { confirmations += 1 }
-        check(patterns.last == .generic && patterns.count == 4 && confirmations == 1,
+        check(patterns.last == .levelChange && patterns.count == 4 && confirmations == 1,
               "one preview uses the native opening pattern when both events are enabled")
 
         defaults.set(false, forKey: opening)
@@ -996,7 +999,7 @@ enum NotchPickerChecks {
         controller.beginSyntheticDrop(file, at: drag)
         controller.resetDragForCheck()
         ShelfHapticFeedback.playPreview { confirmations += 1 }
-        check(patterns.count == 6 && Array(patterns.suffix(2)) == [.alignment, .alignment] && confirmations == 2,
+        check(patterns.count == 6 && Array(patterns.suffix(2)) == [.levelChange, .levelChange] && confirmations == 2,
               "disabling opening preserves file feedback and the single preview uses the remaining event")
 
         defaults.set(false, forKey: dragging)
@@ -1009,7 +1012,7 @@ enum NotchPickerChecks {
         ShelfHapticFeedback.opening.play()
         controller.beginSyntheticDrop(file, at: drag)
         controller.resetDragForCheck()
-        check(patterns.count == 7 && patterns.last == .generic, "disabling file feedback leaves opening feedback enabled")
+        check(patterns.count == 7 && patterns.last == .levelChange, "disabling file feedback leaves opening feedback enabled")
 
         defaults.set(true, forKey: dragging)
         defaults.set(false, forKey: haptics)
@@ -1025,13 +1028,13 @@ enum NotchPickerChecks {
         defer { defaults.removeObject(forKey: "shelfHapticResponse") }
         ShelfHapticFeedback.opening.play()
         try? await Task.sleep(for: .milliseconds(150))
-        check(patterns.count == 8 && patterns.last == .generic, "legacy repeat settings produce a single native haptic")
-        defaults.set(ShelfHapticResponse.levelChange.rawValue, forKey: response)
+        check(patterns.count == 8 && patterns.last == .levelChange, "legacy repeat settings produce a single native haptic")
+        defaults.set("standard", forKey: response)
         ShelfHapticFeedback.playPreview { confirmations += 1 }
         ShelfHapticFeedback.dragTarget.play()
         try? await Task.sleep(for: .milliseconds(150))
         check(confirmations == 3 && patterns.count == 10 && Array(patterns.suffix(2)) == [.levelChange, .levelChange],
-              "the supported previously selected feel applies to both the single preview and event feedback")
+              "a stored legacy standard pattern uses the stronger preview and file feedback")
         defaults.set(false, forKey: haptics)
         ShelfHapticFeedback.playPreview { confirmations += 1 }
         check(confirmations == 3 && patterns.count == 10, "disabled haptics suppress the preview and its confirmation")
@@ -1044,12 +1047,10 @@ enum NotchPickerChecks {
         let hapticsKey = NotchShelfPreferences.openingHapticsKey
         let opening = ShelfHapticFeedback.opening.defaultsKey
         let dragging = ShelfHapticFeedback.dragTarget.defaultsKey
-        let response = ShelfHapticResponse.defaultsKey
         let previousPlacement = defaults.object(forKey: placementKey)
         let previousHaptics = defaults.object(forKey: hapticsKey)
         let previousOpening = defaults.object(forKey: opening)
         let previousDragging = defaults.object(forKey: dragging)
-        let previousResponse = defaults.object(forKey: response)
         let previousMotion = reducesMotion
         defer {
             ShelfAdvancedPreferences.reset()
@@ -1057,23 +1058,21 @@ enum NotchPickerChecks {
             defaults.set(previousHaptics, forKey: hapticsKey)
             defaults.set(previousOpening, forKey: opening)
             defaults.set(previousDragging, forKey: dragging)
-            defaults.set(previousResponse, forKey: response)
             fixtureMouse = .zero
             reducesMotion = previousMotion
             systemIndicatorVisible = false
         }
         ShelfAdvancedPreferences.reset()
-        defaults.removeObject(forKey: response)
         defaults.set(false, forKey: hapticsKey)
         defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: placementKey)
         check(ShelfHoverSensitivity.current().dwell == 0.08 && ShelfCloseDelay.current().duration(nearShelf: false) == 0.15 &&
-              ShelfCloseDelay.current().duration(nearShelf: true) == 0.32 && ShelfHapticResponse.current() == .standard,
-              "an existing installation gets the same default hover, close and haptic behavior")
+              ShelfCloseDelay.current().duration(nearShelf: true) == 0.32,
+              "an existing installation gets the default hover and close behavior")
         let sensitivity = ShelfHoverSensitivity.defaultsKey
         let delay = ShelfCloseDelay.defaultsKey
-        for key in [sensitivity, delay, response] { defaults.set("unknown", forKey: key) }
-        check(ShelfHoverSensitivity.current() == .standard && ShelfCloseDelay.current() == .standard &&
-              ShelfHapticResponse.current() == .standard, "unknown settings fall back to the original defaults")
+        for key in [sensitivity, delay] { defaults.set("unknown", forKey: key) }
+        check(ShelfHoverSensitivity.current() == .standard && ShelfCloseDelay.current() == .standard,
+              "unknown settings fall back to the current defaults")
 
         reducesMotion = true
         let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
@@ -1151,14 +1150,101 @@ enum NotchPickerChecks {
         check(!controller.isShelfVisible && controller.isNativeToolActive, "dwell cannot reopen the shelf during a native handoff")
         controller.endNativeTool()
 
-        defaults.set(ShelfHapticResponse.levelChange.rawValue, forKey: response)
         defaults.set(false, forKey: opening)
         defaults.set(false, forKey: dragging)
         ShelfAdvancedPreferences.reset()
         check([sensitivity, delay].allSatisfy { defaults.object(forKey: $0) == nil } &&
               [hapticsKey, opening, dragging].allSatisfy { defaults.object(forKey: $0) as? Bool == false } &&
-              ShelfHapticResponse.current() == .levelChange && ShelfHoverPlacement.current() == .notch,
-              "restoring shelf behavior preserves haptic off states, the saved feel and hover placement")
+              ShelfHoverPlacement.current() == .notch,
+              "restoring shelf behavior preserves haptic off states and hover placement")
+    }
+
+    private static func checkOpeningHaptics(_ geometry: NotchDropGeometry) async {
+        let defaults = UserDefaults.standard
+        let master = NotchShelfPreferences.openingHapticsKey
+        let opening = ShelfHapticFeedback.opening.defaultsKey
+        let placement = ShelfHoverPlacement.defaultsKey
+        let keys = [master, opening, placement]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        let wasActive = keyboardAppIsActive
+        defer {
+            for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) }
+            keyboardAppIsActive = wasActive
+            defersActivationForHaptics = false
+            fixtureMouse = .zero
+        }
+        defaults.set(true, forKey: master)
+        defaults.set(true, forKey: opening)
+        defaults.set(ShelfHoverPlacement.notch.rawValue, forKey: placement)
+
+        var events: [ShelfHapticFeedback] = []
+        let controller = NotchDropController(onDrop: { _, _ in nil }, onStore: { _ in nil },
+                                             shelfState: { NotchShelfState() }, onShelfAction: { _ in },
+                                             performHaptic: { events.append($0) })
+        controller.refresh()
+        let hover = NSPoint(x: geometry.hoverFrame.midX, y: geometry.hoverFrame.maxY - 10)
+        let start = ProcessInfo.processInfo.systemUptime
+        func sample(_ point: NSPoint, after offset: TimeInterval) {
+            fixtureMouse = point
+            controller.sampleHoverForCheck(at: start + offset)
+        }
+        func startClosing(after offset: TimeInterval) {
+            controller.settleForCheck()
+            sample(.zero, after: offset)
+            sample(.zero, after: offset + 0.6)
+            check(!controller.isShelfVisible && controller.shelfWindowForCheck.isVisible,
+                  "the shelf is still on screen while closing")
+        }
+
+        sample(hover, after: 0)
+        sample(hover, after: 0.2)
+        check(controller.isShelfVisible && events == [.opening], "first hover emits one opening haptic")
+
+        try? await Task.sleep(for: .milliseconds(160))
+        startClosing(after: 1)
+        sample(hover, after: 1.7)
+        sample(hover, after: 1.8)
+        check(controller.isShelfVisible && events == [.opening, .opening],
+              "hover reversals emit one opening haptic")
+
+        startClosing(after: 2)
+        sample(hover, after: 2.7)
+        check(controller.isShelfVisible && events == [.opening, .opening],
+              "a fast second reversal expands without an additional pulse")
+
+        try? await Task.sleep(for: .milliseconds(160))
+        startClosing(after: 3)
+        controller.beginSyntheticTextDragForCheck(at: hover)
+        sample(hover, after: 3.7)
+        check(!controller.isShelfVisible, "hover cannot reopen the shelf during an active drag")
+        controller.resetDragForCheck()
+        sample(hover, after: 3.8)
+        sample(hover, after: 3.9)
+        check(controller.isShelfVisible && events == [.opening, .opening, .opening],
+              "hover re-entry after a drag reverses close once")
+
+        try? await Task.sleep(for: .milliseconds(160))
+        defaults.set(false, forKey: opening)
+        startClosing(after: 4)
+        sample(hover, after: 4.7)
+        check(controller.isShelfVisible && events == [.opening, .opening, .opening],
+              "disabled opening haptics stay silent on a reversal")
+
+        defaults.set(true, forKey: opening)
+        try? await Task.sleep(for: .milliseconds(160))
+        startClosing(after: 5)
+        defersActivationForHaptics = true
+        keyboardAppIsActive = false
+        controller.showShelf()
+        check(controller.isShelfVisible && controller.isKeyboardSession && events.count == 3,
+              "keyboard reopen waits for activation before playing a haptic")
+        keyboardAppIsActive = true
+        controller.focusKeyboardShelfForCheck()
+        controller.focusKeyboardShelfForCheck()
+        controller.showShelf()
+        check(events == [.opening, .opening, .opening, .opening],
+              "keyboard reopen emits one opening haptic after activation")
+        controller.dismissForSettings()
     }
 
     private static func checkDefaultHoverEntry(_ geometry: NotchDropGeometry) async {

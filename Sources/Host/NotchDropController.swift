@@ -99,6 +99,7 @@ final class NotchDropController {
     private static let pageKey = "lastNotchShelfPage"
     private var shelfPage = UserDefaults.standard.string(forKey: pageKey).flatMap(NotchShelfPage.init(rawValue:)) ?? .dashboard
     private var isShelfClosing = false
+    private var lastOpeningHapticAt: TimeInterval?
     private var feedback: String?
     private var deferredFeedback: (message: String, page: NotchShelfPage?)?
     private var inlineDetails: [InlineDetail] = []
@@ -343,7 +344,7 @@ final class NotchDropController {
         if page != nil { returnToShelfImmediately() }
         let previousFeedback = feedback
         feedback = nil
-        let firstOpening = !shelfPanel.isVisible
+        let opening = !isShelfVisible
         guard presentShelf(page: page, recheckSystemPriority: true, usingOpeningPreference: usingOpeningPreference) else {
             feedback = previousFeedback
             return
@@ -358,7 +359,7 @@ final class NotchDropController {
             applicationBeforeKeyboardShelf = frontmost
         }
         keyboardSession = true
-        if firstOpening { awaitingKeyboardHaptic = true }
+        if opening { awaitingKeyboardHaptic = true }
         NSApp.activate()
         focusKeyboardShelf()
     }
@@ -373,7 +374,16 @@ final class NotchDropController {
         }
         if awaitingKeyboardHaptic && NSApp.isActive {
             awaitingKeyboardHaptic = false
-            ShelfHapticFeedback.opening.play(using: performHaptic)
+            playOpeningHaptic()
+        }
+    }
+
+    private func playOpeningHaptic() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastOpeningHapticAt, now - lastOpeningHapticAt < 0.15 { return }
+        ShelfHapticFeedback.opening.play { event in
+            lastOpeningHapticAt = now
+            performHaptic(event)
         }
     }
 
@@ -993,7 +1003,7 @@ final class NotchDropController {
             }
         } else if isShelfClosing {
             if !ignoreTriggerUntilExit && (inTrigger || inPresentedShelf) {
-                presentShelf(recheckSystemPriority: true)
+                presentShelf(recheckSystemPriority: true, hapticOnOpening: true)
             }
         } else if keyboardSession || isShelfPinned || inlineInteractionHeld || keepsInlineWorkVisible || isReturningFromInline {
             outsideSince = nil
@@ -1220,8 +1230,8 @@ final class NotchDropController {
         }
         if firstOpening || reopening {
             shelfView.setExpanded(true, animated: true)
-            if firstOpening && hapticOnOpening && shelfPanel.isVisible {
-                ShelfHapticFeedback.opening.play(using: performHaptic)
+            if hapticOnOpening && shelfPanel.isVisible {
+                playOpeningHaptic()
             }
         }
         if opening {

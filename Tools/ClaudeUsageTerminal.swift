@@ -80,15 +80,30 @@ enum ClaudeUsagePanel {
     private static let percentage = try! NSRegularExpression(pattern: #"(?<![\d.])(\d{1,3}(?:\.\d{1,2})?)%\s+used\s*$"#)
     private static let modelScope = try! NSRegularExpression(pattern: #"^[A-Za-z0-9][A-Za-z0-9 .+-]{0,35}$"#)
     private static let resetLabel = try! NSRegularExpression(pattern: #"^[A-Za-z0-9][A-Za-z0-9 :.,()+/-]{0,79}$"#)
+    private static let selectedUsageTab = try! NSRegularExpression(pattern: #"(?:^|\s)Usage\s*\(selected\)(?=\s|$)"#)
 
     static func read(_ rows: [String], now: Date = .now, apiBilling: Bool = false,
                      refreshConfirmed: Bool = false) -> ClaudeUsageResponse? {
-        guard rows.contains(where: { $0.hasPrefix("Settings ") && $0.contains("Usage") }),
-              rows.contains("Esc to cancel") || rows.contains("r to retry · Esc to cancel") else { return nil }
-        if rows.contains(where: { $0.contains("Failed to load usage data") || $0.contains("Could not load usage") }) {
+        let tabRows = rows.filter { $0.split(whereSeparator: \.isWhitespace).contains("Settings") }
+        let hasUsageTab = tabRows.contains { matches(selectedUsageTab, $0) }
+        let legacyFooter = rows.contains("Esc to cancel") || rows.contains("r to retry · Esc to cancel")
+        let hasLegacyPanel = legacyFooter && tabRows.contains { row in
+            let tabs = row.split(whereSeparator: \.isWhitespace)
+            return tabs.contains("Status") && tabs.contains("Usage") && !row.contains("(selected)")
+        }
+        guard hasUsageTab || hasLegacyPanel else { return nil }
+        let showsCachedUsage = rows.contains { row in
+            let notice = row.lowercased().replacingOccurrences(of: "’", with: "'")
+            return notice.contains("last-known usage") || notice.contains("last known usage") ||
+                notice.contains("cached usage") || notice.contains("usage data is stale") ||
+                notice.contains("couldn't refresh") || notice.contains("could not refresh") ||
+                notice.contains("failed to refresh usage") || notice.contains("unable to refresh usage")
+        }
+        if !showsCachedUsage,
+           rows.contains(where: { $0.contains("Failed to load usage data") || $0.contains("Could not load usage") }) {
             return .statusOnly(.unavailable)
         }
-        guard !rows.contains(where: {
+        guard showsCachedUsage || !rows.contains(where: {
             $0.hasPrefix("Loading usage data") || $0.hasPrefix("Refreshing")
         }) else { return nil }
         var windows: [ClaudeUsageWindow] = []
@@ -102,7 +117,8 @@ enum ClaudeUsagePanel {
                     consumed = value
                 }
                 if line.hasPrefix("Resets ") {
-                    let value = String(line.dropFirst("Resets ".count))
+                    let value = line.dropFirst("Resets ".count).prefix { $0 != "·" }
+                        .trimmingCharacters(in: .whitespaces)
                     if matches(resetLabel, value) { reset = value }
                 }
             }
@@ -118,7 +134,7 @@ enum ClaudeUsagePanel {
             return nil
         }
         let response = ClaudeUsageResponse(status: .available,
-            quota: .init(observedAt: now, windows: windows, refreshConfirmed: refreshConfirmed))
+            quota: .init(observedAt: now, windows: windows, refreshConfirmed: refreshConfirmed && !showsCachedUsage))
         return response.isValid(at: now) ? response : .statusOnly(.unavailable)
     }
 

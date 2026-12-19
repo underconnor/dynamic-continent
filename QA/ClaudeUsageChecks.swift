@@ -3,6 +3,19 @@ import Foundation
 
 @main
 private enum ClaudeUsageChecks {
+    // Claude Code 2.1.347 screen-reader rows. Quota values and reset times are synthetic.
+    private static let currentPanel = [
+        "Settings  Status   Config  Usage (selected)  Stats", "",
+        "Current session", "6% used", "Resets 12:30am (UTC) · 4m of 5h", "",
+        "Current week (all models)", "100% used", "Resets Jan 2 at 5pm (UTC) · day 6 of 7", "",
+        "Current week (Fable)", "81% used", "Resets Jan 2 at 5pm (UTC)", "",
+        "What's contributing to your usage?", "",
+        "Usage credits", "Unlimited", "", "←/→ to switch · esc to close"
+    ]
+    private static let currentWindowIDs = ["five-hour", "weekly", "weekly-fable"]
+    private static let currentRemaining = [0.94, 0, 0.19]
+    private static let offlineNotice = "Showing last-known usage as of 2m ago (couldn't refresh)"
+
     static func main() async throws {
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.first == "--fixture-cli" {
@@ -38,6 +51,30 @@ private enum ClaudeUsageChecks {
         let invalid = [before[0], "Current session", "112% used", "Esc to cancel"]
         precondition(ClaudeUsagePanel.read(invalid, now: now) == nil)
         precondition(!response!.isValid(at: now.addingTimeInterval(61)))
+        let current = ClaudeUsagePanel.read(currentPanel, now: now)
+        precondition(current?.status == .available, "The selected Usage tab is supported")
+        precondition(current?.quota?.windows.map(\.id) == currentWindowIDs)
+        precondition(current?.quota?.windows.map(\.remainingFraction) == currentRemaining)
+        let resetDates = current?.quota?.windows.map(\.resetsAt)
+        precondition(resetDates == ["2027-01-01T00:30:00Z", "2027-01-02T17:00:00Z", "2027-01-02T17:00:00Z"].map(date.date(from:)),
+                     "Both usage-cycle suffixes preserve the UTC reset time")
+        precondition(current?.quota?.windows.map(\.resetDescription) == [
+            "12:30am (UTC)", "Jan 2 at 5pm (UTC)", "Jan 2 at 5pm (UTC)"
+        ])
+        precondition(ClaudeUsagePanel.read(currentPanel + ["Refreshing usage…"], now: now) == nil)
+        for notice in [offlineNotice, "Offline · showing cached usage", "Usage data couldn’t refresh"] {
+            let offline = ClaudeUsagePanel.read(currentPanel + [notice], now: now, refreshConfirmed: true)
+            precondition(offline?.quota?.windows.map(\.id) == currentWindowIDs)
+            precondition(offline?.quota?.isStale(at: now) == true, "A stale notice overrides the refresh indicator")
+        }
+        var reordered = currentPanel
+        reordered[0] = "Stats    Settings  Usage   (selected)  Config    Activity"
+        precondition(ClaudeUsagePanel.read(reordered, now: now)?.quota?.windows.map(\.id) == currentWindowIDs,
+                     "The selected Usage tab can move within the tab row")
+        var otherTab = currentPanel
+        otherTab[0] = "Settings  Status (selected)  Config  Usage  Stats"
+        precondition(ClaudeUsagePanel.read(otherTab, now: now) == nil)
+        precondition(ClaudeUsagePanel.read(otherTab + ["Esc to cancel"], now: now) == nil)
         print("Claude terminal redraws, quota windows, UTC resets, partial results, and usage errors passed")
     }
 
@@ -46,7 +83,7 @@ private enum ClaudeUsageChecks {
         let work = files.temporaryDirectory.appendingPathComponent("dc-claude-check-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: work) }
-        for mode in ["confirmed", "unconfirmed", "cancel"] {
+        for mode in ["confirmed", "unconfirmed", "current", "offline", "cancel"] {
             let marker = work.appendingPathComponent(mode)
             let executable = work.appendingPathComponent("fixture-cli")
             let wrapper = work.appendingPathComponent("helper")
@@ -55,6 +92,16 @@ private enum ClaudeUsageChecks {
             let query = Task {
                 try await UsageAgent.read(using: wrapper, maximumBytes: 4_096,
                                               lifetimeMarker: ClaudeUsageResponse.managedLifetimeMarker)
+            }
+            if mode == "current" || mode == "offline" {
+                let bytes = try await query.value
+                let response = try JSONDecoder().decode(ClaudeUsageResponse.self, from: bytes)
+                precondition(response.status == .available, "The current prompt completes the Usage handshake")
+                precondition(response.quota?.windows.map(\.id) == currentWindowIDs)
+                precondition(response.quota?.windows.map(\.remainingFraction) == currentRemaining)
+                precondition(response.quota?.refreshConfirmed == (mode == "current"),
+                             "The helper preserves cached limits and only confirms successful refreshes")
+                continue
             }
             if mode != "cancel" {
                 let bytes = try await query.value
@@ -96,6 +143,27 @@ private enum ClaudeUsageChecks {
         func expect(_ keys: String) throws {
             let bytes = try FileHandle.standardInput.read(upToCount: keys.utf8.count)
             precondition(bytes == Data(keys.utf8))
+        }
+        if mode == "current" || mode == "offline" {
+            let clear = "\u{1b}[2J\u{1b}[H"
+            try send("Permission Required: Accessing workspace:", "", FileManager.default.currentDirectoryPath, "",
+                     "Quick safety check:", "y. Yes, I trust this folder", "Enter y/n:")
+            try expect("y\r")
+            try send(clear + "Claude Code v2.1.347", "[plan, organization and email omitted]",
+                     "plan mode on", "Now using usage credits")
+            try expect("/usage")
+            try send("\r\n$  /usage", "[4 suggestions]")
+            try expect("\r")
+            try send(clear + (currentPanel + ["Refreshing usage…"]).joined(separator: "\r\n"))
+            if mode == "current" { Thread.sleep(forTimeInterval: 0.5) }
+            var finalPanel = currentPanel
+            if mode == "offline" {
+                finalPanel.insert(offlineNotice, at: finalPanel.count - 1)
+                finalPanel[finalPanel.count - 1] = "←/→ to switch · r to retry · esc to close"
+            }
+            try send(clear + finalPanel.joined(separator: "\r\n"))
+            Thread.sleep(forTimeInterval: 0.5)
+            return
         }
         try send(FileManager.default.currentDirectoryPath, "Quick safety check: The fixture checks the requested path.",
                  "y. Yes, I trust this folder", "Enter y/n:")

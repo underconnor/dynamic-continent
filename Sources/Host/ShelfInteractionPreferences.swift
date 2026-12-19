@@ -61,17 +61,6 @@ enum ShelfCloseDelay: String, CaseIterable {
     }
 }
 
-enum ShelfHapticResponse: String {
-    case standard, levelChange
-
-    static let defaultsKey = "shelfHapticPattern"
-    static let defaultValue = Self.standard
-
-    static func current(in defaults: UserDefaults = .standard) -> Self {
-        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? defaultValue
-    }
-}
-
 enum ShelfAdvancedPreferences {
     static func reset(in defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: ShelfHoverSensitivity.defaultsKey)
@@ -111,11 +100,7 @@ enum ShelfHapticFeedback: CaseIterable {
     static func request(_ event: Self) { event.perform() }
 
     private func perform() {
-        let pattern: NSHapticFeedbackManager.FeedbackPattern
-        switch ShelfHapticResponse.current() {
-        case .standard: pattern = self == .dragTarget ? .alignment : .generic
-        case .levelChange: pattern = .levelChange
-        }
+        let pattern: NSHapticFeedbackManager.FeedbackPattern = .levelChange
         // The shelf and drop guide can be nonactivating and outside normal window drawing.
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
         Self.log.debug("Requested AppKit haptic pattern \(pattern.rawValue, privacy: .public)")

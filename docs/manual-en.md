@@ -170,7 +170,7 @@ If you previously installed helpers from source, stop their service with `launch
 | Tools | Find a Tool visibility, column count, tool arrangement and defaults, and music service. |
 | Connections | Translation languages, Ask AI provider and defaults, Calendar and Reminders, and camera access. |
 | Labs | Map, photo widgets, and Ask AI. |
-| Advanced | Hover sensitivity, close delay, and separate haptics for opening the shelf and dragging files. To test haptics, rest a finger on a supported Force Touch trackpad. |
+| Advanced | Hover sensitivity, close delay, and separate haptics for opening the shelf and dragging files. Opening feedback also plays when the pointer or keyboard shortcut reopens a closing shelf. To test the pulse, rest a finger on a supported Force Touch trackpad. |
 | About | Version and build, Software Update, developer website, data sources, and licenses. |
 
 ### Update or quit

@@ -177,7 +177,7 @@ private enum ClaudeUsageQuery {
                 }
             case .commandSuggestion:
                 if lines.contains(where: {
-                    $0.hasPrefix("/usage ") && $0.contains("Show session cost, plan usage")
+                    $0.hasPrefix("/usage ") || $0.split(whereSeparator: \.isWhitespace) == ["$", "/usage"]
                 }) {
                     try send("\r", to: terminal)
                     stage = .usagePanel
@@ -209,7 +209,7 @@ private enum ClaudeUsageQuery {
 
     private static func readPanel(_ lines: [String], updates: Data.SubSequence, apiBilling: Bool) -> ClaudeUsageResponse? {
         let text = String(decoding: updates, as: UTF8.self)
-        let sawRequest = text.contains("Loading usage data") || text.contains("Refreshing…")
+        let sawRequest = text.contains("Loading usage data") || text.contains("Refreshing…") || text.contains("Refreshing usage…")
         return ClaudeUsagePanel.read(lines, apiBilling: apiBilling, refreshConfirmed: sawRequest)
     }
 
