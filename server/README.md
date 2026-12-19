@@ -1,10 +1,10 @@
 # Flyjung 앱 서비스
 
-`apps.flyjung.kr`은 등록한 앱의 업데이트, 사용 통계와 라이선스를 제공한다. 앱 등록은 [registry.mjs](src/registry.mjs)에서 명시적으로 한다. 각 앱에 별도의 SQLite Durable Object가 할당된다. 현재 등록 앱은 Dynamic Continent 하나다.
+`apps.flyjung.kr`은 등록한 앱의 업데이트, 사용 통계와 라이선스를 제공한다. 앱 등록은 [registry.mjs](src/registry.mjs)에서 명시적으로 한다. 각 앱에 별도의 SQLite Durable Object가 할당된다. 등록 앱은 Dynamic Continent와 [Sift](https://apps.flyjung.kr/sift)다. Sift의 매니페스트는 `/v1/apps/sift/release.json`에 있다.
 
 ## 관리자
 
-브라우저에서 [앱 관리](https://apps.flyjung.kr/admin/)를 열고 로그인한다. 전체 관리자의 사용자명은 `admin`이고, Dynamic Continent 전용 관리자는 `dynamic-continent`다. 배포한 Mac의 **키체인 접근 → 로그인**에서 **apps.flyjung.kr Admin**을 검색하고 해당 계정의 암호를 표시한다. 전체 관리자만 모든 등록 앱에 접근한다. 같은 암호를 채팅이나 문서에 복사하지 않는다.
+브라우저에서 [앱 관리](https://apps.flyjung.kr/admin/)를 열고 로그인한다. 전체 관리자의 사용자명은 `admin`이고, Dynamic Continent 전용 관리자는 `dynamic-continent`, Sift 전용 관리자는 `sift`다. 배포한 Mac의 **키체인 접근 → 로그인**에서 **apps.flyjung.kr Admin**을 검색하고 해당 계정의 암호를 표시한다. 전체 관리자만 모든 등록 앱에 접근한다. 같은 암호를 채팅이나 문서에 복사하지 않는다.
 
 앱별 관리 화면의 **누적 참여 설치**와 **UTC 날짜별 활성 참여 설치**는 사용 통계 공유가 켜진 설치의 추정치다. Dynamic Continent 0.3.8부터 신규 설치의 사용 통계 공유는 기본값이 켜짐이다. 기존에 저장된 켜짐·꺼짐 선택은 유지된다. 통계 선택을 저장한 적이 없고 이전 업데이트 확인 기록이나 배포 설정을 가진 설치에는 기존 기본값인 꺼짐을 저장한다. 공유를 끄면 앱은 전송을 중단하고 Mac에 저장한 통계용 비밀값을 삭제한다. 이미 반영된 집계는 유지된다.
 
