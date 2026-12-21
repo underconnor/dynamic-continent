@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Apple silicon · macOS 27.2 or later" src="https://img.shields.io/badge/macOS-27.2%2B%20%C2%B7%20Apple%20silicon-30343b">
-  <img alt="Version 0.3.13" src="https://img.shields.io/badge/version-0.3.13-30343b">
+  <img alt="Version 0.3.14" src="https://img.shields.io/badge/version-0.3.14-30343b">
   <img alt="Notarized by Apple" src="https://img.shields.io/badge/Apple-notarized-30343b">
   <a href="https://underconnor.github.io/dynamic-continent/promo-en.html#download"><img alt="Download for Mac" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
@@ -19,7 +19,7 @@
 
 [Download for Mac](https://underconnor.github.io/dynamic-continent/promo-en.html#download) · [GitHub Releases](https://github.com/underconnor/dynamic-continent/releases)
 
-0.3.13 · DMG · 4.2 MB
+0.3.14 · DMG · 4.2 MB
 
 ## Features
 

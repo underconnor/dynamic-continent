@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Apple silicon · macOS 27.2 이상" src="https://img.shields.io/badge/macOS-27.2%2B%20%C2%B7%20Apple%20silicon-30343b">
-  <img alt="버전 0.3.13" src="https://img.shields.io/badge/version-0.3.13-30343b">
+  <img alt="버전 0.3.14" src="https://img.shields.io/badge/version-0.3.14-30343b">
   <img alt="Apple 공증 완료" src="https://img.shields.io/badge/Apple-notarized-30343b">
   <a href="https://underconnor.github.io/dynamic-continent/promo-ko.html#download"><img alt="Mac용 다운로드" src="https://img.shields.io/badge/download-DMG-1558c9"></a>
 </p>
@@ -19,7 +19,7 @@
 
 [Mac용 다운로드](https://underconnor.github.io/dynamic-continent/promo-ko.html#download) · [GitHub 릴리스](https://github.com/underconnor/dynamic-continent/releases)
 
-0.3.13 · DMG · 4.2 MB
+0.3.14 · DMG · 4.2 MB
 
 ## 주요 기능
 
