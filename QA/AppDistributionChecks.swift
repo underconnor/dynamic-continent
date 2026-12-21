@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import CryptoKit
 
@@ -178,7 +179,12 @@ import CryptoKit
             _ = AppDistribution(defaults: legacy)
             precondition(legacy.object(forKey: AppDistribution.statisticsKey) as? Bool == (saved ?? false))
         }
+        // The helper that relaunched this app stays registered while the app runs; a launch that
+        // prefers a running instance would go to it and start nothing (-600).
+        let launch = AppDistribution.updaterLaunchConfiguration()
+        precondition(launch.createsNewApplicationInstance && !launch.activates && !launch.addsToRecentItems && !launch.promptsUserIfNeeded)
         print("PASS signed release, pinned signer, constrained archive path and digest, platform minimum and anti-rollback")
+        print("PASS the updater is started as a new instance, never handed to an earlier updater's record")
         print("PASS update checks stay independent of statistics, with an unmarked GET, daily interval, separate automatic toggle and on-demand checks")
         print("PASS first installation defaults to sharing, legacy default-off and saved choices persist, and withdrawal prevents a stale response from acknowledging activity")
     }

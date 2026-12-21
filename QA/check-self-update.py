@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -35,9 +36,12 @@ POST_EXCHANGE_ONLY = "--post-exchange-only" in sys.argv
 DISPLAY_NOTICE = "--display-notice" in sys.argv
 # Build the updater helper from another checkout, e.g. an exported baseline, to show a red run.
 UPDATER_SOURCE = Path(sys.argv[sys.argv.index("--updater-source") + 1]).resolve() if "--updater-source" in sys.argv else ROOT
+# Build the fixture host's AppDistribution.swift (its updater launch configuration) from another tree.
+HOST_SOURCE = Path(sys.argv[sys.argv.index("--host-source") + 1]).resolve() if "--host-source" in sys.argv else ROOT
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 POST_EXCHANGE_DELAYS = (0, 0.005, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06)
 FLIP_RUNS = int(os.environ.get("DC_QA_FLIP_RUNS", "8"))
+CHAIN_RUNS = int(os.environ.get("DC_QA_CHAIN_RUNS", "2"))
 RENAME_SWAP = 0x2
 # Run only the tagged post-exchange groups, e.g. `--only flipfolder,flipdeinit,stopmove`.
 ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else None
@@ -53,15 +57,17 @@ def run(*args, **kwargs):
 
 class Packages(BaseHTTPRequestHandler):
     payload = b""
+    extra = {}
 
     def do_GET(self):
-        if self.path != f"/releases/dynamic-continent/{ZIP_NAME}":
+        body = type(self).payload if self.path == f"/releases/dynamic-continent/{ZIP_NAME}" else type(self).extra.get(self.path)
+        if body is None:
             self.send_error(404)
             return
         self.send_response(200)
-        self.send_header("Content-Length", str(len(type(self).payload)))
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(type(self).payload)
+        self.wfile.write(body)
 
     def log_message(self, *_):
         pass
@@ -134,6 +140,28 @@ def alive(pid):
     return True
 
 
+def launch_records(folder):
+    """Launch Services' records of the fixture bundles under `folder`, read with `lsappinfo list` only."""
+    listing = subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, timeout=30).stdout
+    rows = []
+    for block in re.split(r"\n(?=\s*\d+\) \")", listing):
+        path = re.search(r'bundle path="([^"]*)"', block)
+        if not path or not path.group(1).startswith(str(folder) + "/"):
+            continue
+        asn = re.search(r"ASN:0x0-(0x[0-9a-f]+):", block)
+        pid = re.search(r"pid = (\d+)", block)
+        version = re.search(r'Version="([^"]*)"', block)
+        state = re.search(r"\((exited[^)]*)\)", block)
+        children = re.search(r"childASNs: ((?:ASN:\S+: ?)+)", block)
+        parent = re.search(r'parentASN="[^"]*" ASN:0x0-(0x[0-9a-f]+):', block)
+        kind = "helper" if path.group(1).endswith("Updater.app") else f"host v{version.group(1) if version else '?'}"
+        rows.append(f"{kind} {asn.group(1) if asn else '?'} pid={pid.group(1) if pid else '?'} "
+                    f"{state.group(1) if state else 'running'}"
+                    + (f" child={children.group(1).replace('ASN:0x0-', '').replace(':', '').split()}" if children else "")
+                    + (f" parent={parent.group(1)}" if parent else ""))
+    return rows
+
+
 def stop_fixture(scratch, matching):
     for pid, path in list(process_paths(scratch)):
         if matching(path):
@@ -157,7 +185,8 @@ app.run()
 """
 RUN_FILES = ("fixture-started", "fixture-error", "fixture-refusal", "app-update-status.json", "fixture-updater-step",
              "fixture-updater-timeline", "fixture-helper-notice", "fixture-helper-notice-shown", "fixture-language",
-             "fixture-no-audit-token", "fixture-display-notice", "fixture-reject-installed", "qa-pause-before-swap")
+             "fixture-no-audit-token", "fixture-display-notice", "fixture-reject-installed", "qa-pause-before-swap",
+             "fixture-chain", "fixture-envelope-26.json", "fixture-request-id", "fixture-quit")
 NOTICE = {"en": ("The update couldn’t be completed.", "The previous version is at ", "Open Download Page", "Close"),
           "ko": ("업데이트를 완료하지 못했습니다.", "이전 버전은 ", "다운로드 페이지 열기", "닫기")}
 
@@ -249,6 +278,9 @@ class PostExchange:
         for run in range(2):
             self.attempt(f"unrelated process renamed onto the original's Usage agent before the stop step, run {run + 1}",
                          self.usage_agent_replaced, 0, trigger="requesting host termination", tag="stopmove")
+        # T32: a second self-update in the same login session, started from the app the first one relaunched.
+        for run in range(CHAIN_RUNS):
+            self.chain(f"second update started from the relaunched app in the same login session, run {run + 1}")
         failed = [name for name, ok in self.results if not ok]
         print(f"Post-exchange interference: {len(self.results) - len(failed)}/{len(self.results)} runs ended in an "
               "allowed state", flush=True)
@@ -349,6 +381,137 @@ class PostExchange:
         for link in (target, folder / ".flip", prepared.get("link")):
             if link and link.is_symlink():
                 link.unlink()
+        for file in RUN_FILES:
+            (MAIL / file).unlink(missing_ok=True)
+
+    def prepare_chain(self, b_payload, b_message, c_package, c_message):
+        """B is the candidate with the updater inside, as every release carries it; C is build 27."""
+        extracted = self.stage / "ExtractedC"
+        extracted.mkdir()
+        self.run("ditto", "-x", "-k", c_package, extracted)
+        self.chain_material = (b_payload, b_message, c_package.read_bytes(), c_message, tree_digest(extracted / APP))
+
+    def chain(self, name):
+        """Update A (25) to B (26) through the real flow, then from the relaunched B host to C (27).
+
+        The helper that relaunched B stays registered with Launch Services while B runs. B must still
+        start its own helper (end state (a) for C). Snapshots of the records under the run's folder show
+        what each launch met, including the helper's own relaunch of the new host (T32 item 2)."""
+        if ONLY is not None and "chain" not in ONLY:
+            return
+        b_payload, b_message, c_payload, c_message, c_digest = self.chain_material
+        self.runs += 1
+        folder = self.root / f"post-{self.runs:02d}"
+        folder.mkdir()
+        target = folder / APP
+        self.run("ditto", self.pristine, target)
+        for file in RUN_FILES:
+            (MAIL / file).unlink(missing_ok=True)
+        Packages.payload = b_payload
+        Packages.extra = {"/releases/dynamic-continent/Dynamic-Continent-0.3.13.zip": c_payload}
+        (MAIL / "fixture-envelope.json").write_text(b_message)
+        (MAIL / "fixture-envelope-26.json").write_text(c_message)
+        (MAIL / "fixture-chain").write_text("26")
+        events, requests, seen, done = [], [], {}, threading.Event()
+        begin = time.monotonic()
+
+        def snapshot(label):
+            events.append((f"+{time.monotonic() - begin:.1f}s {label}", launch_records(folder)))
+
+        def watch():
+            last = None
+            while not done.is_set():
+                started = read_mail("fixture-started").split(" ")[0]
+                step = read_mail("fixture-updater-step")
+                request = read_mail("fixture-request-id")
+                if request and request not in requests:
+                    requests.append(request)
+                    seen[len(requests)] = time.monotonic()
+                key = (started, step, len(requests))
+                if key != last:
+                    last = key
+                    snapshot(f"host={started or '-'} request#{len(requests)} helper-step={step or '-'}")
+                time.sleep(0.02)
+
+        def end():
+            error = read_mail("fixture-error")
+            if error:
+                return "host's helper launch failed: " + error.strip()
+            result = status()
+            if result.get("phase") == "failed":
+                return f"failed:{result.get('failure')}"
+            if result.get("phase") == "completed" and result.get("build") == 27:
+                return "completed 27"
+            # The app gives up when its helper publishes nothing for 15 s ("The update was interrupted.").
+            latest = len(requests)
+            if latest >= 2 and time.monotonic() - seen[latest] >= 15 and result.get("id") != requests[-1]:
+                return f"no helper status 15 s after request #{latest} (the app: interrupted)"
+            return None
+
+        def finish(label):
+            try:
+                outcome = wait(end, label, 150)
+            except RuntimeError:
+                outcome = "timeout"
+            if outcome == "completed 27":
+                wait(lambda: not any(path.endswith("/app-updater") for _, path in process_paths(self.stage)),
+                     "helper exit", 60)
+                time.sleep(1)
+            return outcome
+
+        def quit_hosts():
+            # As a user quits the app; a signal is only the fallback below.
+            (MAIL / "fixture-quit").touch()
+            try:
+                wait(lambda: not any(path.startswith(str(folder) + "/") for _, path in process_paths(self.stage)),
+                     "host quit", 15)
+                result = "quit normally"
+            except RuntimeError:
+                result = "did not quit"
+            (MAIL / "fixture-quit").unlink(missing_ok=True)
+            time.sleep(1)
+            snapshot(f"after the host {result}")
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
+        first = self.start(target, "--fixture-click")
+        assert first.startswith("25 "), first
+        outcome = finish(name)
+        workaround = None
+        if outcome != "completed 27" and read_mail("fixture-error"):
+            # The release-note workaround on 0.3.12/0.3.13: quit and reopen the app, then Update Now again.
+            quit_hosts()
+            for file in ("fixture-error", "fixture-started", "app-update-request.json"):
+                (MAIL / file).unlink(missing_ok=True)
+            for leftover in MAIL.glob("update-*.pending"):
+                leftover.unlink()
+            self.run("open", "-gn", target)
+            wait(lambda: read_mail("fixture-started"), "reopened host")
+            workaround = finish(name + ", reopened")
+        done.set()
+        watcher.join(5)
+        installed = "absent" if not target.is_dir() or target.is_symlink() else \
+            "C" if tree_digest(target) == c_digest else "other"
+        hosts = [pid for pid, path in process_paths(self.stage) if path == str(target / "Contents/MacOS/FixtureHost")]
+        started = read_mail("fixture-started")
+        ok = (workaround is None and outcome == "completed 27" and installed == "C" and len(hosts) == 1
+              and started.startswith("27 ") and len(requests) == 2 and not read_mail("fixture-error"))
+        snapshot("end")
+        quit_hosts()
+        stop_fixture(self.stage, lambda path: path.startswith(str(folder) + "/"))
+        self.results.append((name, ok))
+        print(("PASS " if ok else "FAIL ") + f"{name}: end state {'a' if ok else 'not (a)'}; outcome={outcome} "
+              + (f"after quit+reopen+retry={workaround} " if workaround else "")
+              + f"installed={installed} hosts={len(hosts)} last-start={started.split()[0] if started else '-'} "
+              f"requests={len(requests)} status={read_mail('app-update-status.json') or '-'}", flush=True)
+        steps = [line.split(" ", 1)[1] for line in read_mail("fixture-updater-timeline").splitlines() if " " in line]
+        print(f"    helper steps: {' > '.join(steps) or '-'}", flush=True)
+        for label, rows in events:
+            print(f"    {label}: {'; '.join(rows) or 'no records'}", flush=True)
+        Packages.extra = {}
+        (MAIL / "app-update-request.json").unlink(missing_ok=True)
+        for leftover in MAIL.glob("update-*.pending"):
+            leftover.unlink()
         for file in RUN_FILES:
             (MAIL / file).unlink(missing_ok=True)
 
@@ -631,8 +794,16 @@ enum UpdateFixtureConfiguration {{
 
         def sign(path, entitlements=helper_entitlements, signer=SIGNER):
             flags = ["--timestamp"] if signer != "-" else []
-            run("codesign", "--force", "--sign", signer, "--options", "runtime", *flags,
-                "--entitlements", entitlements, path)
+            for attempt in range(4):
+                try:
+                    run("codesign", "--force", "--sign", signer, "--options", "runtime", *flags,
+                        "--entitlements", entitlements, path)
+                    return
+                except RuntimeError as error:
+                    # Apple's timestamp service is sometimes briefly unreachable.
+                    if "timestamp service is not available" not in str(error) or attempt == 3:
+                        raise
+                    time.sleep(10)
 
         def compile(out, sources, *generated, root=ROOT):
             run("xcrun", "swiftc", "-O", "-swift-version", "6", "-parse-as-library",
@@ -706,7 +877,10 @@ process.stdout.write(c.sign(null, Buffer.from(process.argv[2]), key).toString("b
             for build, executable in [(25, old_binary), (26, new_binary)]:
                 usage_version = stage / f"FixtureUsageV{build}.swift"
                 usage_version.write_text(f"let fixtureUsageBuild = {build}\n")
-                compile(executable, ["Sources/Host/UpdateControl.swift", "QA/UpdateFixtureHost.swift"], usage_version)
+                # The host side of the launch: the app's own updater launch configuration.
+                compile(executable, ["Sources/Host/UpdateControl.swift", "QA/UpdateFixtureHost.swift",
+                    HOST_SOURCE / "Sources/Host/AppDistribution.swift", "Sources/Host/AppDistributionAPI.swift",
+                    "Sources/Host/UpdateValidation.swift", "Sources/Host/DCLocalization.swift"], usage_version)
             old_usage = usage(old, 25, old_binary)
             usage(new, 26, new_binary)
             # The helper reads the app's English table for its own notice, as the app does.
@@ -720,6 +894,8 @@ process.stdout.write(c.sign(null, Buffer.from(process.argv[2]), key).toString("b
                 root=UPDATER_SOURCE)
             if UPDATER_SOURCE != ROOT:
                 print(f"Updater helper built from {UPDATER_SOURCE}", flush=True)
+            if HOST_SOURCE != ROOT:
+                print(f"Fixture host's AppDistribution.swift built from {HOST_SOURCE}", flush=True)
             sign(updater)
             sign(old, host_entitlements)
             sign(new, host_entitlements)
@@ -736,6 +912,23 @@ process.stdout.write(c.sign(null, Buffer.from(process.argv[2]), key).toString("b
                 run("xcrun", "stapler", "staple", new)
             good = zip_app(new, ZIP_NAME).read_bytes()
             interference = PostExchange(stage, launch_dir, pristine, new, stage / ZIP_NAME, start, run, envelope(good), good)
+            # T32: B carries the updater, as every release does, so the relaunched B can update again to C (27).
+            chain_b = stage / "ChainB" / APP
+            chain_c = stage / "ChainC" / APP
+            for app in (chain_b, chain_c):
+                app.parent.mkdir()
+                run("ditto", new, app)
+            run("ditto", updater, chain_b / "Contents/Helpers/Dynamic Continent Updater.app")
+            metadata = chain_c / "Contents/Info.plist"
+            write_plist(metadata, {**plistlib.loads(metadata.read_bytes()), "CFBundleVersion": "27",
+                                   "CFBundleShortVersionString": "0.3.13"})
+            for app in (chain_b, chain_c):
+                sign(app, host_entitlements)
+                run("codesign", "--verify", "--deep", "--strict", app)
+            chain_b_blob = zip_app(chain_b, "chain-b.zip").read_bytes()
+            chain_c_zip = zip_app(chain_c, "chain-c.zip")
+            interference.prepare_chain(chain_b_blob, envelope(chain_b_blob), chain_c_zip,
+                                       envelope(chain_c_zip.read_bytes(), build=27, version="0.3.13"))
 
             start(old, "--fixture-idle")
             stop_fixture(stage, lambda path: path.startswith(str(old) + "/"))

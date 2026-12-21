@@ -175,7 +175,7 @@ If you previously installed helpers from source, stop their service with `launch
 
 ### Update or quit
 
-Go to **Settings → General** or **Settings → About**, then choose **Software Update → Check for Updates**. Software Update shows the installed version and build, the last check, and the version named in each result. With **Automatically check for updates** enabled, the app checks when due at launch and while running, about once every 24 hours. In the update offer, **Update Now** downloads, verifies, installs, and reopens the app. **Later** dismisses the offer. If the app is running from a location that prevents replacement, choose **Open Download Page** and install from the DMG.
+Go to **Settings → General** or **Settings → About**, then choose **Software Update → Check for Updates**. Software Update shows the installed version and build, the last check, and the version named in each result. With **Automatically check for updates** enabled, the app checks when due at launch and while running, about once every 24 hours. In the update offer, **Update Now** downloads, verifies, installs, and reopens the app. **Later** dismisses the offer. If **Update Now** says the update was interrupted, quit and reopen the app, then try again, or install from the DMG. If the app is running from a location that prevents replacement, choose **Open Download Page** and install from the DMG.
 
 Use **Settings → General → Quit Dynamic Continent**, choose **Quit** from the menu bar icon, or press **Command–Q** while Dynamic Continent is active.
 

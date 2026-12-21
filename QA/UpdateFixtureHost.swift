@@ -47,15 +47,32 @@ private final class FixtureHost: NSObject, NSApplicationDelegate {
             write("fixture-main-login", String(SMAppService.mainApp.status.rawValue))
         }
         probeUsage()
+        // The suite can ask the host to quit as a user does, instead of by signal.
+        let quit = directory.appendingPathComponent("fixture-quit")
+        Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+            if FileManager.default.fileExists(atPath: quit.path) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        }
         let cancelling = CommandLine.arguments.contains("--fixture-cancel")
-        guard build == 25, cancelling || CommandLine.arguments.contains("--fixture-click") else { return }
+        // A second update in the same login session: the host the helper relaunched starts it
+        // itself, as a user would from the relaunched app.
+        let chained = (try? String(contentsOf: directory.appendingPathComponent("fixture-chain"), encoding: .utf8)) == String(build)
+        guard chained || (build == 25 && (cancelling || CommandLine.arguments.contains("--fixture-click"))) else { return }
         if let failure = UpdateControl.locationFailure(Bundle.main.bundleURL) {
             write("fixture-refusal", failure.rawValue)
             return
         }
         Task {
             do {
-                let signedEnvelope = try Data(contentsOf: directory.appendingPathComponent("fixture-envelope.json"))
+                if chained {
+                    // The app refuses while the previous helper holds the lock (busy); a user clicks
+                    // after that helper has finished and exited.
+                    for _ in 0..<600 where UpdateControl.helperHoldsLock(in: directory) {
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    try await Task.sleep(for: .seconds(2))
+                }
+                let signedEnvelope = try Data(contentsOf: directory.appendingPathComponent(
+                    chained ? "fixture-envelope-\(build).json" : "fixture-envelope.json"))
                 let language = try? String(contentsOf: directory.appendingPathComponent("fixture-language"), encoding: .utf8)
                 let request = UpdateControl.Request(id: UUID(), time: .now, envelope: signedEnvelope, language: language)
                 let consent = UpdateControl.Consent(directory: directory, requestID: request.id)
@@ -63,11 +80,10 @@ private final class FixtureHost: NSObject, NSApplicationDelegate {
                 if cancelling { precondition(consent.cancel()) }
                 write("fixture-request-id", request.id.uuidString)
                 try JSONEncoder().encode(request).write(to: directory.appendingPathComponent(UpdateControl.requestFilename), options: .atomic)
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = false
-                config.promptsUserIfNeeded = false
+                // The app's own launch configuration for its updater.
                 _ = try await NSWorkspace.shared.openApplication(
-                    at: Bundle.main.bundleURL.appendingPathComponent(UpdateControl.helperPath), configuration: config
+                    at: Bundle.main.bundleURL.appendingPathComponent(UpdateControl.helperPath),
+                    configuration: AppDistribution.updaterLaunchConfiguration()
                 )
             } catch {
                 write("fixture-error", String(describing: error))

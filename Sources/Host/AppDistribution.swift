@@ -198,6 +198,19 @@ final class AppDistribution: ObservableObject {
         if alert.runModal() == .alertFirstButtonReturn { install(envelope) }
     }
 
+    /// How the app starts its bundled updater, also used by the self-update QA fixture.
+    /// The helper that relaunched this app stays registered with Launch Services, as
+    /// exited-with-subordinates, while this app runs. Preferring a running instance would hand
+    /// the request to that record and launch nothing (-600), so always start a new instance.
+    static func updaterLaunchConfiguration() -> NSWorkspace.OpenConfiguration {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        config.activates = false
+        config.addsToRecentItems = false
+        config.promptsUserIfNeeded = false
+        return config
+    }
+
     private func install(_ envelope: Data) {
         guard !installing else { return }
         let app = Bundle.main.bundleURL
@@ -237,10 +250,7 @@ final class AppDistribution: ObservableObject {
             do {
                 try consent.grant()
                 try JSONEncoder().encode(request).write(to: url, options: .atomic)
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = false
-                config.addsToRecentItems = false
-                config.promptsUserIfNeeded = false
+                let config = Self.updaterLaunchConfiguration()
                 var didFailToLaunch = false
                 let launch = Task {
                     do { _ = try await NSWorkspace.shared.openApplication(at: helper, configuration: config) }
